@@ -15,6 +15,7 @@ import (
 
 // handlers implements StrictServerInterface on top of the board service.
 type handlers struct {
+	push    *pushHub
 	svc     *board.Service
 	version string
 	// commit and commitTime are the server's build, reported by GET /v1/info.
@@ -323,6 +324,7 @@ func (h *handlers) PostMessage(ctx context.Context, req PostMessageRequestObject
 	if err != nil {
 		return nil, err
 	}
+	h.push.enqueue(m)
 	// The sender is the reader of its own new message.
 	out := messageOf(m, req.Board, board.Member{ID: m.SenderID})
 	return convert[PostMessage201JSONResponse](out)

@@ -75,7 +75,11 @@ func NewHandler(o Options) (http.Handler, error) {
 	}
 	spec.Servers = nil // validate paths only; the API is served at any host
 
-	strict := NewStrictHandlerWithOptions(&handlers{svc: o.Service, version: o.Version, commit: o.Commit, commitTime: o.CommitTime, clk: o.Clock, log: o.Log, shutdown: o.Shutdown}, nil, StrictHTTPServerOptions{
+	push, err := newPush(o)
+	if err != nil {
+		return nil, err
+	}
+	strict := NewStrictHandlerWithOptions(&handlers{push: push, svc: o.Service, version: o.Version, commit: o.Commit, commitTime: o.CommitTime, clk: o.Clock, log: o.Log, shutdown: o.Shutdown}, nil, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			writeError(w, o.Log, apierr.New(http.StatusBadRequest, "invalid_request", "The request body is not valid JSON: "+err.Error(),
 				"Send a JSON body as described in the API reference."))
@@ -115,6 +119,13 @@ func NewHandler(o Options) (http.Handler, error) {
 		return nil, err
 	}
 	outer := http.NewServeMux()
+	if push != nil {
+		outer.Handle("/aboard-notify.js", push)
+		outer.Handle("/notify/device", push)
+	}
+	if err := installPasskeys(outer, o, signIns); err != nil {
+		return nil, err
+	}
 	outer.Handle("/v1/", apiHeaders(apiChain))
 	outer.Handle("/", ui)
 	return recoverPanics(o.Log, securityHeaders(checkHost(o.Log, o.Hosts, o.PublicOrigin, outer))), nil

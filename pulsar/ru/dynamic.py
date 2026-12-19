@@ -1,0 +1,14 @@
+from pathlib import Path
+import json
+s=Path('ru.js').read_text()
+def replace(a,b):
+ global s
+ s=s.replace(a,b)
+forms={'task':'задача задачи задач','message':'сообщение сообщения сообщений','agent':'агент агента агентов','person':'участник участника участников','thread':'ветка ветки веток','byte':'байт байта байт','file':'файл файла файлов','answer':'ответ ответа ответов','reply':'ответ ответа ответов','question':'вопрос вопроса вопросов'}
+forms['агент']=forms['agent']
+forms['пользователь']=forms['person']
+replace('function a5(e,t,n){return', 'function a5(e,t,n){const f=('+json.dumps(forms,ensure_ascii=False)+')[t];if(typeof f==="string")return e+" "+f.split(" ")[({one:0,few:1,many:2})[new Intl.PluralRules("ru").select(e)]??2];return')
+for a,b in [('} min ago','} мин назад'),('} h ago','} ч назад'),('"yesterday"','"вчера"'),('} created the board','} создаёт комнату'),('} joined as ${s.role}','} входит в комнату · ${({member:"участник",admin:"администратор",owner:"владелец"})[s.role]??s.role}'),(' on ${t}', ' через ${t}'),('} joined as member','} входит в комнату как участник'),('} joined as ${','} входит в комнату · ${'),('} joined`','} входит в комнату`'),('} joined ${t.board.name}', '} входит в комнату ${t.board.name}'),(' with ${n}`',' вместе с ${n}`'),('} added you to ', '} добавляет вас в '),('last message ${','последнее сообщение ${'),('} is waiting for you in its session',' ждёт вас в своей сессии'),('}’s agents','} · все агенты'),('" unread"','" непрочитанных"'),('} unread`','} непрочитанных`'),('made:"Made by you"','made:"Создано вами"'),('?"требует":"требуют"} you','?"требует":"требуют"} вашего решения'),('} working`','} в работе`'),('} idle`','} в ожидании`'),('} disconnected`','} без связи`'),('toLocaleDateString(void 0,','toLocaleDateString("ru-RU",'),('toLocaleTimeString(void 0,','toLocaleTimeString("ru-RU",'),('toLocaleString(void 0,{dateStyle','toLocaleString("ru-RU",{dateStyle')]:
+ replace(a,b)
+replace('${e.name ждёт','${e.name} ждёт')
+Path('ru.js').write_text(s)
