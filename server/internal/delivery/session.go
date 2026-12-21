@@ -1663,8 +1663,10 @@ func (s *session) canTake() bool {
 // nextTimer is when the session next has something to do on its own: hand a bundle once
 // its messages are gathered, or check for stalls; zero for nothing.
 func (s *session) nextTimer() time.Time {
+	// Keep the deadline for reopen or refresh completion. While tryDeliver
+	// would return without consuming it, an expired timer would spin.
 	next := s.gatherUntil
-	if !s.canTake() {
+	if !s.open || len(s.refreshing) > 0 || !s.canTake() {
 		next = time.Time{}
 	}
 	if !s.stallAt.IsZero() && (next.IsZero() || s.stallAt.Before(next)) {
