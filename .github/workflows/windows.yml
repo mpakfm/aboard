@@ -53,16 +53,18 @@ jobs:
               -o $env:ABOARD_TEST_BINARY ./server/cmd/aboard
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+            $failed = $false
             go test -mod=readonly -count=1 -timeout 4m `
               ./server/internal/delivery ./server/internal/delivery/control `
               ./server/internal/delivery/proctable ./server/internal/privatefs ./server/internal/filelock
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
 
-            go test -mod=readonly -count=1 -timeout 4m -run "^TestWindows" ./server/internal/cli ./server/internal/harness
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            go test -mod=readonly -count=1 -timeout 4m -run "^(TestWindows|TestDiskContract)" ./server/internal/cli ./server/internal/harness ./server/internal/blobs/disk
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
 
             go test -mod=readonly -tags windows_e2e -count=1 -timeout 4m ./e2e/windows
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+            if ($failed) { exit 1 }
           } finally {
             Remove-Item -LiteralPath $scratch -Recurse -Force
           }

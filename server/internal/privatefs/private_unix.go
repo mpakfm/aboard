@@ -45,3 +45,5 @@ func SyncDir(dir string) error {
 }
 
 func SyncOpenDir(dir *os.File) error { return dir.Sync() }
+
+func Publish(name, path string) error { return os.Link(name, path) }

@@ -103,15 +103,15 @@ func (s *Store) Put(ctx context.Context, r io.Reader, limit int64) (board.Blob, 
 	if err := ensureDirs(s.root, filepath.Dir(dest)); err != nil {
 		return out, err
 	}
-	// Linking publishes once without replacing an existing digest.
-	if err := s.root.Link(tmp, dest); err != nil && !errors.Is(err, fs.ErrExist) {
-		return out, err
-	}
+	// Publish once without replacing an existing digest. Windows uses a
+	// no-replace move, so a crash cannot leave a digest with a second link.
 	if runtime.GOOS == "windows" {
-		// The published file must have exactly one name when opened.
-		if err := s.root.Remove(tmp); err != nil {
-			return out, err
-		}
+		err = privatefs.Publish(filepath.Join(s.root.Name(), tmp), filepath.Join(s.root.Name(), dest))
+	} else {
+		err = s.root.Link(tmp, dest)
+	}
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return out, err
 	}
 	check, err := s.Open(ctx, out.Digest)
 	if err != nil {

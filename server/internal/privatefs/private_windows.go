@@ -146,6 +146,26 @@ func CheckOpenFile(f *os.File, _ os.FileInfo) error {
 	return checkHandle(windows.Handle(f.Fd()), false)
 }
 
+// An elevated token can assign BUILTIN\\Administrators as the default owner
+// of newly created files. Allow that owner only for this exact token default.
+// In either case every access rule must still name the individual user SID.
+func tokenOwns(owner, user *windows.SID) bool {
+	if owner.Equals(user) {
+		return true
+	}
+	token := windows.GetCurrentProcessToken()
+	if !owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) || !token.IsElevated() {
+		return false
+	}
+	var buf struct {
+		Owner *windows.SID
+		Data  [128]byte
+	}
+	var size uint32
+	err := windows.GetTokenInformation(token, windows.TokenOwner, (*byte)(unsafe.Pointer(&buf)), uint32(unsafe.Sizeof(buf)), &size)
+	return err == nil && buf.Owner != nil && owner.Equals(buf.Owner)
+}
+
 func checkHandle(h windows.Handle, dir bool) error {
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
@@ -163,7 +183,7 @@ func checkHandle(h windows.Handle, dir bool) error {
 		return err
 	}
 	owner, _, err := sd.Owner()
-	if err != nil || owner == nil || !owner.Equals(sid) {
+	if err != nil || owner == nil || !tokenOwns(owner, sid) {
 		return errors.New("private state belongs to another account")
 	}
 	acl, _, err := sd.DACL()

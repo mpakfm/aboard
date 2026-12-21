@@ -53,6 +53,11 @@ func runDaemon(ctx context.Context, a *app, args []string) error {
 		}
 		return a.daemonStart(ctx)
 	}
+	if runtime.GOOS == "windows" {
+		if e := a.sandboxDaemonError(ctx); e != nil {
+			return e
+		}
+	}
 	p, err := a.paths()
 	if err != nil {
 		return err

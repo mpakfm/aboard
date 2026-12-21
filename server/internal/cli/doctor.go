@@ -176,7 +176,7 @@ func (a *app) checkDaemon(ctx context.Context, p paths) (*delivery.Status, []doc
 		if err := control.CheckDir(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, []doctorCheck{problem("daemon", levelError, "socket_unsafe",
 				"the delivery daemon's socket directory can be opened by others: "+err.Error(),
-				"remove "+dir+"; it is created again with the right permissions")}
+				"check the owner and access permissions of "+dir+" before retrying")}
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)

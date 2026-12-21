@@ -1,6 +1,9 @@
 package cli
 
-import "context"
+import (
+	"context"
+	"runtime"
+)
 
 // sandboxed reports the harness whose sandbox this command runs in, if any, from the
 // variables its profile lists. A daemon started there would inherit the sandbox and
@@ -51,6 +54,12 @@ func (a *app) sandboxDaemonError(ctx context.Context) *Error {
 	harness, fix, sandboxed := a.sandboxed()
 	if !sandboxed {
 		return nil
+	}
+	// A successful TCP probe says nothing about a Windows sandbox's
+	// access to the profile or the named pipe. It may use a running daemon,
+	// but must not start a child with the sandbox token.
+	if runtime.GOOS == "windows" {
+		return daemonInSandbox(harness, fix)
 	}
 	// Escalated commands can retain sandbox markers. Check the current process's
 	// ability to listen and connect before preventing daemon startup.

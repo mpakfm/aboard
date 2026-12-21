@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
+
 	"github.com/leonidas1712/aboard/server/internal/delivery/control"
 	"github.com/leonidas1712/aboard/server/internal/server"
 )
@@ -131,6 +133,9 @@ func (a *app) localAddr() string {
 		return a.homeAddr
 	}
 	p, err := a.paths()
+	if err != nil && runtime.GOOS == "windows" {
+		return ""
+	}
 	if err != nil || p.home == "" {
 		return server.DefaultLocalAddr
 	}
@@ -168,24 +173,12 @@ func recordedAddr(p paths) string {
 	if cerr := tmp.Close(); werr != nil || cerr != nil {
 		return addr
 	}
-	if err := os.Link(tmp.Name(), p.addrFile()); err != nil {
+	if err := privatefs.Publish(tmp.Name(), p.addrFile()); err != nil {
 		if recorded, ok := readAddr(p.addrFile()); ok {
 			return recorded
 		}
 	}
 	return addr
-}
-
-func readAddr(path string) (string, bool) {
-	raw, err := os.ReadFile(filepath.Clean(path))
-	if err != nil {
-		return "", false
-	}
-	addr := strings.TrimSpace(string(raw))
-	if _, port, err := net.SplitHostPort(addr); err != nil || port == "" || port == "0" {
-		return "", false
-	}
-	return addr, true
 }
 
 // localServerName is how the local server is named in output and in .aboard.

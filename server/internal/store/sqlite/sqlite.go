@@ -46,9 +46,7 @@ const readerConnections = 4
 
 // OpenReadOnly opens an existing operator-selected database without creating or migrating it.
 func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
-	u := url.URL{Scheme: "file", Path: path}
-	u.RawQuery = "mode=ro"
-	db, err := sql.Open("sqlite", u.String())
+	db, err := sql.Open("sqlite", privatefs.SQLiteURI(path, url.Values{"mode": {"ro"}}))
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +74,7 @@ func Open(ctx context.Context, path string, clk clock.Clock) (*Store, error) {
 	// BEGIN IMMEDIATE takes the write lock when a transaction starts, so two writers
 	// can't both read a board's head and then append the same seq.
 	q.Add("_txlock", "immediate")
-	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
+	db, err := sql.Open("sqlite", privatefs.SQLiteURI(path, q))
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
@@ -99,7 +97,7 @@ func Open(ctx context.Context, path string, clk clock.Clock) (*Store, error) {
 	q.Del("_pragma")
 	q.Add("_pragma", "busy_timeout(10000)")
 	q.Add("_pragma", "foreign_keys(1)")
-	writer, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
+	writer, err := sql.Open("sqlite", privatefs.SQLiteURI(path, q))
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("open writer: %w", err)

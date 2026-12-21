@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"unsafe"
 
@@ -111,7 +110,11 @@ func manageStopEvent(ctx context.Context, target processTarget) (context.Context
 	}
 	sa := &windows.SecurityAttributes{SecurityDescriptor: sd}
 	sa.Length = uint32(unsafe.Sizeof(*sa))
-	h, err := windows.CreateEvent(sa, 1, 0, target.eventName(id, sid))
+	eventName, err := target.eventName(id)
+	if err != nil {
+		return ctx, nil, err
+	}
+	h, err := windows.CreateEvent(sa, 1, 0, eventName)
 	if err != nil {
 		if h != 0 {
 			_ = windows.CloseHandle(h)
@@ -202,7 +205,11 @@ func (snapshot processSnapshot) stop(ctx context.Context, pid int, _ func() bool
 		return err
 	}
 	sid := user.User.Sid
-	event, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE|windows.READ_CONTROL, false, snapshot.target.eventName(id, sid))
+	eventName, err := snapshot.target.eventName(id)
+	if err != nil {
+		return err
+	}
+	event, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE|windows.READ_CONTROL, false, eventName)
 	if err != nil {
 		return fmt.Errorf("open the private shutdown event for process %d: %w", pid, err)
 	}
@@ -230,11 +237,14 @@ func (snapshot processSnapshot) stop(ctx context.Context, pid int, _ func() bool
 	return fmt.Errorf("wait for process %d to stop: %w", pid, wait.Err())
 }
 
-func (target processTarget) eventName(id processIdentity, sid *windows.SID) *uint16 {
-	// The profile and role (record path), server address and SID scope the event.
-	// Keep the kernel name short and independent of the path's Unicode characters.
-	key := sha256.Sum256([]byte(strings.ToLower(target.record) + "\x00" + target.address + "\x00" + sid.String()))
-	return windows.StringToUTF16Ptr(fmt.Sprintf(`Global\aboard-stop-%x-%d-%016x`, key, id.PID, id.Created))
+func (target processTarget) eventName(id processIdentity) (*uint16, error) {
+	// Match the daemon even when another shell uses an alias for the profile.
+	endpoint, err := control.Identity(filepath.Dir(target.record))
+	if err != nil {
+		return nil, err
+	}
+	key := sha256.Sum256([]byte(endpoint + "\x00" + filepath.Base(target.record) + "\x00" + target.address))
+	return windows.UTF16PtrFromString(fmt.Sprintf("Global\\aboard-stop-%x-%d-%016x", key, id.PID, id.Created))
 }
 
 func processCreated(handle windows.Handle) (uint64, error) {

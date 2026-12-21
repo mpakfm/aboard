@@ -23,7 +23,7 @@ func TestWindowsPipeIdentity(t *testing.T) {
 		_ = l.Close()
 		t.Fatal("an alternate spelling opened a second listener for the same directory")
 	}
-	name, _, err := endpoint(alias)
+	name, err := Identity(alias)
 	if err != nil {
 		t.Fatalf("resolve alternate spelling: %v", err)
 	}
@@ -31,7 +31,7 @@ func TestWindowsPipeIdentity(t *testing.T) {
 		t.Fatal("an alternate spelling resolved to a different pipe")
 	}
 	_, other := listen(t)
-	otherName, _, err := endpoint(other)
+	otherName, err := Identity(other)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -248,7 +248,7 @@ func TestControlSpecExtensionExamplesPlayAgainstTheDaemon(t *testing.T) {
 	}
 	section, _, _ := strings.Cut(string(after), "### Combined handoffs")
 	var lines []string
-	for _, m := range regexp.MustCompile("(?s)```json\n(.*?)```").FindAllStringSubmatch(section, -1) {
+	for _, m := range regexp.MustCompile("(?s)```json\r?\n(.*?)```").FindAllStringSubmatch(section, -1) {
 		lines = append(lines, strings.Split(strings.TrimSpace(m[1]), "\n")...)
 	}
 	inline := map[string]string{}

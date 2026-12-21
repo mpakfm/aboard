@@ -16,7 +16,7 @@ import (
 
 var (
 	// specJSONBlock is a fenced JSON block in spec/control.md, possibly indented in a list.
-	specJSONBlock = regexp.MustCompile("(?s)```json\n(.*?)```")
+	specJSONBlock = regexp.MustCompile("(?s)```json\r?\n(.*?)```")
 	// specInlineFrame is a whole message written inline, as in the extension's table.
 	specInlineFrame = regexp.MustCompile("`(\\{\"v\":[^`]*\\})`")
 )

@@ -3,7 +3,10 @@
 package cli
 
 import (
+	"net"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/leonidas1712/aboard/server/internal/launcher"
 	"github.com/leonidas1712/aboard/server/internal/launcher/headless"
@@ -21,4 +24,16 @@ func (a *app) builtinLauncher(name string) (launcher.Launcher, error) {
 		return nil, err
 	}
 	return headless.Launcher{Dir: filepath.Join(p.swarms(), "headless")}, nil
+}
+
+func readAddr(path string) (string, bool) {
+	raw, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return "", false
+	}
+	addr := strings.TrimSpace(string(raw))
+	if _, port, err := net.SplitHostPort(addr); err != nil || port == "" || port == "0" {
+		return "", false
+	}
+	return addr, true
 }

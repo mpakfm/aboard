@@ -154,7 +154,11 @@ func TestWindowsRefusesBroadShutdownEvent(t *testing.T) {
 	}
 	sa := &windows.SecurityAttributes{SecurityDescriptor: sd}
 	sa.Length = uint32(unsafe.Sizeof(*sa))
-	h, err := windows.CreateEvent(sa, 1, 0, target.eventName(id, sid))
+	eventName, err := target.eventName(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateEvent(sa, 1, 0, eventName)
 	if err != nil {
 		t.Fatal(err)
 	}

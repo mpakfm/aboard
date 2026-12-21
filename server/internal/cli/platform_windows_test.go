@@ -80,3 +80,54 @@ func TestWindowsPendingProofIsPrivate(t *testing.T) {
 		t.Fatal("read a linked proof")
 	}
 }
+
+func TestWindowsLocalAddressAndSandbox(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "profile")
+	env := func(k string) string {
+		switch k {
+		case "ABOARD_HOME":
+			return home
+		case "CODEX_SANDBOX":
+			return "1"
+		}
+		return ""
+	}
+	a := &app{env: Env{Getenv: env}}
+	p, err := a.paths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.addrFile(), []byte("192.0.2.1:7400"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.paths(); err == nil || a.localAddr() != "" {
+		t.Fatal("untrusted recorded address was accepted")
+	}
+	if err := os.Remove(p.addrFile()); err != nil {
+		t.Fatal(err)
+	}
+	if addr := a.localAddr(); addr == "" {
+		t.Fatal("no local address")
+	}
+	if err := os.Link(p.addrFile(), p.addrFile()+".link"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.paths(); err == nil {
+		t.Fatal("linked recorded address was accepted")
+	}
+	if err := os.Remove(p.addrFile() + ".link"); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := a.dialDaemon(t.Context()); err == nil {
+		_ = c.Close()
+		t.Fatal("started a daemon from inside a sandbox")
+	}
+	if err := runDaemon(t.Context(), a, nil); err == nil || asError(err).Code != "daemon_in_sandbox" {
+		t.Fatalf("foreground sandbox daemon: %v", err)
+	}
+	for _, f := range []string{p.daemonLock(), p.daemonPID(), p.deliveryDB()} {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Fatalf("daemon state in sandbox: %v", err)
+		}
+	}
+}

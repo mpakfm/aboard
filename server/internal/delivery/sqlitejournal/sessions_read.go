@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"os"
 
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
+
 	"github.com/leonidas1712/aboard/server/internal/delivery"
 )
 
@@ -17,7 +19,7 @@ func ReadSessionBoots(ctx context.Context, path string) ([]delivery.SessionRecor
 		return nil, nil
 	}
 	query := url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(2000)"}}
-	db, err := sql.Open("sqlite", "file:"+path+"?"+query.Encode())
+	db, err := sql.Open("sqlite", privatefs.SQLiteURI(path, query))
 	if err != nil {
 		return nil, err
 	}

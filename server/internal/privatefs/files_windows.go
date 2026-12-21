@@ -19,7 +19,7 @@ func Owned(path string, _ os.FileInfo) bool {
 		return false
 	}
 	sid, err := userSID()
-	return err == nil && owner.Equals(sid)
+	return err == nil && tokenOwns(owner, sid)
 }
 
 func Private(path string, info os.FileInfo) bool {
@@ -62,6 +62,14 @@ func OpenNoFollow(path string, flags int, _ os.FileMode) (*os.File, error) {
 // Flush the file before publication. MoveFileEx writes the rename through;
 // Windows has no equivalent of fsync on an opened directory.
 func Replace(name, path string) error {
+	return move(name, path, windows.MOVEFILE_REPLACE_EXISTING)
+}
+
+// Publish creates the target once without creating a second link to a
+// credential or a blob. An existing destination is never replaced.
+func Publish(name, path string) error { return move(name, path, 0) }
+
+func move(name, path string, flags uint32) error {
 	src, err := windows.UTF16PtrFromString(name)
 	if err != nil {
 		return err
@@ -70,7 +78,7 @@ func Replace(name, path string) error {
 	if err != nil {
 		return err
 	}
-	if err = windows.MoveFileEx(src, dest, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
+	if err = windows.MoveFileEx(src, dest, flags|windows.MOVEFILE_WRITE_THROUGH); err != nil {
 		return &os.LinkError{Op: "replace", Old: name, New: path, Err: err}
 	}
 	return nil

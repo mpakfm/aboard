@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,6 +29,12 @@ func Path(stateDir string) string { return stateDir }
 
 // Dir returns the directory that holds the state for this control endpoint.
 func Dir(stateDir string) string { return stateDir }
+
+// Identity returns the Windows pipe name for a verified state directory.
+func Identity(stateDir string) (string, error) {
+	name, _, err := endpoint(stateDir)
+	return name, err
+}
 
 // IsAbsent reports whether the state directory or its pipe does not exist.
 func IsAbsent(err error) bool { return errors.Is(err, errEndpointAbsent) }
@@ -127,16 +134,22 @@ func endpoint(stateDir string) (string, *windows.SID, error) {
 	if err := privatefs.CheckDirHandle(h); err != nil {
 		return "", nil, fmt.Errorf("%w: %w", ErrUnsafe, err)
 	}
-	// FILE_ID_INFO consists of the volume serial number and a 128-bit file ID.
-	var id [24]byte
-	if err := windows.GetFileInformationByHandleEx(h, windows.FileIdInfo, &id[0], uint32(len(id))); err != nil {
+	// Match FILE_ID_INFO's native layout and alignment. A byte array does not
+	// guarantee the alignment required by GetFileInformationByHandleEx.
+	var id struct {
+		volumeSerialNumber uint64
+		fileID             [16]byte
+	}
+	buf := (*byte)(unsafe.Pointer(&id)) //nolint:gosec // GetFileInformationByHandleEx uses a byte pointer for all information classes.
+	if err := windows.GetFileInformationByHandleEx(h, windows.FileIdInfo, buf, uint32(unsafe.Sizeof(id))); err != nil {
 		return "", nil, fmt.Errorf("read state directory identity: %w", err)
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return "", nil, fmt.Errorf("read delivery pipe user: %w", err)
 	}
-	key := append([]byte(user.User.Sid.String()+"\x00"), id[:]...)
+	key := binary.LittleEndian.AppendUint64([]byte(user.User.Sid.String()+"\x00"), id.volumeSerialNumber)
+	key = append(key, id.fileID[:]...)
 	return fmt.Sprintf(`\\.\pipe\aboard-delivery-%x`, sha256.Sum256(key)), user.User.Sid, nil
 }
 
