@@ -141,6 +141,9 @@ func (a *app) installedFromRelease(exe string) error {
 	refuse := func(how, fix string) error {
 		return newError("not_installed_by_script", "This aboard ("+exe+") was "+how+", so aboard upgrade leaves it alone.", fix)
 	}
+	if strings.Contains(version, "+mpakfm.") {
+		return refuse("installed from the Pulsar fork", "Run curl -fsS https://aboard.mpakfm.ru/install | sh")
+	}
 	if strings.Contains(exe, "/Cellar/") {
 		return refuse("installed with Homebrew", "Upgrade it with: brew upgrade aboard")
 	}

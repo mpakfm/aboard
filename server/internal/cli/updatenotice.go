@@ -101,7 +101,7 @@ func (a *app) updateNoticeWanted(command string) bool {
 	switch {
 	case slices.Contains(noUpdateCheck, command),
 		a.json, !a.env.Terminal, !a.env.StderrTerminal,
-		strings.Contains(version, "+dev"):
+		strings.Contains(version, "+dev"), strings.Contains(version, "+mpakfm."):
 		return false
 	}
 	if off := strings.TrimSpace(a.env.Getenv("ABOARD_NO_UPDATE_CHECK")); off != "" && off != "0" {

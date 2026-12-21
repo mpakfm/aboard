@@ -81,6 +81,9 @@ func inviteHandover(srv serverRef, invite api.ServerInvite) (link, prompt string
 	if link == "" {
 		link = srv.URL + "/join#" + invite.Invite
 	}
+	if team := api.PulsarInvitation(link, deref(invite.SuggestedHandle)); team != "" {
+		return link, team
+	}
 	prompt = deref(invite.Prompt)
 	if prompt == "" {
 		prompt = serverInvitePrompt(link, invite.PairingRequestId != nil, deref(invite.SuggestedHandle))

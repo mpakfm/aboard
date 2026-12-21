@@ -1,0 +1,62 @@
+#!/bin/sh
+# Aboard CLI for Pulsar. Only install in the current user's own bin directory.
+set -eu
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+checksum() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum < "$1"
+    else
+        shasum -a 256 < "$1"
+    fi
+}
+install_client() {
+    [ "$(id -u)" != 0 ] || fail 'Run as your own user without sudo.'
+    version='@VERSION@'
+    case "$(uname -s)" in
+        Linux) os=linux ;;
+        Darwin) os=darwin ;;
+        *) fail 'Supported platforms are Linux and macOS.' ;;
+    esac
+    case "$(uname -m)" in
+        x86_64|amd64) arch=amd64 ;;
+        aarch64|arm64) arch=arm64 ;;
+        *) fail 'Supported architectures are amd64 and arm64.' ;;
+    esac
+    case "$os-$arch" in
+@CHECKSUMS@
+        *) fail 'No build for this platform.' ;;
+    esac
+
+    dir=${ABOARD_INSTALL_DIR:-"$HOME/.local/bin"}
+    case "$dir" in /*) ;; *) fail 'Use an absolute installation directory.' ;; esac
+    dest=$dir/aboard
+    umask 077
+    mkdir -p "$dir"
+    [ ! -L "$dest" ] || fail "Existing symlink at $dest. Set ABOARD_INSTALL_DIR to the target directory or choose a separate directory."
+    [ ! -e "$dest" ] || [ -f "$dest" ] || fail "Cannot replace $dest."
+    tmp=$(mktemp -d "$dir/.aboard-install.XXXXXXXX")
+    trap 'rm -f "$tmp/client.gz" "$tmp/aboard" "$tmp/previous"; rmdir "$tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    curl -fsS --proto '=https' --retry 2 -o "$tmp/client.gz" "https://aboard.mpakfm.ru/client/$version/aboard-$os-$arch.gz"
+    actual=$(checksum "$tmp/client.gz")
+    [ "${actual%% *}" = "$expected" ] || fail 'SHA-256 mismatch. No changes made.'
+    gzip -dc "$tmp/client.gz" > "$tmp/aboard"
+    chmod 755 "$tmp/aboard"
+    [ "$("$tmp/aboard" --version)" = "aboard $version" ] || fail 'Unexpected client version.'
+    if [ -f "$dest" ] && cmp -s "$tmp/aboard" "$dest"; then
+        printf 'Already installed at %s\n' "$dest"
+    else
+        if [ -f "$dest" ]; then
+            [ ! -d "$dest.previous" ] && [ ! -L "$dest.previous" ] || fail "Check $dest.previous before upgrading."
+            cp -p "$dest" "$tmp/previous"
+            mv -f "$tmp/previous" "$dest.previous"
+            printf 'Saved %s.previous. An existing daemon keeps running the old version until it exits.\n' "$dest"
+        fi
+        mv -f "$tmp/aboard" "$dest"
+    fi
+    "$dest" --version
+    if [ "$(command -v aboard || true)" != "$dest" ]; then
+        printf 'Put %s first in PATH before running aboard. Check your hook paths if you had an older installation.\n' "$dir"
+    fi
+}
+install_client

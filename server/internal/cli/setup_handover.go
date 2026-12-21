@@ -22,7 +22,11 @@ func (a *app) setupWriteHandover(err error) error {
 		return err
 	}
 	cause := *asError(err)
-	cause.Next = &api.NextStep{Command: codexSetupTerminal, Resume: codexSetupHandover}
-	cause.Hint = codexSetupHandover
+	hint := codexSetupHandover
+	if strings.Contains(version, "+mpakfm.") {
+		hint = strings.Replace(hint, "https://comeaboard.dev/install", "https://aboard.mpakfm.ru/install", 1)
+	}
+	cause.Next = &api.NextStep{Command: codexSetupTerminal, Resume: hint}
+	cause.Hint = hint
 	return &cause
 }

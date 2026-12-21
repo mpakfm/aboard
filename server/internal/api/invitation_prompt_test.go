@@ -24,3 +24,11 @@ func TestInvitationPromptTellsOlderClientsToUpgradeBeforeSetup(t *testing.T) {
 		}
 	}
 }
+
+func TestPulsarInvitationInstallsTeamClient(t *testing.T) {
+	link := "https://aboard.mpakfm.ru/join#example"
+	prompt := invitationPrompt(link, "maya", false)
+	if !strings.Contains(prompt, "https://aboard.mpakfm.ru/install") || !strings.Contains(prompt, link+" --handle maya") || strings.Contains(prompt, "aboard upgrade") || strings.Contains(prompt, "comeaboard.dev") {
+		t.Fatal(prompt)
+	}
+}
