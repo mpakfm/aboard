@@ -213,15 +213,21 @@ func (t *tx) CountUnread(reader board.Member, addressedOnly, mentions bool) (int
 	return n, err
 }
 
+func needsReplyCountQuery(reader board.Member) (string, []any) {
+	visible, args := visibleTo(reader, true)
+	query := `SELECT COUNT(*) FROM messages m
+		WHERE m.board_id = ? AND m.expects_reply AND m.ask_json = 'null' AND m.sender_id <> ?
+		AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)
+		AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = m.id AND r.sender_id = ?)
+		AND ` + visible
+	return query, append([]any{reader.BoardID, reader.ID, reader.ID, reader.ID}, args...)
+}
+
 // CountNeedsReply uses recorded recipient ids so a reused name cannot inherit questions.
 func (t *tx) CountNeedsReply(reader board.Member) (int64, error) {
 	var n int64
-	visible, args := visibleTo(reader, true)
-	err := t.tx.QueryRowContext(t.ctx, `SELECT COUNT(*) FROM messages m
-		WHERE `+visible+` AND m.board_id = ? AND m.expects_reply AND m.ask_json = 'null' AND m.sender_id <> ?
-		AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)
-		AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = m.id AND r.sender_id = ?)`,
-		append(args, reader.BoardID, reader.ID, reader.ID, reader.ID)...).Scan(&n)
+	query, args := needsReplyCountQuery(reader)
+	err := t.tx.QueryRowContext(t.ctx, query, args...).Scan(&n)
 	return n, err
 }
 

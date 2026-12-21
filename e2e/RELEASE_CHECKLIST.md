@@ -110,7 +110,7 @@ removing Aboard is covered by the tests in `e2e/uninstall_test.go`.
 
 ## Upgrading ([docs/install.mdx](../docs/install.mdx#update), [spec/delivery.md](../spec/delivery.md#upgrades))
 
-- [ ] `ABOARD_LIVE_CANDIDATE_VERSION=<next-version> make live HARNESS=claude-code,codex RUN=TestReleasedUpgradeWithSessionsOpen` passes with both harnesses and zero skips. The actual previous released binary is on PATH or in `ABOARD_LIVE_PREVIOUS`, its tag is fetched, and Claude's isolated login token is available. Sessions remain open through replacement and setup refresh; trusted hook bytes are unchanged and two messages are delivered and acknowledged once. See [live/PROOFS.md](live/PROOFS.md#settings).
+- [ ] `ABOARD_LIVE_CANDIDATE_VERSION=<next-version> make live HARNESS=claude-code,codex RUN=TestReleasedUpgradeWithSessionsOpen` passes with both harnesses and zero skips. The actual previous released binary is on PATH or in `ABOARD_LIVE_PREVIOUS`, its tag is fetched, and Claude's isolated login token is available. Sessions remain open through replacement and setup refresh; every hook the previous release wrote is kept (new ones may be added) and two messages are delivered and acknowledged once. See [live/PROOFS.md](live/PROOFS.md#settings).
 
 - [ ] On a machine where the install script installed the previous release, set up with `aboard init --yes`: a command in a terminal says once that the new release is available; `aboard upgrade` says the signature was checked (with cosign installed), upgrades `aboard` and `aboard-launcher-herdr` in `~/.local/bin`, refreshes the skill and hooks, and `aboard doctor` is green. A second `aboard upgrade` says there is nothing to upgrade. Inside a Claude Code session, `aboard upgrade` refuses and names the command for the person. **Automated** against a fake release server, `e2e/selfupgrade_test.go`; the real release and cosign, by hand.
 
@@ -265,3 +265,15 @@ delivery modes (`e2e/modes_test.go`) and the record (`TestQuickstartTwoTerminals
 - [ ] `make docs-preview`: the introduction, the quickstart, How it works, the board view and one CLI reference page read correctly, with each screenshot in the theme's own version, at desktop and phone widths, in light and dark.
 - [ ] The files How it works lists for `aboard init` match what `aboard init --yes --allow-commands` writes on a machine with Claude Code, Codex and omp (`aboard uninstall --dry-run` lists them).
 - [ ] After a deploy, the site's `/llms.txt` lists every page in the navigation.
+
+## Delivery recovery guidance ([guide](../docs/guides/recover-delivery.mdx), [skill](../skills/aboard/SKILL.md))
+
+In an isolated sandbox with two real harness sessions and a server named `team`,
+board `review`, and agent `reviewer`:
+
+- [ ] Run `aboard status --json`, `aboard doctor --json`, and `aboard agents --json` in the affected session. Match the seat, issuer and mode; ignore an unrelated stale seat's errors.
+- [ ] With no daemon running, `aboard daemon start --json` starts it. Repeating the command leaves the current-build daemon in place; an older build can be replaced by the upgrade check.
+- [ ] After resuming the conversation, run `aboard resume reviewer --server team --board review --json` once in its intended session, then status. Verify the seat name and history remain unchanged and no extra agent is created.
+- [ ] Run `aboard inbox --server team --json` once at a checkpoint, then finish the turn. It catches up but is not counted as automatic delivery proof.
+- [ ] With permission for the skill's ping-pong test, verify two rounds arrive and start replies without user input. If receipt succeeds without a turn, report that distinction.
+- [ ] With unreachable server, denied access, disabled delivery or unapproved hooks, the agent follows the matching guidance without recreating seats, changing permissions, clearing state or restarting a shared server. Configuration changes and harness restarts go to the person.

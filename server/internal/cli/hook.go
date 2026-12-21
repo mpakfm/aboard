@@ -243,7 +243,20 @@ func newBootID(rnd io.Reader) (string, error) {
 // that waited for it (in focused mode, the quiet ones too). wake marks a prompt that
 // hands back a waiting hook's wake text: the wake itself, which must not count as the
 // session's next event. A daemon from before turn_start is sent prompt instead.
+// promptBudget leaves room before the harness's ten-second hook deadline.
+const promptBudget = 5 * time.Second
+
 func (h hookCall) turnStart(ctx context.Context, wake bool) error {
+	ctx, cancel := context.WithTimeout(ctx, promptBudget)
+	defer cancel()
+	// Optional board notices must not hold up a bundle already handed to this hook.
+	added := ""
+	if !wake {
+		noticeCtx, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+		added = h.addedNote(noticeCtx, false)
+		stop()
+	}
+
 	if ticket := h.a.waitingTicket(ticketInPrompt(h.in.Prompt)); ticket != "" {
 		// A session aboard swarm up started with its launch ticket in its first prompt
 		// (Codex): the hook input carries the prompt, so the ticket binds the session to
@@ -254,7 +267,7 @@ func (h hookCall) turnStart(ctx context.Context, wake bool) error {
 			return err
 		}
 	}
-	req := h.request(delivery.OpTurnStart)
+	req := h.request(delivery.OpTurnStartReceipted)
 	req.Wake, req.Started = wake, h.started
 	resp, err := h.a.callDaemon(ctx, req)
 	var e *Error
@@ -263,14 +276,23 @@ func (h hookCall) turnStart(ctx context.Context, wake bool) error {
 		resp, err = h.a.callDaemon(ctx, req)
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
-	text := strings.TrimSpace(resp.Nudge + "\n\n" + resp.Bundle)
-	if !wake {
-		// Never with a wake: the line is quiet, for a turn the person started.
-		text += "\n\n" + h.addedNote(ctx, false)
+	text := strings.TrimSpace(resp.Nudge + "\n\n" + resp.Bundle + "\n\n" + added)
+	if err := h.addContext(text, "UserPromptSubmit"); err != nil {
+		return err
 	}
-	return h.addContext(strings.TrimSpace(text), "UserPromptSubmit")
+	if resp.HandoffID != "" {
+		receipt := h.request(delivery.OpReceived)
+		receipt.HandoffID, receipt.Boot = resp.HandoffID, resp.Boot
+		// Only acknowledge after stdout accepted the bundle. A missing receipt keeps
+		// the messages available for a later hook rather than silently losing them.
+		_, _ = h.a.callDaemon(ctx, receipt)
+	}
+	return nil
 }
 
 // tool adds to a busy turn, at a tool boundary, the owner's messages and a notice of the
@@ -383,13 +405,22 @@ func (h hookCall) markSubagent() error {
 // before giving up and letting the session go on without delivery.
 const stopRetries = 5
 
+// startPatience is how long a session-start hook's wait asks again while the session's
+// register hasn't reached the daemon.
+const startPatience = 30 * time.Second
+
 // stop waits while the session is idle. On a delivery it writes the bundle to standard
 // error and exits 2, which wakes the session with it; when released it exits 0. If the
 // daemon goes away, the hook starts it again and keeps waiting.
+//
+// A session-start hook's wait (its input names a source) waits the same way before the
+// session's first turn, so a resumed session wakes before anyone types. It ends no turn.
 func (h hookCall) stop(ctx context.Context) error {
 	var completion delivery.Request
 	continued := false
-	h.completion, h.continued = &completion, &continued
+	if h.in.Source == "" {
+		h.completion, h.continued = &completion, &continued
+	}
 	defer func() {
 		if !continued && completion.TurnID != 0 {
 			h.completeTurn(ctx, completion)
@@ -420,9 +451,21 @@ func (h hookCall) stop(ctx context.Context) error {
 		req := withHarnessProcess(h.request(delivery.OpWait))
 		req.V, req.Resumed, req.Started = delivery.ProtocolVersion, resumed, h.started
 		stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-		code, done := h.waitOn(conn, req)
+		code, done, starting := h.waitOn(conn, req)
 		stop()
 		_ = conn.Close()
+		if starting {
+			if time.Since(h.started) > startPatience {
+				h.a.hookNote("the session's start never reached the delivery daemon, so it wakes for messages after its first turn")
+				return hookExit(0)
+			}
+			select {
+			case <-ctx.Done():
+				return hookExit(0)
+			case <-time.After(200 * time.Millisecond):
+			}
+			continue
+		}
 		if done {
 			return hookExit(code)
 		}
@@ -432,19 +475,20 @@ func (h hookCall) stop(ctx context.Context) error {
 }
 
 // waitOn sends a wait request and reads until a delivery or a release. done is false
-// when the connection closed first.
-func (h hookCall) waitOn(conn io.ReadWriter, req delivery.Request) (code int, done bool) {
+// when the connection closed first; starting is true when the daemon hasn't yet seen
+// the start of the session a session-start hook waits for.
+func (h hookCall) waitOn(conn io.ReadWriter, req delivery.Request) (code int, done, starting bool) {
 	if err := delivery.WriteFrame(conn, req); err != nil {
-		return 0, false
+		return 0, false, false
 	}
 	r := bufio.NewReader(conn)
 	for {
 		var resp delivery.Response
 		if err := delivery.ReadFrame(r, &resp); err != nil {
 			if errors.Is(err, delivery.ErrFrameTooLarge) {
-				return 0, true
+				return 0, true, false
 			}
-			return 0, false
+			return 0, false, false
 		}
 		switch {
 		case resp.Event == delivery.EventWaiting:
@@ -452,33 +496,35 @@ func (h hookCall) waitOn(conn io.ReadWriter, req delivery.Request) (code int, do
 				*h.completion = req
 				h.completion.Op, h.completion.TurnID, h.completion.Boot = delivery.OpTurnEnd, resp.TurnID, resp.Boot
 			}
+		case resp.Error != nil && resp.Error.Code == delivery.CodeSessionStarting:
+			return 0, false, true
 		case resp.Error != nil:
 			h.a.hookNote(resp.Error.Message)
-			return 0, true
+			return 0, true, false
 		case resp.Event == delivery.EventDeliver:
 			if h.harness == "codex" {
 				if err := json.NewEncoder(h.a.env.Stdout).Encode(struct {
 					Decision string `json:"decision"`
 					Reason   string `json:"reason"`
 				}{Decision: "block", Reason: resp.Bundle}); err != nil {
-					return 0, true
+					return 0, true, false
 				}
 				_ = delivery.WriteFrame(conn, delivery.Request{V: delivery.ProtocolVersion, Op: delivery.OpReceived, HandoffID: resp.HandoffID})
 				if h.continued != nil {
 					*h.continued = true
 				}
-				return 0, true
+				return 0, true, false
 			}
 			if _, err := io.WriteString(h.a.env.Stderr, resp.Bundle+"\n\nAboard delivery: new messages for this session.\n"); err != nil {
-				return 0, true
+				return 0, true, false
 			}
 			_ = delivery.WriteFrame(conn, delivery.Request{V: delivery.ProtocolVersion, Op: delivery.OpReceived, HandoffID: resp.HandoffID})
 			if h.continued != nil {
 				*h.continued = true
 			}
-			return exitWake, true
+			return exitWake, true, false
 		case resp.Event == delivery.EventRelease:
-			return 0, true
+			return 0, true, false
 		}
 	}
 }

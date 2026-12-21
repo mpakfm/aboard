@@ -265,11 +265,25 @@ func TestPrivateFileLinksAndArchive(t *testing.T) {
 	if ask.JSON201.Files != nil {
 		t.Fatal("requester's receipt includes files")
 	}
-	for _, key := range []string{tb.sam, tb.maya, tb.mayaAgent.token, tb.samAg.token, s.owner} {
+	keys := []string{tb.sam, tb.maya, tb.mayaAgent.token, tb.samAg.token, s.owner}
+	for _, key := range keys {
 		f, err := s.client(key).GetFileWithResponse(ctx, tb.board, file.JSON201.Id)
 		mustStatus(t, f, err, 200)
 		if (len(f.JSON200.PostedIn) > 0) != (key == tb.sam) {
 			t.Fatal("file linked outside the private ask")
+		}
+	}
+	reply, err := target.PostMessageWithResponse(ctx, tb.board, nil, api.PostMessageRequest{Body: "PRIVATE-decision", ReplyTo: &ask.JSON201.Id})
+	mustStatus(t, reply, err, 201)
+	for _, key := range keys {
+		listing, err := s.client(key).ListFilesWithResponse(ctx, tb.board, nil)
+		mustStatus(t, listing, err, 200)
+		if len(listing.JSON200.Files) != 1 || listing.JSON200.Files[0].Id != file.JSON201.Id {
+			t.Fatal("the shared file must remain listed")
+		}
+		wantDecision := key == tb.sam || key == tb.mayaAgent.token
+		if (listing.JSON200.Files[0].Freshness.AnswersSince == 1) != wantDecision || bytes.Contains(listing.Body, []byte("PRIVATE-")) {
+			t.Fatal("file freshness did not preserve private decision visibility")
 		}
 	}
 	archived, err := s.client(s.owner).ArchiveBoardWithResponse(ctx, tb.board, nil)
