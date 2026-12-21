@@ -188,7 +188,15 @@ sets the session's process; later requests only fill it in when it is unknown. E
 seconds, and when it starts, the daemon closes each open session whose process has gone,
 as the end hook would have. A process the daemon can't read counts as alive.
 
-**Shutdown.** On SIGINT or SIGTERM it stops taking new work, lets in-flight harness calls
+On Windows, the walk also skips Command Prompt, Windows PowerShell, PowerShell and
+the Git Bash launcher. Executable names are compared without case or the `.exe`
+suffix. If an ancestor is gone, unavailable, or newer than its child, the hook leaves
+the process unset.
+
+**Shutdown.** On Windows the local stop request signals a private event for the
+specific process instance. A stale PID cannot stop its replacement. The server
+and daemon have separate events. On Unix the signals are SIGINT and SIGTERM.
+On shutdown the daemon stops taking new work, lets in-flight harness calls
 finish for up to 5 seconds, closes server connections and the journal, and exits.
 
 **State it keeps.** `<config>/aboard` and `<state>/aboard` below are the XDG folders

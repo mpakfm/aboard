@@ -7,6 +7,15 @@ delivery daemons, harness adapters) and whether it is additive. The release job
 publishes a version's section as its release notes. How releases are cut is in
 [engineering/release.md](engineering/release.md).
 
+## Unreleased (team fork)
+
+### Contract changes
+
+- Add a local named-pipe transport for Windows clients and delivery daemons,
+  with the same control v1 messages as Unix. Document how Windows hooks identify
+  their parent process. Both changes are additive. Existing clients, hooks and
+  the HTTP API are unchanged.
+
 ## 0.1.7+mpakfm.3
 
 This team release is based on `c3837f3b` and includes 28 upstream commits through

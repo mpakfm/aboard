@@ -9,7 +9,7 @@ What we want: a hook, a command or an extension written against this page keeps 
 with every daemon that speaks the same protocol version, and a mismatch is reported in
 plain words rather than as a hang or a wrong delivery.
 
-How Aboard does it: one Unix socket, one JSON object per line, a protocol version on the
+How Aboard does it: one local endpoint, one JSON object per line, a protocol version on the
 first message of every connection, and messages that only grow. The examples on this
 page are checked against the daemon's own types by `TestControlSpecExamplesMatchTheProtocol`
 in `server/internal/delivery`, so a field named in a `json` example is a field the daemon
@@ -18,14 +18,24 @@ operation whose protocol types are not yet implemented and is not part of that c
 
 ## Transport
 
-- **Where.** `<state>/aboard/daemon.sock`, or `$ABOARD_HOME/state/daemon.sock` when
+- **Where on Unix.** `<state>/aboard/daemon.sock`, or `$ABOARD_HOME/state/daemon.sock` when
   `ABOARD_HOME` is set. When that path is longer than a socket path may be (macOS allows
   104 bytes), the socket is `/tmp/aboard-<uid>/<hash>.sock` instead, where `<hash>` is
   the first 16 hex digits of the SHA-256 of the state directory. The directory is 0700
   and the socket 0600.
-- **Who.** The daemon reads each connection's peer user from the kernel (`SO_PEERCRED`
+- **Who on Unix.** The daemon reads each connection's peer user from the kernel (`SO_PEERCRED`
   on Linux, `LOCAL_PEERCRED` on macOS) and closes a connection from any other user, or
   one whose user it can't read.
+- **Windows (team fork).** Use one local byte-mode named pipe per user and
+  state directory. Derive the pipe name from the Windows user SID and the
+  identity of the private directory on disk. A second spelling of the same
+  directory must reach the same daemon. Reserve the first instance, reject
+  remote clients and grant access only to the user's SID. The client verifies
+  the owner of the opened pipe before sending a frame. Reject unknown or
+  mismatched identities. A busy endpoint has a bounded wait. Only an absent
+  endpoint permits starting a daemon outside a sandbox. Neither access denial
+  nor timeout permits replacing a server. This transport uses the same v1
+  frames and operations as Unix.
 - **Framing.** Each message is one JSON object followed by a newline, at most 128 KiB
   including the newline. `<`, `>` and `&` are written as they are, not escaped. A message
   over the limit gets an `invalid_request` error and the connection is closed.
