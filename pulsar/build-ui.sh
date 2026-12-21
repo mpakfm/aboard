@@ -22,6 +22,7 @@ cp "$source_js" "$tmp/ru/source.js"
  cd ..
  python3 sound/build.py
  node --test sound/build-test.cjs
+ node --test ru/header-build-test.cjs
 )
 mkdir -p dist
 cp "$tmp"/sound/{ru,en}.js manifest.webmanifest dist/
