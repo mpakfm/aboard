@@ -1041,3 +1041,12 @@ The simpler check can't grant access; at worst it reports delivery as working
 slightly optimistically. Why: aboard is an MVP with no users yet. The exact-endpoint
 proof made every restart, hand-read inbox and replaced session a multi-round fix, and
 protected against unlikely cases at the cost of the flow people actually meet.
+
+**D225. In the team fork, an ask to a person is private on every board (refines D208).**
+Bind the entire thread to the immutable addressee and the requesting seat. The
+requester gets status and the decision needed to continue. Only the person asked
+gets the full content and can decide. Hide other payloads even under open visibility.
+This tightens access immediately, including old records, because the old rule lets
+unrelated people read decisions and lets another person answer for the addressee.
+Use existing message events, receipts and inbox delivery. A public status carries
+no authority. Ordinary messages, asks to agents and admin approvals keep their rules.

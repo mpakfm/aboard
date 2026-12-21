@@ -7,6 +7,16 @@ delivery daemons, harness adapters) and whether it is additive. The release job
 publishes a version's section as its release notes. How releases are cut is in
 [engineering/release.md](engineering/release.md).
 
+## Unreleased (team fork)
+
+### Contract changes
+
+- D225 adds optional `Message.private_ask` to HTTP and CLI messages. Access is
+  tightened immediately for all clients. Asks to people and their replies are
+  private even on open boards. The asking seat gets a receipt and result.
+  Only the person asked may decide. Other members see a pending status and
+  withheld event payloads. Upgrade the server first and reload open clients.
+
 ## 0.1.7
 
 New swarms start on the server you chose, failing CI shards show which test failed, and

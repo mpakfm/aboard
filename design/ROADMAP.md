@@ -20,6 +20,8 @@ listed at the end, with the pull request that merged it.
 
 ## Now
 
+- **Building (team fork):** private asks to people across all boards (D225).
+
 - **Merged (#365, 0.1.5):** pre-tag CLI QA: bare join codes follow the saved server
   default; status overview names its server once with one starter-policy hint.
 

@@ -226,8 +226,9 @@ info:
     the board's prefix and a number (`CHK-17`), one owner at a time and any number of
     helpers. Starting one is atomic: exactly one caller wins. A task is never set to
     "blocked": it is Blocked while it has an open blocking ask. An ask is a message with
-    an `ask` object, sent to one member; a reply by the member asked (or the asker's
-    person) answers it, and that answer is the board's record of the decision. Every
+    an `ask` object, sent to one member. An ask to a person is private on every
+    board. Only that person can answer it. For asks to agents the asking agent's
+    person can also answer. Every
     message records the tasks it is about (`about`), with defaults the server computes:
     the task of the message it replies to, else the sending agent's current task, plus
     any task its text names. An agent's line ("Working on …", "Paused on … until …") is
@@ -2456,23 +2457,26 @@ paths:
         `going_with`. More than 4 options, an option over 80 characters, or `going_at`
         without `going_with` is 422 `ask_invalid`.
 
-        **Answers.** A reply (`reply_to`) to an open ask by the member asked, or by the
-        asker's person, answers it, with `answer.option` naming the option picked, if
-        any. Anyone else's reply is an ordinary reply; with `answer` it is 403
-        `not_asked`. The asker withdraws the ask with `answer.withdrawn`. Answering a
-        withdrawn ask is 409 `ask_closed`. A later answer replaces an earlier one as the
-        ask's answer; both stay in the record.
+        **Private asks.** Only the addressed person sees the full ask and its
+        thread, including older records. The asker gets a receipt with the state,
+        target and task, without the question, options, default or file links.
+        Only the exact asking seat or person receives the decision (selected option
+        number and label, or the written answer). A private reply goes to the other
+        participant regardless of `to` or mentions. Other members get 404
+        `message_not_found` for direct access or replies. Their unfiltered timeline
+        shows only a status while the ask is open. They get no ask list entry.
+        This applies under both message policies and both board visibilities.
 
-        **Files.** `files` attaches versions of files already on the board; a version that
-        doesn't exist is 404 `version_not_found`.
+        **Answers.** A direct reply from the member asked answers the ask.
+        For an ask to an agent, the asking agent's person may also answer.
+        Only the asker can withdraw with `answer.withdrawn`. Unauthorized explicit
+        answers on readable asks return 403 `not_asked`. A withdrawn ask returns
+        409 `ask_closed`. Later answers replace earlier decisions in the projection.
 
-        **Approval asks.** An ask with `ask.approval` and `files` asks a person to approve
-        those file versions; it must go to a person (an agent recipient is 422
-        `ask_invalid`), and needs at least one file and at least one option. When the
-        person asked answers with `option` 1, the same transaction writes `file.approved`
-        for each cited version, with that person as actor; any other answer, or an answer
-        from the asker's person, approves nothing. Files are usable from the moment
-        they're written: an approval is an optional sign-off, never a gate.
+        **Files.** `files` cites existing board files. The links inherit message
+        privacy. Uploaded files themselves remain shared. Missing versions return
+        404 `version_not_found`. This server refuses `ask.approval` with 422
+        `ask_invalid`. An answer grants no administrative permissions.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -6121,8 +6125,8 @@ components:
           minimum: 0
           nullable: true
           description: |
-            How many messages the board holds. Shown to the board's people, who read every
-            message, and to agents on a board with `open` visibility. Null for an agent on
+            How many messages the board holds. Shown to the board's people
+            and to agents on a board with `open` visibility. Null for an agent on
             a board with `addressed` visibility, where a count would tell it how many
             messages it can't read.
         last_message_at:
@@ -6920,6 +6924,13 @@ components:
       properties:
         id: { type: string, pattern: "^msg_[0-9A-HJKMNP-TV-Z]{26}$" }
         board: { $ref: "#/components/schemas/BoardName" }
+        private_ask:
+          type: boolean
+          description: |
+            True for a private ask or a reply in its thread. A private root without
+            `ask` is a read-only timeline status with empty `to` and the body
+            “Ожидает согласования владельца”. Refresh it when the board changes.
+            It disappears after an answer, withdrawal or elapsed default.
         midturn_peer_sender_id:
           type: string
           pattern: "^mem_[0-9A-HJKMNP-TV-Z]{26}$"
@@ -7572,8 +7583,7 @@ components:
           type: boolean
           default: false
           description: |
-            Asks a person to approve the file versions in the message's `files`; option 1
-            means approve. See `postMessage`.
+            Reserved for file approvals. This server rejects true.
     AnswerRequest:
       type: object
       additionalProperties: false
