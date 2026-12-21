@@ -50,7 +50,7 @@
       flex: none;
     }
     .aboard-server-version {
-      max-inline-size: min(18ch, 25vw);
+      max-inline-size: 18ch;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
