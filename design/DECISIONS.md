@@ -1074,3 +1074,12 @@ This tightens access immediately, including old records, because the old rule le
 unrelated people read decisions and lets another person answer for the addressee.
 Use existing message events, receipts and inbox delivery. A public status carries
 no authority. Ordinary messages, asks to agents and admin approvals keep their rules.
+
+**Team fork: one Windows client, separate proofs for each harness.**
+Reuse the CLI, daemon, journal and board API. Isolate Windows file, process and
+local transport operations behind the existing boundaries. The harness profile
+decides how to reach a session. A successful CLI queue command alone cannot
+establish that a particular open Desktop thread received the message. Require a
+real round trip to the intended chat for each harness, starting with Claude Code.
+The [Windows design](../pulsar/windows/README.md) describes the proposed transport
+and tests. Specify any control protocol additions before implementing them.

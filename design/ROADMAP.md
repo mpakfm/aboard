@@ -1,5 +1,11 @@
 # Roadmap
 
+### Windows connectors (team fork)
+
+**Next.** [Design and acceptance plan](windows-connectors.md) for a
+native x64 client. Prove Claude Code on a user machine first, then target
+a specific Codex Desktop thread. Native Windows support has not shipped.
+
 ### Onboarding approval outcomes (GEN-52)
 
 Review: PR #297 adds requesting-agent collection with encrypted, bounded recovery,
