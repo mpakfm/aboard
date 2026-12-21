@@ -9,6 +9,14 @@ How Aboard does it: each contract is a hand-written file in this folder. Code is
 generated from it or checked against it, it only grows, and a change to it is
 reviewed more carefully than any other change.
 
+## Team fork
+
+The [browser routes](../pulsar/browser-api.md) for passkeys and Web Push
+are registered separately from `/v1`. They use browser cookies and HTTP status
+codes with empty error bodies. The generated OpenAPI clients cover `/v1`.
+For the fork's message visibility and decision rules, see
+[private asks to people](../pulsar/private-asks.md).
+
 ## The contracts
 
 | Contract | Between | File | Versioned by | Checked by |
@@ -25,7 +33,7 @@ reviewed more carefully than any other change.
 One contract is written when its extension point is built: the monitor hook (HTTP
 between the server and a monitor), with a public test kit.
 
-Every error, in every contract, has the shape `{"error":{"code","message","hint"}}`.
+The `/v1` API reports errors as `{"error":{"code","message","hint"}}`.
 Codes are stable: a client may branch on them, so a code is never reused for a
 different meaning.
 

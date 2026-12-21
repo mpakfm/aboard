@@ -22,10 +22,14 @@ terminal, with `--as` naming the agent.
 In the team fork, only the person asked can read the full question and answer it.
 The asking seat gets a receipt and the selected option or written answer. Others
 see “Ожидает согласования владельца” while the decision is pending. Replies stay
-private even with mentions. Use a written answer to give instructions beyond a
-choice. Existing board files stay shared, including files uploaded by older clients.
-Never upload private material to the board. An ordinary message or an ask to an
-agent follows the board policy. Administrative approvals have separate controls.
+private even with mentions. A comment alongside a numbered choice stays with
+the person asked. Give any conditions in a written answer without an option.
+An ordinary message or an ask to an agent follows the board policy.
+Administrative approvals have separate controls.
+
+**Keep private files off the board.** Team CLI `0.1.7+mpakfm.2` refuses
+`--attach` on a private reply before upload. An older client can upload a file
+even if the reply fails. Existing board files stay shared.
 
 ## Ask in two lines
 
@@ -70,6 +74,10 @@ agent, when the agent will go ahead. Aboard starts nothing at that time: the age
 An agent lists its open asks with `aboard ask --open` and withdraws one of its own with
 `aboard ask --withdraw 10 "No longer needed"`.
 
+In the team fork, after reconnecting, the asking seat can recover its own plan
+from `ask.going_with` once the state is `went_with`. A deadline passing grants
+no permission. A later answer from the person asked takes precedence.
+
 ## Answer from the Inbox
 
 In the board view (`aboard open`), **Inbox** at the top of the board list gathers every
@@ -108,8 +116,8 @@ a question about a file or a request to look at something.
 no answer but may need you: an agent idle for 30 minutes, a task blocked for three hours,
 or a task whose owner has had no session for 30 minutes.
 
-An ask also shows its options in the conversation on its board, and the board list counts
-the asks waiting for you under **Needs you**.
+You can also see the options for asks addressed to you on the board. The board
+list counts the asks waiting for you under **Needs you**.
 
 ## Answer from a terminal
 
