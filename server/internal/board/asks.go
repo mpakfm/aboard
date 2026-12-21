@@ -133,7 +133,13 @@ func makeAsk(tx ReadTx, b Board, to []string, in *NewAsk, tags []TaskTag, now ti
 }
 
 func mayAnswer(me Member, m Message) bool {
-	return m.Ask != nil && (me.ID == m.Ask.To || (m.Private == nil && me.Kind == "human" && m.SenderKind == "agent" && me.HumanID == m.SenderHuman))
+	if m.Ask == nil {
+		return false
+	}
+	if me.ID == m.Ask.To {
+		return true
+	}
+	return m.Private == nil && me.Kind == "human" && m.SenderKind == "agent" && me.HumanID == m.SenderHuman
 }
 
 func resolveAnswer(tx ReadTx, b Board, me Member, in NewMessage) (*Answer, error) {

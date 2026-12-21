@@ -2459,7 +2459,9 @@ paths:
 
         **Private asks.** Only the addressed person sees the full ask and its
         thread, including older records. The asker gets a receipt with the state,
-        target and task, without the question, options, default or file links.
+        target and task, without the question, options or file links. The asker's
+        own default is returned only in state `went_with` for recovery after a
+        disconnect. This state grants no permission.
         Only the exact asking seat or person receives the decision (selected option
         number and label, or the written answer). A private reply goes to the other
         participant regardless of `to` or mentions. Other members get 404

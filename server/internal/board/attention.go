@@ -186,7 +186,13 @@ func (s *Service) Receipts(ctx context.Context, p Principal, boardName string, s
 		if !ok || !m.canRead(b, me) {
 			return messageNotFound()
 		}
-		out = ReceiptsReading{Board: b, Message: m, ToEveryone: slices.Contains(m.To, rules.TargetAll), Available: m.Recipients != nil || slices.Contains(m.To, rules.TargetAll), Recipients: []Receipt{}}
+		// Receipts need only an envelope. Do not hand the unprojected question
+		// or decision to a caller who can see just its receipt.
+		envelope := m
+		if m.Private != nil {
+			envelope = Message{ID: m.ID, BoardID: b.ID, Seq: m.Seq, To: m.To}
+		}
+		out = ReceiptsReading{Board: b, Message: envelope, ToEveryone: slices.Contains(m.To, rules.TargetAll), Available: m.Recipients != nil || slices.Contains(m.To, rules.TargetAll), Recipients: []Receipt{}}
 		if out.ToEveryone || !out.Available {
 			return nil
 		}

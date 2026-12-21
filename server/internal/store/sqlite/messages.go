@@ -193,7 +193,7 @@ func (t *tx) Inbox(reader board.Member, mentions bool, limit int) ([]board.Messa
 	return t.queryMessages(where+" ORDER BY m.seq LIMIT ?", append(args, limit)...)
 }
 
-func unreadWhere(reader board.Member, addressedOnly, mentions bool) (string, []any) {
+func unreadWhere(reader board.Member, addressedOnly, mentions bool) (where string, values []any) {
 	ordinary := "1"
 	var params []any
 	if addressedOnly {
@@ -260,7 +260,7 @@ func visibleTo(reader board.Member, readAll bool) (cond string, args []any) {
 //
 // Timeline alone may include an open root as a status. Inbox and badge counts
 // instead select only actual decisions for the original asking seat.
-func privateVisibility(alias string, reader board.Member, fallback string, args []any, pendingAt string, delivery bool) (string, []any) {
+func privateVisibility(alias string, reader board.Member, fallback string, args []any, pendingAt string, delivery bool) (where string, values []any) {
 	eligible := "p.sender_id = ? AND (" + alias + ".sender_id = p.sender_id OR (" + alias + ".sender_id = person.id AND " + alias + ".answer_json <> 'null'))"
 	if delivery {
 		eligible = "p.sender_id = ? AND " + alias + ".sender_id = person.id AND " + alias + ".answer_json <> 'null'"
@@ -269,9 +269,10 @@ func privateVisibility(alias string, reader board.Member, fallback string, args 
 	status := ""
 	if pendingAt != "" {
 		status = ` OR (p.id = ` + alias + `.id
-     AND COALESCE(json_extract(p.ask_json,'$.going_at'), '9999') > ?
+     AND (json_extract(p.ask_json,'$.going_at') IS NULL OR json_extract(p.ask_json,'$.going_at') > ?)
      AND NOT EXISTS (SELECT 1 FROM messages d
-         WHERE json_extract(d.answer_json,'$.ask_id') = p.id AND d.sender_id IN (p.sender_id, person.id)))`
+         WHERE json_extract(d.answer_json,'$.ask_id') = p.id AND (d.sender_id = person.id
+           OR (d.sender_id = p.sender_id AND json_extract(d.answer_json,'$.withdrawn')))))`
 		params = append(params, pendingAt)
 	}
 	// The target id lives on the root even when this row is a reply to a reply.

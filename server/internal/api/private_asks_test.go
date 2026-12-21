@@ -164,15 +164,49 @@ func TestPrivateAskDefaultExpiresWithoutAnEvent(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t)
 	name, author, sibling := s.pair("recommended")
-	path := "/v1/boards/" + name + "/messages"
-	s.want(s.call("POST", path, author, map[string]any{"body": "PRIVATE-default", "ask": map[string]any{"going_with": "PRIVATE-choice", "going_at": s.clock.Now().Add(time.Minute)}}, ""), 201, "")
-	for _, want := range []bool{true, false} {
-		r := s.call("GET", path, sibling, nil, "")
+	path := "/v1/boards/" + name
+	watcher := s.addHuman("maya")
+	s.want(s.call("POST", path+"/people", s.owner, map[string]any{"handle": "maya"}, ""), 201, "")
+	q := map[string]any{"body": "PRIVATE-question", "ask": map[string]any{"going_with": "PRIVATE-choice", "going_at": s.clock.Now().Add(time.Minute)}}
+	post := func() answer {
+		r := s.call("POST", path+"/messages", author, q, "default")
+		s.want(r, 201, "")
+		return r
+	}
+	read := func(token, url string) string {
+		r := s.call("GET", url, token, nil, "")
 		s.want(r, 200, "")
-		if strings.Contains(r.raw, "PRIVATE-") || strings.Contains(r.raw, pendingOwner) != want {
-			t.Fatalf("unexpected status, pending=%t", want)
+		return r.raw
+	}
+	ask := post()
+	if strings.Contains(ask.raw, "PRIVATE-") {
+		t.Fatal("pending receipt includes private input")
+	}
+	list := "/v1/asks?state=went_with"
+	if !strings.Contains(read(sibling, path+"/messages"), pendingOwner) {
+		t.Fatal("missing initial status")
+	}
+	s.clock.Advance(time.Minute)
+	s.restart()
+	for _, token := range []string{sibling, watcher} {
+		for _, url := range []string{path + "/messages", path + "/events", path + "/export", list} {
+			r := read(token, url)
+			if strings.Contains(r, "PRIVATE-") || strings.Contains(r, pendingOwner) {
+				t.Fatalf("private content or stale status at %s", url)
+			}
 		}
-		s.clock.Advance(time.Minute)
+	}
+	for _, r := range []string{read(author, list+"&from_me=true"), read(author, path+"/messages"), post().raw} {
+		if !strings.Contains(r, "PRIVATE-choice") || !strings.Contains(r, "went_with") || strings.Contains(r, "PRIVATE-question") || strings.Contains(r, pendingOwner) {
+			t.Fatal("asking seat cannot recover just its own elapsed default")
+		}
+	}
+	if strings.Contains(read(author, path+"/events"), "PRIVATE-") || strings.Contains(read(author, "/v1/me/inbox"), "PRIVATE-") {
+		t.Fatal("elapsed default appeared as an event or an incoming decision")
+	}
+	s.want(s.call("POST", path+"/messages", s.owner, map[string]any{"reply_to": ask.str("id"), "body": "Stop"}, ""), 201, "")
+	if r := read(author, path+"/messages"); strings.Contains(r, "PRIVATE-") || !strings.Contains(r, "Stop") || strings.Contains(r, "went_with") {
+		t.Fatal("the person's later decision did not replace the default")
 	}
 }
 

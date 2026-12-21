@@ -18,7 +18,10 @@ type PrivateAsk struct {
 // The SQLite page and count predicates implement the same boundary before LIMIT.
 func (m Message) canRead(b Board, me Member) bool {
 	if a := m.Private; a != nil {
-		return me.ID == a.Person || me.ID == a.Asker && (m.SenderID == a.Asker || m.SenderID == a.Person && m.Answer != nil)
+		if me.ID == a.Person {
+			return true
+		}
+		return me.ID == a.Asker && (m.SenderID == a.Asker || m.SenderID == a.Person && m.Answer != nil)
 	}
 	return rules.CanRead(b.Policy, m.To, m.SenderID, me.Rules(), m.Recipients)
 }
@@ -80,7 +83,13 @@ func projectPrivate(m *Message, me Member) {
 			m.Body = "Согласование завершено"
 		}
 		ask.Options = []string{}
-		ask.GoingWith = nil
+		// Expiry emits no answer. A reconnecting asker must be able to
+		// recover its own plan without mistaking it for human consent.
+		if ask.State == "went_with" {
+			m.Body = "Срок ожидания истёк"
+		} else {
+			ask.GoingWith = nil
+		}
 		ask.AnswerOption = nil
 		m.Urgent = false
 	} else if m.Answer != nil && m.SenderID == a.Person {

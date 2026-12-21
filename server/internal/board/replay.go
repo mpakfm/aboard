@@ -67,7 +67,16 @@ func (s *Service) HiddenBoards(ctx context.Context, p Principal, boardIDs []stri
 // CheckBoardReplay checks current read access before a cached board response is sent.
 // A successful deletion receipt is the only response allowed through a tombstone.
 func (s *Service) CheckBoardReplay(ctx context.Context, p Principal, in Replay) error {
-	return s.st.Read(ctx, func(tx ReadTx) error {
+	_, err := s.BoardReplay(ctx, p, in)
+	return err
+}
+
+// BoardReplay performs the same access checks for every cached board response.
+// A pre-upgrade post or reaction can contain the entire question. Rebuild private
+// messages in this same transaction. Ordinary responses stay byte-for-byte intact.
+func (s *Service) BoardReplay(ctx context.Context, p Principal, in Replay) (*Reading, error) {
+	var out *Reading
+	err := s.st.Read(ctx, func(tx ReadTx) error {
 		person, err := caller(tx, p, stamp(s.clk.Now()))
 		if err != nil {
 			return err
@@ -156,32 +165,16 @@ func (s *Service) CheckBoardReplay(ctx context.Context, p Principal, in Replay) 
 			}
 		}
 		if strings.HasPrefix(in.MessageID, "msg_") {
-			_, _, _, err := s.visibleMessage(tx, p, in.MessageID)
-			return err
+			m, b, me, err := s.visibleMessage(tx, p, in.MessageID)
+			if err != nil || m.Private == nil {
+				return err
+			}
+			msgs := []Message{m}
+			if err := s.annotate(tx, b, me, msgs); err != nil {
+				return err
+			}
+			out = &Reading{Board: b, Reader: me, Messages: msgs}
 		}
-		return nil
-	})
-}
-
-// ReplayMessage rechecks membership for a successful post or reaction. A cache
-// from before private asks can contain the entire question. Rebuild that response
-// from the current projection, including the current status, without posting again.
-// Ordinary messages keep their original, byte-for-byte response.
-func (s *Service) ReplayMessage(ctx context.Context, p Principal, id string) (*Reading, error) {
-	var out *Reading
-	err := s.st.Read(ctx, func(tx ReadTx) error {
-		if err := stillValid(tx, p, stamp(s.clk.Now())); err != nil {
-			return err
-		}
-		m, b, me, err := s.visibleMessage(tx, p, id)
-		if err != nil || m.Private == nil {
-			return err
-		}
-		msgs := []Message{m}
-		if err := s.annotate(tx, b, me, msgs); err != nil {
-			return err
-		}
-		out = &Reading{Board: b, Reader: me, Messages: msgs}
 		return nil
 	})
 	return out, err

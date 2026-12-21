@@ -2,7 +2,7 @@
 # Run from a clean checkout. Output goes outside the Git tree.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-version=0.1.7+mpakfm.1
+version=0.1.7+mpakfm.2
 out=${1:?pass an empty absolute output directory}
 [[ $out == /* && ! -e "$out/install" && ! -e "$out/client/$version" ]]
 release=$out/client/$version
@@ -21,7 +21,7 @@ for os in linux darwin; do
     done
 done
 cp LICENSE "$release/"
-printf 'Aboard %s, mpakfm/aboard %s\nModified CLI with delivery timer fix and Pulsar invitations. Based on leonidas1712/aboard v0.1.7.\n' \
+printf 'Aboard %s, mpakfm/aboard %s\nTeam CLI with delivery timer fix, Pulsar invitations and a pre-upload check for private ask replies. Based on leonidas1712/aboard v0.1.7.\n' \
     "$version" "$(git rev-parse HEAD)" > "$release/BUILD.txt"
 (cd "$release" && sha256sum aboard-*.gz LICENSE BUILD.txt > SHA256SUMS)
 sed -e "s/@VERSION@/$version/g" -e "/^@CHECKSUMS@/r $tmp/cases" -e '/^@CHECKSUMS@/d' pulsar/client/install.sh.in > "$out/install"

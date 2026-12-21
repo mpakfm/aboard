@@ -31,12 +31,20 @@ func (s *Service) PushEligible(ctx context.Context, sid, uid string, m Message) 
 		}
 		if m.Private != nil {
 			current, err := tx.MessageByID(m.ID)
-			if err != nil || current.BoardID != m.BoardID || current.Private == nil {
+			if err != nil {
+				return err
+			}
+			if current.BoardID != m.BoardID || current.Private == nil {
 				return nil
 			}
 			m = current
-			if m.Ask != nil && (projectAsk(tx, who, &m, s.clk.Now()) != nil || m.Ask.State != "open") {
-				return nil
+			if m.Ask != nil {
+				if err := projectAsk(tx, who, &m, s.clk.Now()); err != nil {
+					return err
+				}
+				if m.Ask.State != "open" {
+					return nil
+				}
 			}
 		}
 		b, e := tx.BoardByID(m.BoardID)

@@ -371,6 +371,9 @@ func checkBoardReplay(ctx context.Context, svc *board.Service, method, path stri
 			if err := json.Unmarshal(saved.Body, &result); err != nil {
 				return fmt.Errorf("decode the stored message response: %w", err)
 			}
+			if !strings.HasPrefix(result.ID, "msg_") {
+				return fmt.Errorf("stored message has no valid id")
+			}
 			in.MessageID = result.ID
 		}
 	case len(parts) >= 3 && parts[0] == "v1" && parts[1] == "messages":
@@ -391,17 +394,14 @@ func checkBoardReplay(ctx context.Context, svc *board.Service, method, path stri
 	default:
 		return nil
 	}
-	if in.MessageID != "" && (saved.Status == http.StatusOK || saved.Status == http.StatusCreated) {
-		r, err := svc.ReplayMessage(ctx, principal(ctx), in.MessageID)
-		if err != nil {
-			return err
-		}
-		if r != nil {
-			saved.Body, err = json.Marshal(messagesOf(*r)[0])
-		}
+	r, err := svc.BoardReplay(ctx, principal(ctx), in)
+	if err != nil {
 		return err
 	}
-	return svc.CheckBoardReplay(ctx, principal(ctx), in)
+	if r != nil && (saved.Status == http.StatusOK || saved.Status == http.StatusCreated) {
+		saved.Body, err = json.Marshal(messagesOf(*r)[0])
+	}
+	return err
 }
 
 // withheldNames returns a stored answer to an agent removal or a prune as it may be

@@ -153,7 +153,7 @@ test("Inbox keeps options readable in both themes and on a narrow screen", async
   await page.screenshot({ path: testInfo.outputPath("inbox-mobile.png"), fullPage: true, animations: "disabled" });
 });
 
-test("only the server-authorized reader gets answer controls", async ({ page }) => {
+test("a board owner cannot read an ask between two other people", async ({ page }) => {
   const board = "asks-authority";
   await openBoard(page, board);
   const keys: Record<string, string> = {};
@@ -164,10 +164,14 @@ test("only the server-authorized reader gets answer controls", async ({ page }) 
     await api(ownerToken(), "POST", `/v1/boards/${board}/people`, { handle });
   }
   const ask = await api(keys.pat, "POST", `/v1/boards/${board}/messages`, { body: "Sol should decide this", to: ["@sol"], ask: { options: ["Ship it", "Hold it"] } });
-  await expect(page.getByText("Sol should decide this", { exact: true })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Answers", exact: true })).toContainText("Ship it");
+  await expect(page.getByText("Ожидает согласования владельца", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sol should decide this", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Answers", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Answer with option/ })).toHaveCount(0);
-  expect((await currentAsk(ask.id)).state).toBe("open");
+  const own = await api(ownerToken(), "GET", "/v1/asks?state=all");
+  expect((own.asks as { id: string }[]).some((m) => m.id === ask.id)).toBe(false);
+  const addressed = await api(keys.sol, "GET", "/v1/asks");
+  expect((addressed.asks as { id: string }[]).some((m) => m.id === ask.id)).toBe(true);
 });
 
 test("Worth a look derives an old blocker from the real task and ask", async ({ page }) => {

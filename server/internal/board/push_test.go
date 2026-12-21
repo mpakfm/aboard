@@ -2,8 +2,9 @@ package board_test
 
 import (
 	"context"
-	"github.com/leonidas1712/aboard/server/internal/board"
 	"testing"
+
+	"github.com/leonidas1712/aboard/server/internal/board"
 )
 
 func TestPushEligibility(t *testing.T) {

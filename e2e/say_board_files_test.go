@@ -78,8 +78,15 @@ func TestSayAttachesExistingBoardFileVersions(t *testing.T) {
 	}
 	tm.link(tm.admin, board)
 	asked := s.run("ask", "Which version?", "Original", "Latest", "--json").json(t)
-	if r := tm.admin.runExit("say", "--board", board, "--reply", fmt.Sprint(field(t, asked, "message.seq")), "--option", "1", "--attach", extra); r.code == 0 || !strings.Contains(r.stderr, "without --attach") {
+	private := filepath.Join(t.TempDir(), "private.md")
+	if err := os.WriteFile(private, []byte("no shared upload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := tm.admin.runExit("say", "--board", board, "--reply", fmt.Sprint(field(t, asked, "message.seq")), "--option", "1", "--attach", private); r.code == 0 || !strings.Contains(r.stderr, "without --attach") {
 		t.Fatal("local attachment must be refused before uploading to a private thread")
+	}
+	if after, ok := field(t, s.run("file", "list", "--json").json(t), "files").([]any); !ok || len(after) != 2 {
+		t.Fatal("private attachment reached shared storage")
 	}
 	answered := tm.admin.run("say", "--board", board, "--reply", fmt.Sprint(field(t, asked, "message.seq")), "--option", "1", "--file", id+"@v1", "--json").json(t)
 	if field(t, answered, "message.files.0.id") != id || field(t, answered, "message.files.0.version") != float64(1) {
@@ -95,10 +102,10 @@ func TestSayAttachesExistingBoardFileVersions(t *testing.T) {
 		t.Fatal("immutable ID precedence changed")
 	}
 	detail := s.run("file", "show", id, "--json").json(t)
-	if len(field(t, tm.admin.run("file", "show", id, "--board", board, "--json").json(t), "file.posted_in").([]any)) != 6 {
+	if posts, ok := field(t, tm.admin.run("file", "show", id, "--board", board, "--json").json(t), "file.posted_in").([]any); !ok || len(posts) != 6 {
 		t.Fatal("the person asked lost their attachment")
 	}
-	if len(field(t, detail, "file.posted_in").([]any)) != 5 {
+	if posts, ok := field(t, detail, "file.posted_in").([]any); !ok || len(posts) != 5 {
 		t.Fatalf("refusal posted a message: %v", detail)
 	}
 }

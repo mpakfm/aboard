@@ -289,7 +289,9 @@ export function useBoard(name: string, filter: Filter): BoardState {
     // Withheld events carry no answer id. Recheck loaded private roots on
     // catch-up, including reconnect, so a resolved status cannot linger.
     for (const m of knownRef.current) {
-      if (m.private_ask && !m.thread_root && (!m.ask || m.sender === "self")) reacted.add(m.id);
+      if (!m.private_ask || m.thread_root) continue;
+      // A deadline can pass while offline without appending an event.
+      if (!m.ask || (m.ask.state === "open" && m.ask.going_at) || (m.sender === "self" && m.ask.state !== "withdrawn")) reacted.add(m.id);
     }
     // Rename events refresh author projections of loaded messages from the API; bodies
     // and hashed event actors remain exactly as recorded.

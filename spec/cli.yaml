@@ -3906,6 +3906,7 @@ $defs:
     description: |
       The ask receipt (a Message with `ask`), with SayOutput's notes about recipients.
       For a private ask, only the person asked can read the original question and choices.
+      The asker can recover their own default in state went_with. It grants no permission.
       Text output:
         Asked @leo #93 on checkout-v2 · about CHK-17
         CHK-17 is Blocked until @leo answers. The answer wakes you: end your turn, or work on something else.

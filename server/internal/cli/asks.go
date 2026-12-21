@@ -153,6 +153,10 @@ func runAsk(ctx context.Context, a *app, args []string) error {
 			text = t.server.URL + " · open asks\n"
 		}
 		for _, m := range out.Asks {
+			if m.PrivateAsk != nil && *m.PrivateAsk && m.Sender == "self" && m.Ask != nil && m.Ask.CanAnswer != nil && !*m.Ask.CanAnswer {
+				text += fmt.Sprintf("#%d %s\n", m.Seq, m.Body)
+				continue
+			}
 			text += deliveryText(m) + "\n"
 		}
 		a.emit(struct {

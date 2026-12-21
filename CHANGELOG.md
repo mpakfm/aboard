@@ -9,6 +9,19 @@ publishes a version's section as its release notes. How releases are cut is in
 
 ## Unreleased (team fork)
 
+### Upgrade notes
+
+- Deploy the server first, then the matching UI and team CLI `0.1.7+mpakfm.2`.
+  Reload open tabs and restart old delivery daemons. Older clients may upload
+  `--attach` to shared board storage before posting a private reply. A failed
+  reply cannot undo that upload. The new CLI checks before uploading. Files
+  already on the board stay shared.
+- No database migration or event rewrite is needed. Rolling back the server
+  exposes the stored questions and decisions under the old rules, even for
+  records created after this upgrade. Keep access closed during rollback.
+- After reconnect, the original asking seat can recover its own default plan
+  only in state `went_with`. This is not a person's approval.
+
 ### Contract changes
 
 - D225 adds optional `Message.private_ask` to HTTP and CLI messages. Access is

@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -52,6 +53,9 @@ func TestAskCLIListsWithdrawsAndDoesNotBlockGoingWith(t *testing.T) {
 	matchesCLISpec(t, "AskListOutput", open)
 	if len(field(t, open, "asks").([]any)) != 1 {
 		t.Fatalf("open asks: %v", open)
+	}
+	if plain := s.run("ask", "--open").stdout; !strings.Contains(plain, "Ожидает согласования владельца") || strings.Contains(plain, "Proceed?") || strings.Contains(plain, "Answer with:") {
+		t.Fatal("private receipt must show only the pending status without instructions to answer")
 	}
 	withdrawn := s.run("ask", "--withdraw", fmt.Sprint(field(t, asked, "message.seq")), "No longer needed", "--json").json(t)
 	matchesCLISpec(t, "AskOutput", withdrawn)
