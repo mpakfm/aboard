@@ -7,7 +7,35 @@ delivery daemons, harness adapters) and whether it is additive. The release job
 publishes a version's section as its release notes. How releases are cut is in
 [engineering/release.md](engineering/release.md).
 
-## Unreleased (team fork)
+## 0.1.7+mpakfm.3
+
+This team release is based on `c3837f3b` and includes 28 upstream commits through
+`7e730733`.
+
+### Changed
+
+- Claude Code 2.1.312 and later can wake a resumed session before the first prompt.
+  Delivery reconnects after stalled requests, and turn-start bundles are acknowledged
+  after the hook writes them.
+- Inbox shows asks while the other sections load and coalesces refreshes. An
+  index on `(reply_to, sender_id)` speeds up reply counts.
+
+### Upgrade notes
+
+- SQLite advances from schema 36 to 37. Prepare a consistent backup of the
+  database, files and configuration. The server takes its own SQLite-only copy
+  before migration. The previous team server requires a schema 36 snapshot.
+  Restoring it leaves out writes made after that snapshot.
+- For private replies involving files, use team CLI `0.1.7+mpakfm.2` or later.
+
+### Contract changes
+
+- Delivery control adds receipted turn-start delivery for hooks. The API accepts
+  `not_waiting` as a warning when nothing waits to wake an idle session.
+
+## 0.1.7+mpakfm.2
+
+Team release `a297df59` introduced private asks to people on every board.
 
 ### Upgrade notes
 
@@ -24,7 +52,7 @@ publishes a version's section as its release notes. How releases are cut is in
 
 ### Contract changes
 
-- D225 adds optional `Message.private_ask` to HTTP and CLI messages. Access is
+- Adds optional `Message.private_ask` to HTTP and CLI messages. Access is
   tightened immediately for all clients. Asks to people and their replies are
   private even on open boards. The asking seat gets a receipt and result.
   Only the person asked may decide. Other members see a pending status and
