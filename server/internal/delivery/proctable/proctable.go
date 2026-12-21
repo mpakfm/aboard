@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/leonidas1712/aboard/server/internal/delivery"
@@ -66,26 +67,58 @@ const maxDepth = 16
 // isn't a shell or a wrapper. ok is false when there is none, or the process table
 // can't be read here.
 func Harness() (p delivery.Process, ok bool) {
-	pid := os.Getppid()
+	if runtime.GOOS == "windows" {
+		self, err := lookup(os.Getpid())
+		if err != nil {
+			return delivery.Process{}, false
+		}
+		return findHarness(self.ppid, self.start, lookup, true)
+	}
+	return findHarness(os.Getppid(), 0, lookup, false)
+}
+
+func findHarness(pid int, childStart int64, readProcess func(int) (info, error), onWindows bool) (delivery.Process, bool) {
 	for range maxDepth {
 		if pid <= 1 {
 			return delivery.Process{}, false
 		}
-		in, err := lookup(pid)
+		in, err := readProcess(pid)
 		if err != nil {
 			return delivery.Process{}, false
 		}
-		if !passThrough[baseName(in.name)] {
+		// Windows reports the original parent PID even after it has been reused.
+		if onWindows && (in.exited || in.start > childStart) {
+			return delivery.Process{}, false
+		}
+		if !isWrapper(baseName(in.name, onWindows), onWindows) {
 			return delivery.Process{PID: pid, Start: in.start}, true
 		}
 		pid = in.ppid
+		childStart = in.start
 	}
 	return delivery.Process{}, false
 }
 
-// baseName is a program's name without its directory or a login shell's leading dash.
-func baseName(name string) string {
-	return strings.TrimPrefix(filepath.Base(name), "-")
+func isWrapper(name string, onWindows bool) bool {
+	if onWindows {
+		switch name {
+		case "cmd", "powershell", "pwsh", "git-bash":
+			return true
+		}
+	}
+	return passThrough[name]
+}
+
+// baseName removes the directory and any login shell's leading dash. Windows program
+// names also omit the .exe suffix and are compared without case.
+func baseName(name string, onWindows bool) string {
+	if onWindows {
+		name = name[strings.LastIndexAny(name, `\/`)+1:]
+		name = strings.TrimSuffix(strings.ToLower(name), ".exe")
+	} else {
+		name = filepath.Base(name)
+	}
+	return strings.TrimPrefix(name, "-")
 }
 
 // Name returns the program name of a running process, or ok false when there is no
@@ -95,5 +128,5 @@ func Name(pid int) (name string, ok bool) {
 	if err != nil || in.exited {
 		return "", false
 	}
-	return baseName(in.name), true
+	return baseName(in.name, runtime.GOOS == "windows"), true
 }
