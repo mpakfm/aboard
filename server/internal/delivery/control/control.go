@@ -1,7 +1,5 @@
-// Package control is the delivery daemon's control socket: a Unix socket in a directory
-// only its owner can open, which accepts a connection only when the kernel reports that
-// the peer runs as the same OS user. When the peer's user can't be read, the connection
-// is refused. It implements the delivery package's Control port.
+//go:build !windows
+
 package control
 
 import (
@@ -15,8 +13,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
-
-	"github.com/leonidas1712/aboard/server/internal/delivery"
 )
 
 // maxSocketPath is the longest socket path every supported system accepts; macOS allows
@@ -39,9 +35,11 @@ func Path(stateDir string) string {
 	return filepath.Join(dir, hex.EncodeToString(sum[:8])+".sock")
 }
 
-// ErrUnsafe means the socket's directory can be opened by other users or belongs to
-// someone else.
-var ErrUnsafe = errors.New("socket directory is not private")
+// Dir returns the directory that holds the control socket for stateDir.
+func Dir(stateDir string) string { return filepath.Dir(Path(stateDir)) }
+
+// IsAbsent preserves the Unix client's retry and start behavior after a failed dial.
+func IsAbsent(err error) bool { return err != nil }
 
 // PrepareDir creates the socket's directory with mode 0700 if needed and checks that it
 // belongs to this user and that nobody else can open it.
@@ -79,8 +77,6 @@ type Listener struct {
 	peer func(*net.UnixConn) (int, error)
 }
 
-var _ delivery.Control = (*Listener)(nil)
-
 // Listen creates the socket at path, replacing a stale one, readable only by its owner.
 // The caller must hold the daemon lock, so no live daemon's socket is removed.
 func Listen(path string) (*Listener, error) {
@@ -100,9 +96,6 @@ func Listen(path string) (*Listener, error) {
 	}
 	return &Listener{l: l, path: path, uid: os.Getuid(), peer: PeerUID}, nil
 }
-
-// ErrPeerRefused means a connection came from another user, or its user couldn't be read.
-var ErrPeerRefused = errors.New("control connection refused")
 
 // Accept returns the next connection. A connection whose peer isn't this user is
 // closed, and Accept returns ErrPeerRefused for it.

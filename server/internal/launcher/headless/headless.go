@@ -1,3 +1,5 @@
+//go:build !windows
+
 // Package headless is the built-in headless launcher: it starts a session's command as
 // a background process with no terminal, in a process group of its own, its output in a
 // log file. aboard swarm up gives it the headless runner (aboard swarm runner), which
@@ -23,9 +25,6 @@ import (
 	"github.com/leonidas1712/aboard/server/internal/delivery/proctable"
 	"github.com/leonidas1712/aboard/server/internal/launcher"
 )
-
-// Name is the launcher's name in the board file.
-const Name = "headless"
 
 // Launcher starts background processes.
 type Launcher struct {

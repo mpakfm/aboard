@@ -11,8 +11,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"syscall"
+
+	"github.com/leonidas1712/aboard/server/internal/filelock"
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
 
 	"github.com/leonidas1712/aboard/server/internal/api"
 )
@@ -44,6 +47,12 @@ func (a *app) setupPendingPath(srv serverRef, invite string) (string, error) {
 }
 
 func privateSetupDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		if err := privatefs.EnsureDir(dir); err != nil {
+			return newError("setup_state_unwritable", "Setup needs a private state directory.", err.Error())
+		}
+		return nil
+	}
 	var created []string
 	for current := dir; ; current = filepath.Dir(current) {
 		_, err := os.Lstat(current)
@@ -65,8 +74,8 @@ func privateSetupDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	owner, ok := st.Sys().(*syscall.Stat_t)
-	if !st.IsDir() || st.Mode().Perm()&0o077 != 0 || !ok || int64(owner.Uid) != int64(os.Getuid()) {
+
+	if !st.IsDir() || st.Mode().Perm()&0o077 != 0 || !privatefs.Owned(dir, st) {
 		return newError("setup_state_unwritable", "Setup needs a private state directory.", "Give this machine's Aboard state directory mode 0o700 and retry.")
 	}
 	for _, createdDir := range created {
@@ -81,16 +90,16 @@ func lockSetup(path string) (*os.File, error) {
 	if err := privateSetupDir(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Clean(path+".lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+	f, err := privatefs.OpenNoFollow(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	st, err := f.Stat()
-	if err == nil && (!st.Mode().IsRegular() || st.Mode().Perm()&0o077 != 0 || !setupOwned(st)) {
+	if err == nil && privatefs.CheckOpenFile(f, st) != nil {
 		err = errors.New("setup lock is not a private regular file")
 	}
 	if err == nil {
-		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		err = filelock.Lock(f, false)
 	}
 	if err != nil {
 		_ = f.Close()
@@ -100,7 +109,7 @@ func lockSetup(path string) (*os.File, error) {
 }
 
 func readSetupPending(path string) (*setupPending, error) {
-	f, err := os.OpenFile(filepath.Clean(path), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := privatefs.OpenNoFollow(path, os.O_RDONLY, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -112,7 +121,7 @@ func readSetupPending(path string) (*setupPending, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !st.Mode().IsRegular() || st.Mode().Perm()&0o077 != 0 || !setupOwned(st) {
+	if privatefs.CheckOpenFile(f, st) != nil {
 		return nil, newError("setup_state_unwritable", "The pending account proof is not a private regular file.", "Keep the pending proof unchanged and ask your person to fix its permissions.")
 	}
 	var pending setupPending
@@ -166,14 +175,25 @@ func saveSetupPending(path string, pending *setupPending) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := privatefs.Replace(tmp, path); err != nil {
 		return err
 	}
 	return syncSetupFile(dir)
 }
 
 func syncSetupFile(path string) error {
-	f, err := os.Open(filepath.Clean(path))
+	flags := os.O_RDONLY
+	if runtime.GOOS == "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return privatefs.SyncDir(path)
+		}
+		flags = os.O_RDWR
+	}
+	f, err := os.OpenFile(filepath.Clean(path), flags, 0)
 	if err != nil {
 		return err
 	}
@@ -187,11 +207,6 @@ func (a *app) createSetupPending(srv serverRef, invite, handle, name string, dis
 		return nil, fmt.Errorf("generate pending setup proof: %w", err)
 	}
 	return &setupPending{Server: srv.URL, Invite: invite, Token: "abh_" + base64.RawURLEncoding.EncodeToString(bits), Handle: handle, Name: name, DisplayName: display}, nil
-}
-
-func setupOwned(st os.FileInfo) bool {
-	owner, ok := st.Sys().(*syscall.Stat_t)
-	return ok && int64(owner.Uid) == int64(os.Getuid())
 }
 
 func invalidSetupState() error {

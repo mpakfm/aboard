@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"github.com/leonidas1712/aboard/server/internal/delivery/launchtickets"
 	"github.com/leonidas1712/aboard/server/internal/delivery/proctable"
 	"github.com/leonidas1712/aboard/server/internal/delivery/sqlitejournal"
+	"github.com/leonidas1712/aboard/server/internal/filelock"
 )
 
 // daemonStartTimeout is how long a background delivery daemon may take to answer.
@@ -58,7 +60,7 @@ func runDaemon(ctx context.Context, a *app, args []string) error {
 	if err := control.PrepareDir(p.state); err != nil {
 		return socketUnsafe(p, err)
 	}
-	if err := control.PrepareDir(filepath.Dir(p.socket())); err != nil {
+	if err := control.PrepareDir(control.Dir(p.state)); err != nil {
 		return socketUnsafe(p, err)
 	}
 	lock, err := os.OpenFile(filepath.Clean(p.daemonLock()), os.O_CREATE|os.O_RDWR, 0o600)
@@ -66,12 +68,19 @@ func runDaemon(ctx context.Context, a *app, args []string) error {
 		return fmt.Errorf("open daemon lock %s: %w", p.daemonLock(), err)
 	}
 	defer func() { _ = lock.Close() }() // closing the file releases the lock
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := filelock.Lock(lock, true); err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil // another daemon runs; it does the work
 		}
 		return fmt.Errorf("lock %s: %w", p.daemonLock(), err)
 	}
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	ctx, end, err := manageProcess(ctx, daemonStopTarget(p))
+	if err != nil {
+		return fmt.Errorf("prepare daemon shutdown: %w", err)
+	}
+	defer end()
 	pid := os.Getpid()
 	if err := writeFileAtomic(p.daemonPID(), []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
 		return err
@@ -100,8 +109,6 @@ func runDaemon(ctx context.Context, a *app, args []string) error {
 			Hint: "Look at the daemon log at " + p.daemonLog() + ".", Err: err,
 		}
 	}
-	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	log.Info("delivery daemon started", "pid", pid, "socket", p.socket())
 	var adapters []delivery.Adapter
 	for _, h := range a.registry() {
@@ -153,9 +160,11 @@ func (a *app) daemonStart(ctx context.Context) error {
 		return err
 	}
 	already := false
-	if c, err := control.Dial(ctx, p.socket()); err == nil {
+	if c, err := a.tryDaemon(ctx, p); err == nil && c != nil {
 		_ = c.Close()
 		already = true
+	} else if err != nil {
+		return err
 	}
 	if !already {
 		if e := a.sandboxDaemonError(ctx); e != nil {
@@ -189,8 +198,8 @@ func errText(err error) string {
 func socketUnsafe(p paths, err error) *Error {
 	return &Error{
 		Code:    "socket_unsafe",
-		Message: "The delivery daemon's socket directory can be opened by other users: " + err.Error(),
-		Hint:    "Remove " + filepath.Dir(p.socket()) + "; it is created again with the right permissions.",
+		Message: "The delivery daemon's local control endpoint could not be verified: " + err.Error(),
+		Hint:    "Run aboard doctor and check access to " + control.Dir(p.state) + ".",
 		Err:     err,
 	}
 }
@@ -309,41 +318,76 @@ func (a *app) dialDaemon(ctx context.Context) (net.Conn, error) {
 		return nil, err
 	}
 	a.replaceOutdatedDaemon(ctx, p)
-	if c, err := control.Dial(ctx, p.socket()); err == nil {
-		return c, nil
+	if c, err := a.tryDaemon(ctx, p); c != nil || err != nil {
+		return c, err
 	}
 	if e := a.sandboxDaemonError(ctx); e != nil {
 		return nil, e
 	}
-	if err := a.startDaemon(p); err != nil {
+	unlock, err := lockBackgroundStart(ctx, p)
+	if err != nil {
 		return nil, err
 	}
-	return a.waitDaemon(ctx, p)
+	defer unlock()
+	return a.startDaemonAndWait(ctx, p)
 }
 
-// waitDaemon connects to a delivery daemon that is starting, waiting for it to answer.
-func (a *app) waitDaemon(ctx context.Context, p paths) (net.Conn, error) {
-	deadline := time.Now().Add(daemonStartTimeout)
+// tryDaemon returns neither a connection nor an error only when the transport permits
+// starting a daemon. An unsafe or busy Windows pipe must never trigger a launch.
+func (a *app) tryDaemon(ctx context.Context, p paths) (net.Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	c, err := control.Dial(ctx, p.socket())
+	if err == nil {
+		return c, nil
+	}
+	if errors.Is(err, control.ErrUnsafe) || errors.Is(err, control.ErrPeerRefused) {
+		return nil, socketUnsafe(p, err)
+	}
+	if !control.IsAbsent(err) {
+		return nil, &Error{
+			Code: "daemon_not_running", Message: "Couldn't connect to the delivery daemon: " + err.Error(),
+			Hint: "Run aboard doctor to check the local control endpoint.", Err: err,
+		}
+	}
+	return nil, nil
+}
+
+// startDaemonAndWait also runs under the upgrade lock during a replacement.
+func (a *app) startDaemonAndWait(ctx context.Context, p paths) (net.Conn, error) {
+	wait, cancel := context.WithTimeout(ctx, daemonStartTimeout)
+	defer cancel()
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
-	for {
-		c, err := control.Dial(ctx, p.socket())
-		if err == nil {
-			return c, nil
+	started := false
+	for wait.Err() == nil {
+		c, err := a.tryDaemon(wait, p)
+		if wait.Err() == nil && (c != nil || err != nil) {
+			return c, err
 		}
-		if time.Now().After(deadline) {
-			return nil, &Error{
-				Code:    "daemon_not_running",
-				Message: fmt.Sprintf("The delivery daemon didn't start within %s.", daemonStartTimeout),
-				Hint:    "Look at the daemon log at " + p.daemonLog() + " for the reason, or run aboard doctor.",
-				Err:     err,
+		if c != nil {
+			_ = c.Close()
+		}
+		if wait.Err() == nil && !started && lockFree(p.daemonLock()) {
+			if err := a.startDaemon(p); err != nil {
+				return nil, err
 			}
+			started = true
 		}
 		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("wait for the delivery daemon: %w", ctx.Err())
+		case <-wait.Done():
 		case <-tick.C:
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("wait for the delivery daemon: %w", err)
+	}
+	return nil, &Error{
+		Code:    "daemon_not_running",
+		Message: fmt.Sprintf("The delivery daemon didn't start within %s.", daemonStartTimeout),
+		Hint:    "Look at the daemon log at " + p.daemonLog() + " for the reason, or run aboard doctor.",
+		Err:     wait.Err(),
 	}
 }
 
@@ -354,7 +398,7 @@ func (a *app) startDaemon(p paths) error {
 	if err != nil {
 		return fmt.Errorf("find the aboard binary to start the delivery daemon: %w", err)
 	}
-	if err := os.MkdirAll(p.state, 0o700); err != nil {
+	if err := prepareProcessDir(p.state); err != nil {
 		return fmt.Errorf("create state directory %s: %w", p.state, err)
 	}
 	logFile, err := os.OpenFile(p.daemonLog(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -371,7 +415,7 @@ func (a *app) startDaemon(p paths) error {
 		Dir:         p.state,
 		Stdout:      logFile,
 		Stderr:      logFile,
-		SysProcAttr: &syscall.SysProcAttr{Setsid: true},
+		SysProcAttr: detachedProcessAttrs(),
 	}
 	if err := cmd.Start(); err != nil {
 		return &Error{
@@ -468,6 +512,9 @@ func daemonEnvironment(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, value := range env {
 		name, _, _ := strings.Cut(value, "=")
+		if runtime.GOOS == "windows" {
+			name = strings.ToUpper(name)
+		}
 		if name == "CODEX_HOME" || name == "CLAUDE_CONFIG_DIR" || strings.HasPrefix(name, "ORCA_") {
 			continue
 		}

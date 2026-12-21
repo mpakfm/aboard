@@ -2,9 +2,7 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"strconv"
-	"syscall"
 	"time"
 )
 
@@ -27,13 +25,15 @@ func exitWith(ctx context.Context, value string) (watched context.Context, stop 
 	if err != nil || pid <= 0 {
 		return ctx, func() {}
 	}
+	runs, closeWatch := watchProcess(pid)
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer closeWatch()
 		tick := time.NewTicker(exitWithCheckInterval)
 		defer tick.Stop()
-		for processRuns(pid) {
+		for runs() {
 			select {
 			case <-ctx.Done():
 				return
@@ -46,11 +46,4 @@ func exitWith(ctx context.Context, value string) (watched context.Context, stop 
 		cancel()
 		<-done
 	}
-}
-
-// processRuns reports whether a process with this id exists. A process owned by
-// another user still exists: signal 0 then fails with EPERM.
-func processRuns(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
 }

@@ -12,8 +12,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"syscall"
+
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
 
 	"github.com/leonidas1712/aboard/server/internal/board"
 )
@@ -23,7 +25,7 @@ type Store struct{ root *os.Root }
 
 // Open checks the storage directory before opening its confined root.
 func Open(path string) (*Store, error) {
-	if err := os.MkdirAll(path, 0o700); err != nil {
+	if err := privatefs.EnsureDir(path); err != nil {
 		return nil, err
 	}
 	return openRoot(path, true)
@@ -37,7 +39,7 @@ func openRoot(path string, create bool) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() || !owned(info) {
+	if !info.IsDir() || !privatefs.Private(path, info) || !privatefs.Owned(path, info) {
 		return nil, fmt.Errorf("blob directory must be a real owner-only directory")
 	}
 	root, err := os.OpenRoot(path)
@@ -105,6 +107,12 @@ func (s *Store) Put(ctx context.Context, r io.Reader, limit int64) (board.Blob, 
 	if err := s.root.Link(tmp, dest); err != nil && !errors.Is(err, fs.ErrExist) {
 		return out, err
 	}
+	if runtime.GOOS == "windows" {
+		// The published file must have exactly one name when opened.
+		if err := s.root.Remove(tmp); err != nil {
+			return out, err
+		}
+	}
 	check, err := s.Open(ctx, out.Digest)
 	if err != nil {
 		return out, err
@@ -114,7 +122,7 @@ func (s *Store) Put(ctx context.Context, r io.Reader, limit int64) (board.Blob, 
 	if err != nil {
 		return out, err
 	}
-	err = dir.Sync()
+	err = privatefs.SyncOpenDir(dir)
 	_ = dir.Close()
 	return out, err
 }
@@ -132,7 +140,7 @@ func (s *Store) Open(ctx context.Context, digest string) (io.ReadCloser, error) 
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || !owned(info) {
+	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("blob must be an owner-only regular file")
 	}
 	f, err := s.root.Open(path)
@@ -140,7 +148,7 @@ func (s *Store) Open(ctx context.Context, digest string) (io.ReadCloser, error) 
 		return nil, err
 	}
 	opened, err := f.Stat()
-	if err != nil || !opened.Mode().IsRegular() || !owned(opened) {
+	if err != nil || privatefs.CheckOpenFile(f, opened) != nil {
 		_ = f.Close()
 		if err != nil {
 			return nil, err
@@ -223,14 +231,9 @@ func (s *Store) Delete(ctx context.Context, digest string) error {
 	return s.root.Remove(path)
 }
 
-func owned(info os.FileInfo) bool {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && int(st.Uid) == os.Getuid() && info.Mode()&0o077 == 0
-}
-
 func ensureDirs(root *os.Root, path string) error {
 	current := ""
-	for _, part := range strings.Split(path, "/") {
+	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
 		if current == "" {
 			current = part
 		} else {
@@ -243,7 +246,8 @@ func ensureDirs(root *os.Root, path string) error {
 		if err != nil {
 			return err
 		}
-		if !info.IsDir() || !owned(info) {
+		full := filepath.Join(root.Name(), current)
+		if !info.IsDir() || !privatefs.Private(full, info) || !privatefs.Owned(full, info) {
 			return fmt.Errorf("blob directories must be real owner-only directories")
 		}
 	}

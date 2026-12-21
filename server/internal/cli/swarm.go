@@ -152,15 +152,8 @@ func (a *app) saveSwarm(name string, r *swarmRecord) error {
 // launcherFor finds a launcher by name: a built-in one, else aboard-launcher-<name> on
 // the PATH.
 func (a *app) launcherFor(name string) (launcher.Launcher, error) {
-	switch name {
-	case tmux.Name:
-		return tmux.Launcher{}, nil
-	case headless.Name:
-		p, err := a.paths()
-		if err != nil {
-			return nil, err
-		}
-		return headless.Launcher{Dir: filepath.Join(p.swarms(), "headless")}, nil
+	if name == tmux.Name || name == headless.Name {
+		return a.builtinLauncher(name)
 	}
 	path, err := exec.LookPath(external.Prefix + name)
 	if err != nil {

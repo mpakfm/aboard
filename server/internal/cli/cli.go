@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -51,11 +52,18 @@ func OSEnv() Env {
 		dir = "."
 	}
 	return Env{
-		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, Dir: dir,
+		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: processEnv, Dir: dir,
 		Executable: os.Executable, Rand: rand.Reader, Terminal: isTerminal(os.Stdin) && isTerminal(os.Stdout),
 		StdoutTerminal: isTerminal(os.Stdout), StderrTerminal: isTerminal(os.Stderr),
 		OpenBrowser: openBrowser,
 	}
+}
+
+func processEnv(key string) string {
+	if runtime.GOOS == "windows" && key == "HOME" && os.Getenv(key) == "" {
+		return os.Getenv("USERPROFILE")
+	}
+	return os.Getenv(key)
 }
 
 // isTerminal reports whether f is a character device, such as a terminal.

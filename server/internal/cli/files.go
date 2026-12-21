@@ -7,7 +7,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
+	"runtime"
+
+	"github.com/leonidas1712/aboard/server/internal/filelock"
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
 )
 
 // writeFileAtomic writes data to path through a temporary file in the same directory,
@@ -31,10 +34,16 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 		_ = tmp.Close()
 		return fmt.Errorf("write %s: %w", name, err)
 	}
+	if runtime.GOOS == "windows" {
+		if err := tmp.Sync(); err != nil {
+			_ = tmp.Close()
+			return fmt.Errorf("flush %s: %w", name, err)
+		}
+	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close %s: %w", name, err)
 	}
-	if err := os.Rename(name, path); err != nil {
+	if err := privatefs.Replace(name, path); err != nil {
 		return fmt.Errorf("replace %s: %w", path, err)
 	}
 	return nil
@@ -79,7 +88,7 @@ func updateJSONFile(path string, v any, change func() error) error {
 		return fmt.Errorf("open lock for %s: %w", path, err)
 	}
 	defer func() { _ = lock.Close() }() // closing the file releases the lock
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	if err := filelock.Lock(lock, false); err != nil {
 		return fmt.Errorf("lock %s: %w", path, err)
 	}
 	if err := readJSONFile(path, v); err != nil {

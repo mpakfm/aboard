@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -82,6 +83,28 @@ func (e Env) Home() string { return e.Getenv("HOME") }
 
 // LookPath finds a program on the PATH, or returns "".
 func (e Env) LookPath(name string) string {
+	if runtime.GOOS == "windows" {
+		ext := e.Getenv("PATHEXT")
+		if ext == "" {
+			ext = ".COM;.EXE;.BAT;.CMD"
+		}
+		extensions := filepath.SplitList(ext)
+		if filepath.Ext(name) != "" {
+			extensions = []string{""}
+		}
+		for _, dir := range filepath.SplitList(e.Getenv("PATH")) {
+			if !filepath.IsAbs(dir) {
+				continue
+			}
+			for _, suffix := range extensions {
+				p := filepath.Join(dir, name+suffix)
+				if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() {
+					return p
+				}
+			}
+		}
+		return ""
+	}
 	for _, dir := range filepath.SplitList(e.Getenv("PATH")) {
 		p := filepath.Join(dir, name)
 		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {

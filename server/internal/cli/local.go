@@ -55,6 +55,18 @@ func (a *app) ensureLocal(ctx context.Context) (bool, error) {
 	if harness, ok := a.networkBlocked(); ok {
 		return false, sandboxBlocksNetwork(harness, "the local Aboard server at "+a.localServer().URL)
 	}
+	p, err := a.paths()
+	if err != nil {
+		return false, err
+	}
+	unlock, err := lockBackgroundStart(ctx, p)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	if a.localRunning(ctx) {
+		return false, nil
+	}
 	return true, a.startLocalAndWait(ctx)
 }
 
@@ -65,25 +77,32 @@ func (a *app) startLocalAndWait(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := a.startLocal(p); err != nil {
-		return err
-	}
-	deadline := time.Now().Add(startTimeout)
+	wait, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
-	for !a.localRunning(ctx) {
-		if time.Now().After(deadline) {
-			return newError("server_not_running",
-				fmt.Sprintf("The local server didn't start within %s.", startTimeout),
-				"Look at the server log at "+p.serverLog()+" for the reason.")
+	started := false
+	for wait.Err() == nil {
+		if a.localRunning(wait) {
+			return nil
+		}
+		if wait.Err() == nil && !started && localStartReady(p) {
+			if err := a.startLocal(p); err != nil {
+				return err
+			}
+			started = true
 		}
 		select {
-		case <-ctx.Done():
-			return fmt.Errorf("wait for the local server: %w", ctx.Err())
+		case <-wait.Done():
 		case <-tick.C:
 		}
 	}
-	return nil
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("wait for the local server: %w", err)
+	}
+	return newError("server_not_running",
+		fmt.Sprintf("The local server didn't start within %s.", startTimeout),
+		"Look at the server log at "+p.serverLog()+" for the reason.")
 }
 
 // startLocal runs "aboard serve" as a detached process that outlives this command,
@@ -93,7 +112,7 @@ func (a *app) startLocal(p paths) error {
 	if err != nil {
 		return fmt.Errorf("find the aboard binary to start the local server: %w", err)
 	}
-	if err := os.MkdirAll(p.data, 0o700); err != nil {
+	if err := prepareProcessDir(p.data); err != nil {
 		return fmt.Errorf("create data directory %s: %w", p.data, err)
 	}
 	logFile, err := os.OpenFile(p.serverLog(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -108,7 +127,7 @@ func (a *app) startLocal(p paths) error {
 		Args:        []string{exe, "serve"},
 		Stdout:      logFile,
 		Stderr:      logFile,
-		SysProcAttr: &syscall.SysProcAttr{Setsid: true},
+		SysProcAttr: detachedProcessAttrs(),
 	}
 	if err := cmd.Start(); err != nil {
 		return &Error{
@@ -184,10 +203,19 @@ func runServe(ctx context.Context, a *app, args []string) error {
 	if err != nil {
 		return err
 	}
+	addr := a.localAddr()
+	ctx, end, err := manageProcess(ctx, localStopTarget(p, "http://"+addr))
+	if err != nil {
+		return &Error{
+			Code: "server_not_running", Message: "Couldn't prepare the local server: " + err.Error(),
+			Hint: "Check the profile directory and any local server already running.", Err: err,
+		}
+	}
+	defer end()
 	err = server.Run(ctx, server.Options{
 		TestServer:     *testServer,
 		FilesDir:       filesDir,
-		Addr:           a.localAddr(),
+		Addr:           addr,
 		DataDir:        p.data,
 		OwnerName:      owner,
 		MachineName:    machineName(),

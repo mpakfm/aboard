@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
+
 	"golang.org/x/sync/errgroup"
 
 	"github.com/leonidas1712/aboard/server/internal/api"
@@ -143,7 +145,7 @@ func Run(ctx context.Context, o Options) error {
 		if err := prepareTeamData(o.DataDir); err != nil {
 			return err
 		}
-	} else if err := os.MkdirAll(o.DataDir, 0o700); err != nil {
+	} else if err := privatefs.EnsureDir(o.DataDir); err != nil {
 		return fmt.Errorf("create data directory: %w", err)
 	}
 	st, err := sqlite.Open(ctx, filepath.Join(o.DataDir, "aboard.db"), o.Clock)

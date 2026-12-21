@@ -162,17 +162,17 @@ func (a *app) checkKeptModes(ctx context.Context) []doctorCheck {
 
 // checkDaemon starts the daemon if needed and asks it for its status.
 func (a *app) checkDaemon(ctx context.Context, p paths) (*delivery.Status, []doctorCheck) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		return nil, []doctorCheck{problem("daemon", levelError, "peer_check_unavailable",
 			"this system doesn't report a socket peer's user, so delivery is refused here",
 			"use aboard inbox --wait in each session instead")}
 	}
 	if err := control.SelfTest(); err != nil {
 		return nil, []doctorCheck{problem("daemon", levelError, "peer_check_unavailable",
-			"the kernel didn't report a socket peer's user ("+err.Error()+"), so delivery is refused here",
+			"the local control endpoint could not verify its peer ("+err.Error()+"), so delivery is refused here",
 			"use aboard inbox --wait in each session instead")}
 	}
-	for _, dir := range []string{p.state, filepath.Dir(p.socket())} {
+	for _, dir := range []string{p.state, control.Dir(p.state)} {
 		if err := control.CheckDir(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, []doctorCheck{problem("daemon", levelError, "socket_unsafe",
 				"the delivery daemon's socket directory can be opened by others: "+err.Error(),
@@ -183,7 +183,7 @@ func (a *app) checkDaemon(ctx context.Context, p paths) (*delivery.Status, []doc
 	defer cancel()
 	resp, err := a.callDaemon(ctx, delivery.Request{Op: delivery.OpStatus})
 	if err != nil {
-		if e := asError(err); e.Code == "daemon_in_sandbox" || e.Code == "sandbox_blocks_network" {
+		if e := asError(err); e.Code == "daemon_in_sandbox" || e.Code == "sandbox_blocks_network" || e.Code == "socket_unsafe" {
 			return nil, []doctorCheck{problem("daemon", levelError, e.Code, strings.TrimSuffix(e.Message, "."), e.Hint)}
 		}
 	}

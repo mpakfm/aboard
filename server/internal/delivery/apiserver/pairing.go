@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
+
 	"github.com/leonidas1712/aboard/server/internal/api"
 	"github.com/leonidas1712/aboard/server/internal/delivery"
 )
@@ -127,7 +129,7 @@ func (p *Pairing) read(id, side string) (pairingPrivate, error) {
 	if err != nil {
 		return out, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+	if !info.Mode().IsRegular() || !privatefs.Private(name, info) {
 		return out, fmt.Errorf("pairing credentials need an owner-only regular file")
 	}
 	raw, err := os.ReadFile(name) // #nosec G304 -- name is a fixed SHA-256 basename under the private credential directory.
@@ -142,14 +144,14 @@ func (p *Pairing) read(id, side string) (pairingPrivate, error) {
 }
 
 func (p *Pairing) save(in pairingPrivate) error {
-	if err := os.MkdirAll(p.dir, 0o700); err != nil {
+	if err := privatefs.EnsureDir(p.dir); err != nil {
 		return err
 	}
 	info, err := os.Lstat(p.dir)
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+	if !info.IsDir() || !privatefs.Private(p.dir, info) {
 		return fmt.Errorf("pairing credential directory must be owner-only")
 	}
 	raw, err := json.Marshal(in)
@@ -175,19 +177,10 @@ func (p *Pairing) save(in pairingPrivate) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err := os.Rename(name, p.privatePath(in.RequestID, in.Side)); err != nil {
+	if err := privatefs.Replace(name, p.privatePath(in.RequestID, in.Side)); err != nil {
 		return err
 	}
-	directory, err := os.Open(p.dir)
-	if err != nil {
-		return err
-	}
-	syncErr := directory.Sync()
-	closeErr = directory.Close()
-	if syncErr != nil {
-		return syncErr
-	}
-	return closeErr
+	return privatefs.SyncDir(p.dir)
 }
 
 func pairingKey(key, suffix string) string {

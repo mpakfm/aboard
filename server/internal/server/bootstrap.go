@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
+
+	"github.com/leonidas1712/aboard/server/internal/filelock"
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
 
 	"github.com/leonidas1712/aboard/server/internal/apierr"
 	"github.com/leonidas1712/aboard/server/internal/board"
@@ -148,7 +150,7 @@ func deliver(pendingPath, keyPath, dataDir string) error {
 	if err := os.Remove(pendingPath); err != nil {
 		return fmt.Errorf("remove %s: %w", pendingPath, err)
 	}
-	return syncDir(dataDir)
+	return privatefs.SyncDir(dataDir)
 }
 
 // writeSynced creates path, readable only by its owner, failing if it exists, writes
@@ -171,7 +173,7 @@ func writeSynced(path, content string) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return syncDir(filepath.Dir(path))
+	return privatefs.SyncDir(filepath.Dir(path))
 }
 
 // readPrivate reads a file that must be a regular file, not a link, readable only by
@@ -181,38 +183,25 @@ func readPrivate(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+	if !info.Mode().IsRegular() || !privatefs.Private(path, info) {
 		return nil, fmt.Errorf("%s is a link, not a file, or others can read it (mode %v)", path, info.Mode())
 	}
 	return os.ReadFile(path) //nolint:gosec // checked above, in the server's own data folder
 }
 
-// syncDir syncs a folder, so a file created, linked or removed in it survives a crash.
-func syncDir(dir string) error {
-	d, err := os.Open(dir) //nolint:gosec // the server's own data folder
-	if err != nil {
-		return err
-	}
-	err = d.Sync()
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
-	return err
-}
-
 // lockFile takes an exclusive lock on path, creating it readable only by its owner, and
 // returns the function that releases it.
 func lockFile(path string) (func(), error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // the server's own data folder
+	f, err := privatefs.OpenNoFollow(path, os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // the server's own data folder
 	if err != nil {
 		return nil, fmt.Errorf("open the lock file %s: %w", path, err)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil { //nolint:gosec // a file descriptor fits an int
+	if err := filelock.Lock(f, false); err != nil {
 		_ = f.Close()
 		return nil, fmt.Errorf("lock %s: %w", path, err)
 	}
 	return func() {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) //nolint:gosec // a file descriptor fits an int
+		_ = filelock.Unlock(f)
 		_ = f.Close()
 	}, nil
 }

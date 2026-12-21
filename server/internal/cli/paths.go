@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/leonidas1712/aboard/server/internal/delivery/control"
@@ -55,7 +56,7 @@ func resolvePaths(getenv func(string) string) (paths, error) {
 		if !filepath.IsAbs(h) {
 			return paths{}, &Error{
 				Code: "invalid_request", Message: "ABOARD_HOME is " + h + ", which is not an absolute path.",
-				Hint: "Set ABOARD_HOME to a full path such as /home/alex/aboard-test, or unset it.",
+				Hint: "Set ABOARD_HOME to an absolute path, or unset it.",
 			}
 		}
 		h = filepath.Clean(h)
@@ -63,6 +64,18 @@ func resolvePaths(getenv func(string) string) (paths, error) {
 			home: h, config: filepath.Join(h, "config"), data: filepath.Join(h, "data"),
 			state: filepath.Join(h, "state"),
 		}, nil
+	}
+	if runtime.GOOS == "windows" {
+		base := getenv("LOCALAPPDATA")
+		if !filepath.IsAbs(base) {
+			profile := getenv("USERPROFILE")
+			if !filepath.IsAbs(profile) {
+				return paths{}, newError("invalid_request", "Cannot locate your local Windows profile.", "Set LOCALAPPDATA or use an absolute ABOARD_HOME.")
+			}
+			base = filepath.Join(profile, "AppData", "Local")
+		}
+		root := filepath.Join(base, "aboard")
+		return paths{config: filepath.Join(root, "config"), data: filepath.Join(root, "data"), state: filepath.Join(root, "state")}, nil
 	}
 	home := getenv("HOME")
 	dir := func(xdgVar string, fallback ...string) (string, error) {
@@ -96,7 +109,16 @@ func homeError(err error) *Error {
 }
 
 // paths returns this machine's aboard directories.
-func (a *app) paths() (paths, error) { return resolvePaths(a.env.Getenv) }
+func (a *app) paths() (paths, error) {
+	p, err := resolvePaths(a.env.Getenv)
+	if err != nil {
+		return paths{}, err
+	}
+	if err = prepareProfile(p); err != nil {
+		return paths{}, &Error{Code: "invalid_request", Message: "Cannot use this local aboard profile: " + err.Error(), Hint: "Use a private local folder for ABOARD_HOME.", Err: err}
+	}
+	return p, nil
+}
 
 // localAddr is the address the local server listens on: ABOARD_LOCAL_ADDR when set,
 // else the address recorded in ABOARD_HOME (picked the first time one is needed), else

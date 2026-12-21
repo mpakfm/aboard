@@ -3,13 +3,9 @@ package cli
 import (
 	"bufio"
 	"context"
-	"fmt"
-	"syscall"
 	"time"
 
 	"github.com/leonidas1712/aboard/server/internal/delivery"
-	"github.com/leonidas1712/aboard/server/internal/delivery/control"
-	"github.com/leonidas1712/aboard/server/internal/delivery/proctable"
 )
 
 // stopTimeout is how long aboard down waits for the server or the daemon to stop.
@@ -44,8 +40,9 @@ func (a *app) stopAll(ctx context.Context) (serverStopped, daemonStopped bool, e
 		return false, false, err
 	}
 	srv := a.localServer()
+	local := captureProcess(localStopTarget(p, srv.URL))
 	if a.localRunning(ctx) {
-		if err := stopAboard(ctx, localPID(p), func() bool { return !a.localRunning(ctx) }); err != nil {
+		if err := local.stop(ctx, localPID(p), func() bool { return !a.localRunning(ctx) }); err != nil {
 			return false, false, &Error{
 				Code:    "server_not_running",
 				Message: "Something answers at " + srv.URL + ", but it isn't a local Aboard server this machine started: " + err.Error(),
@@ -54,12 +51,17 @@ func (a *app) stopAll(ctx context.Context) (serverStopped, daemonStopped bool, e
 		}
 		serverStopped = true
 	}
-	if st, _ := a.daemonStatus(ctx); st != nil {
+	daemon := captureProcess(daemonStopTarget(p))
+	st, err := a.daemonStatus(ctx)
+	if err != nil {
+		return serverStopped, false, err
+	}
+	if st != nil {
 		// Done when the daemon found has let go of the socket: none answers, or another
 		// does. An open session's waiting stop hook starts a new daemon as soon as this
 		// one stops, so waiting for none to answer would wait out the timeout.
 		stopped := func() bool { now, _ := a.daemonStatus(ctx); return now == nil || now.PID != st.PID }
-		if err := stopAboard(ctx, st.PID, stopped); err != nil {
+		if err := daemon.stop(ctx, st.PID, stopped); err != nil {
 			return serverStopped, false, &Error{
 				Code: "daemon_not_running", Message: "Couldn't stop the delivery daemon: " + err.Error(),
 				Hint: "Look at the daemon log at " + p.daemonLog() + ".",
@@ -83,41 +85,6 @@ func stoppedText(srv serverRef, serverStopped, daemonStopped bool) string {
 	return "Local Aboard and the delivery daemon weren't running.\n"
 }
 
-// stopAboard sends SIGTERM to pid, but only if it is an aboard process, then waits
-// until stopped reports true and the process exits. A closed socket alone does not
-// mean its process has finished writing files; a reused pid belongs to someone else.
-func stopAboard(ctx context.Context, pid int, stopped func() bool) error {
-	if pid <= 0 {
-		return fmt.Errorf("no process id recorded")
-	}
-	if name, ok := proctable.Name(pid); !ok || name != "aboard" {
-		return fmt.Errorf("process %d is not aboard", pid)
-	}
-	table := proctable.Table{}
-	start, ok := table.StartTime(pid)
-	if !ok {
-		return fmt.Errorf("process %d is not running", pid)
-	}
-	process := delivery.Process{PID: pid, Start: start}
-	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
-		return fmt.Errorf("signal process %d: %w", pid, err)
-	}
-	deadline := time.Now().Add(stopTimeout)
-	tick := time.NewTicker(50 * time.Millisecond)
-	defer tick.Stop()
-	for !stopped() || table.Alive(process) {
-		if time.Now().After(deadline) {
-			return fmt.Errorf("process %d didn't stop within %s", pid, stopTimeout)
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("wait for process %d to stop: %w", pid, ctx.Err())
-		case <-tick.C:
-		}
-	}
-	return nil
-}
-
 // daemonStatus asks a running delivery daemon for its status, without starting one.
 // It returns nil when no daemon answers.
 func (a *app) daemonStatus(ctx context.Context) (*delivery.Status, error) {
@@ -127,9 +94,9 @@ func (a *app) daemonStatus(ctx context.Context) (*delivery.Status, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	c, err := control.Dial(ctx, p.socket())
-	if err != nil {
-		return nil, nil //nolint:nilerr // no daemon answering is an answer, not an error
+	c, err := a.tryDaemon(ctx, p)
+	if c == nil {
+		return nil, err
 	}
 	defer func() { _ = c.Close() }()
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })

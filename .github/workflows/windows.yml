@@ -1,0 +1,68 @@
+name: Windows client
+
+on:
+  push:
+    branches: [feat/windows-connectors]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-client-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: "0"
+      ABOARD_TEST_VERSION: 0.1.7+windows-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Locate Git Bash
+        shell: bash
+        run: |
+          printf 'ABOARD_TEST_BASH=%s\n' "$(cygpath -aw "$(command -v bash)")" >> "$GITHUB_ENV"
+      - name: Build and test the native client
+        shell: pwsh
+        run: |
+          $scratch = Join-Path $env:RUNNER_TEMP ("aboard-win-" + [guid]::NewGuid().ToString("N"))
+          $null = New-Item -ItemType Directory -Path $scratch
+          try {
+            $env:HOME = Join-Path $scratch "home"
+            $env:USERPROFILE = $env:HOME
+            $env:APPDATA = Join-Path $env:HOME "Roaming"
+            $env:LOCALAPPDATA = Join-Path $env:HOME "Local"
+            $env:ABOARD_HOME = Join-Path $scratch "state"
+            $env:CODEX_HOME = Join-Path $env:HOME "codex"
+            $env:CLAUDE_CONFIG_DIR = Join-Path $env:HOME "claude"
+            $env:ABOARD_NO_UPDATE_CHECK = "1"
+            $env:ABOARD_TEST_BINARY = Join-Path $scratch "aboard.exe"
+            $env:ABOARD_TEST_POWERSHELL = Join-Path $PSHOME "pwsh.exe"
+            $null = New-Item -ItemType Directory -Path $env:HOME, $env:APPDATA, $env:LOCALAPPDATA
+
+            go build -mod=readonly -trimpath -buildvcs=false `
+              -ldflags "-X github.com/leonidas1712/aboard/server/internal/cli.version=$env:ABOARD_TEST_VERSION" `
+              -o $env:ABOARD_TEST_BINARY ./server/cmd/aboard
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            go test -mod=readonly -count=1 -timeout 4m `
+              ./server/internal/delivery ./server/internal/delivery/control `
+              ./server/internal/delivery/proctable ./server/internal/privatefs ./server/internal/filelock
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            go test -mod=readonly -count=1 -timeout 4m -run "^TestWindows" ./server/internal/cli ./server/internal/harness
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            go test -mod=readonly -tags windows_e2e -count=1 -timeout 4m ./e2e/windows
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }

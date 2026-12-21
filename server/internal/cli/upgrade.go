@@ -11,6 +11,7 @@ import (
 
 	"github.com/leonidas1712/aboard/server/internal/api"
 	"github.com/leonidas1712/aboard/server/internal/delivery"
+	"github.com/leonidas1712/aboard/server/internal/filelock"
 )
 
 // upgradeLockTimeout is how long a command waits while another one replaces the
@@ -50,20 +51,23 @@ func (a *app) replaceOutdatedDaemon(ctx context.Context, p paths) {
 	}
 	own := currentBuild()
 	var from *delivery.Build
-	outdated := func() int {
-		st, _ := a.daemonStatus(ctx)
+	outdated := func() (int, processSnapshot, error) {
+		process := captureProcess(daemonStopTarget(p))
+		st, err := a.daemonStatus(ctx)
 		if st == nil || compareBuilds(st.Build, own) >= 0 {
-			return 0
+			return 0, process, err
 		}
 		if from == nil {
 			from = &st.Build
 		}
-		return st.PID
+		return st.PID, process, nil
 	}
-	if outdated() == 0 {
+	if pid, _, err := outdated(); pid == 0 {
 		// A daemon being stopped for a replacement no longer answers, so it looks like
 		// no daemon at all; wait for the new one rather than talk to the old one.
-		awaitUpgrade(ctx, p)
+		if err == nil {
+			awaitUpgrade(ctx, p)
+		}
 		return
 	}
 	unlock, err := lockUpgrade(ctx, p)
@@ -72,17 +76,14 @@ func (a *app) replaceOutdatedDaemon(ctx context.Context, p paths) {
 	}
 	defer unlock()
 	for range replaceAttempts {
-		pid := outdated() // another command may have replaced it while this one waited
+		pid, process, _ := outdated() // another command may have replaced it while this one waited
 		if pid == 0 {
 			return
 		}
-		if stopAboard(ctx, pid, func() bool { return lockFree(p.daemonLock()) }) != nil {
+		if process.stop(ctx, pid, func() bool { return lockFree(p.daemonLock()) }) != nil {
 			return
 		}
-		if a.startDaemon(p) != nil {
-			return
-		}
-		c, err := a.waitDaemon(ctx, p)
+		c, err := a.startDaemonAndWait(ctx, p)
 		if err != nil {
 			return
 		}
@@ -123,10 +124,11 @@ func (a *app) replaceOutdatedLocal(ctx context.Context) error {
 		return nil //nolint:nilerr // the older server still answers; use it
 	}
 	defer unlock()
+	process := captureProcess(localStopTarget(p, a.localServer().URL))
 	if !outdated() {
 		return nil
 	}
-	if stopAboard(ctx, localPID(p), func() bool { return !a.localRunning(ctx) }) != nil {
+	if process.stop(ctx, localPID(p), func() bool { return !a.localRunning(ctx) }) != nil {
 		return nil // not a server this machine started; use it as it is
 	}
 	if err := a.startLocalAndWait(ctx); err != nil {
@@ -161,7 +163,10 @@ func (a *app) localInfo(ctx context.Context) (*api.ServerInfo, error) {
 // older daemon or server at once, only one replaces it. The returned function releases
 // the lock.
 func lockUpgrade(ctx context.Context, p paths) (func(), error) {
-	if err := os.MkdirAll(p.state, 0o700); err != nil {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := prepareProcessDir(p.state); err != nil {
 		return nil, fmt.Errorf("create state directory %s: %w", p.state, err)
 	}
 	path := upgradeLock(p)
@@ -173,7 +178,7 @@ func lockUpgrade(ctx context.Context, p paths) (func(), error) {
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err := filelock.Lock(f, true)
 		if err == nil {
 			return func() { _ = f.Close() }, nil // closing the file releases the lock
 		}
@@ -211,5 +216,5 @@ func lockFree(path string) bool {
 		return errors.Is(err, os.ErrNotExist)
 	}
 	defer func() { _ = f.Close() }()
-	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
+	return filelock.Lock(f, true) == nil
 }

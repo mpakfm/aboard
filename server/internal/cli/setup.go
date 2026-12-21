@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
+
 	"github.com/leonidas1712/aboard/server/internal/api"
 	"github.com/leonidas1712/aboard/server/internal/rules"
 )
@@ -516,8 +518,8 @@ func (a *app) setupInstalled(out *setupOutput) (exe string, installed bool, err 
 	if err != nil {
 		return "", false, err
 	}
-	owner, owned := st.Sys().(*syscall.Stat_t)
-	if !st.Mode().IsRegular() || st.Mode().Perm()&0o200 == 0 || !owned || int64(owner.Uid) != int64(os.Getuid()) {
+
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0o200 == 0 || !privatefs.Owned(exe, st) {
 		out.Next = &api.NextStep{Command: "aboard doctor", Resume: "Make the installed Aboard binary writable by its owner, then Continue Aboard setup."}
 		return exe, false, nil
 	}

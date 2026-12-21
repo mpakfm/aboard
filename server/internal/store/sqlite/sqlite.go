@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
+
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
 
 	"github.com/leonidas1712/aboard/server/internal/board"
@@ -277,7 +279,7 @@ func privateDir(dir string) error {
 	if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
 		return fmt.Errorf("%s is a link or a file, not the backup folder; move it away so the next start can make the folder", dir)
 	}
-	if info.Mode().Perm()&0o077 != 0 {
+	if !privatefs.Private(dir, info) {
 		return fmt.Errorf("the backup folder %s can be opened by others (mode %04o); run chmod 700 %s", dir, info.Mode().Perm(), dir)
 	}
 	return nil

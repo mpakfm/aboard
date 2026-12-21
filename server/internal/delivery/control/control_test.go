@@ -1,41 +1,15 @@
+//go:build !windows
+
 package control
 
 import (
-	"context"
 	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/leonidas1712/aboard/server/internal/delivery"
-	"github.com/leonidas1712/aboard/server/internal/delivery/deliverytest"
 )
-
-func listen(t *testing.T) (l *Listener, path string) {
-	t.Helper()
-	path = Path(filepath.Join(t.TempDir(), "state"))
-	l, err := Listen(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = l.Close() })
-	return l, path
-}
-
-func dial(path string) (net.Conn, error) {
-	return Dial(context.Background(), path)
-}
-
-func TestControlSocketContract(t *testing.T) {
-	deliverytest.RunControl(t, deliverytest.ControlFixture{
-		New: func(t *testing.T) (delivery.Control, func() (net.Conn, error)) {
-			l, path := listen(t)
-			return l, func() (net.Conn, error) { return dial(path) }
-		},
-	})
-}
 
 // The kernel reports this process as the peer of its own connection. This runs on
 // every system CI covers, through that system's own call.
@@ -161,5 +135,8 @@ func TestPathFitsInASocketAddress(t *testing.T) {
 	}
 	if Path(long) != got || Path(long+"x") == got {
 		t.Fatal("the short path must be the same for one state directory and differ between two")
+	}
+	if Dir(short) != short || Dir(long) != filepath.Dir(got) {
+		t.Fatal("Dir must identify the directory that holds the socket")
 	}
 }
