@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"github.com/leonidas1712/aboard/server/internal/rules"
 	"slices"
 )
 
@@ -30,9 +29,19 @@ func (s *Service) PushEligible(ctx context.Context, sid, uid string, m Message) 
 		if !slices.Contains(m.Recipients, who.ID) && !slices.ContainsFunc(m.Mentions, func(x Mention) bool { return x.Kind == "human" && x.MemberID == who.ID }) {
 			return nil
 		}
+		if m.Private != nil {
+			current, err := tx.MessageByID(m.ID)
+			if err != nil || current.BoardID != m.BoardID || current.Private == nil {
+				return nil
+			}
+			m = current
+			if m.Ask != nil && (projectAsk(tx, who, &m, s.clk.Now()) != nil || m.Ask.State != "open") {
+				return nil
+			}
+		}
 		b, e := tx.BoardByID(m.BoardID)
 		if e == nil {
-			ok = rules.CanRead(b.Policy, m.To, m.SenderID, who.Rules(), m.Recipients)
+			ok = m.canRead(b, who)
 		}
 		return nil
 	})

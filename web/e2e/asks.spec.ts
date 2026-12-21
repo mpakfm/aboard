@@ -471,3 +471,29 @@ test("a draft survives a board switch and a reload, and is cleared once sent", a
   await expect(field).toHaveValue("");
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("aboard.draft.")))).toEqual([]);
 });
+
+test("another person's ask shows only a temporary status, including after reload", async ({ page }) => {
+  const board = "private-asks";
+  await openBoard(page, board);
+  const invite = await api(ownerToken(), "POST", "/v1/invites", {});
+  const connected = await fetch(`${base()}/v1/connect`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ invite: invite.invite, handle: "sam", key_name: "test" }),
+  });
+  const sam = (await connected.json()).key.token;
+  const path = `/v1/boards/${board}`;
+  await api(ownerToken(), "POST", path + "/people", { handle: "sam" });
+  const question = await api(seatToken(board), "POST", path + "/messages", {
+    body: "PRIVATE-question @alex", to: ["@sam"], ask: { options: ["PRIVATE-yes", "PRIVATE-no"] },
+  });
+  const status = page.getByText("Ожидает согласования владельца", { exact: true });
+  await expect(status).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("PRIVATE-");
+  await api(sam, "POST", path + "/messages", { reply_to: question.id, body: "PRIVATE-comment", answer: { option: 2 } });
+  await expect(status).toHaveCount(0);
+  await api(ownerToken(), "POST", path + "/messages", { body: "Still visible" });
+  await page.reload();
+  await expect(page.getByText("Still visible", { exact: true })).toBeVisible();
+  await expect(status).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("PRIVATE-");
+});

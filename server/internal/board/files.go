@@ -340,6 +340,9 @@ func projectFile(tx ReadTx, b Board, me Member, f *File) error {
 		}
 		for _, msg := range messages {
 			position = msg.Seq
+			if !msg.canReadPayload(b, me) {
+				continue
+			}
 			for _, ref := range msg.Files {
 				if ref.ID == f.ID {
 					f.PostedIn = append(f.PostedIn, FilePostedIn{MessageID: msg.ID, Seq: msg.Seq, ThreadRootSeq: msg.ThreadRootSeq, Version: ref.Version})

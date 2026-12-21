@@ -183,7 +183,7 @@ func (s *Service) Receipts(ctx context.Context, p Principal, boardName string, s
 			return err
 		}
 		m, ok := msgs[seq]
-		if !ok || !rules.CanRead(b.Policy, m.To, m.SenderID, me.Rules(), m.Recipients) {
+		if !ok || !m.canRead(b, me) {
 			return messageNotFound()
 		}
 		out = ReceiptsReading{Board: b, Message: m, ToEveryone: slices.Contains(m.To, rules.TargetAll), Available: m.Recipients != nil || slices.Contains(m.To, rules.TargetAll), Recipients: []Receipt{}}

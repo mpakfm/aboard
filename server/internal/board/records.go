@@ -309,6 +309,7 @@ const (
 
 // Message is a stored message with its sender.
 type Message struct {
+	Private             *PrivateAsk
 	MidturnPeerSenderID *string
 	Files               []FileRef
 	Ask                 *Ask

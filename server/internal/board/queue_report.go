@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/leonidas1712/aboard/server/internal/apierr"
-	"github.com/leonidas1712/aboard/server/internal/rules"
 )
 
 // QueueIdentity names an observed message without retaining its body.
@@ -136,7 +135,7 @@ func (s *Service) ReportDeliveryQueue(ctx context.Context, p Principal, in Queue
 			}
 			for _, id := range *in.Messages {
 				msg, ok := msgs[id.Seq]
-				if !ok || msg.ID != id.MessageID || !rules.CanRead(b.Policy, msg.To, msg.SenderID, m.Rules(), msg.Recipients) {
+				if !ok || msg.ID != id.MessageID || !msg.canRead(b, m) {
 					return messageNotFound()
 				}
 			}

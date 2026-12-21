@@ -6,7 +6,6 @@ import (
 
 	"github.com/leonidas1712/aboard/server/internal/apierr"
 	"github.com/leonidas1712/aboard/server/internal/mention"
-	"github.com/leonidas1712/aboard/server/internal/rules"
 )
 
 func resolveTaskTags(tx ReadTx, b Board, me Member, in NewMessage) ([]TaskTag, error) {
@@ -39,7 +38,7 @@ func resolveTaskTags(tx ReadTx, b Board, me Member, in NewMessage) ([]TaskTag, e
 		if err != nil {
 			return nil, err
 		}
-		if !readsAll(b, me) && !rules.CanRead(b.Policy, orig.To, orig.SenderID, me.Rules(), orig.Recipients) {
+		if !orig.canRead(b, me) {
 			break
 		}
 		for _, tag := range orig.About {

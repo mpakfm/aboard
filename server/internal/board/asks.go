@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -110,7 +111,7 @@ func makeAsk(tx ReadTx, b Board, to []string, in *NewAsk, tags []TaskTag, now ti
 	if target.Status != StatusActive {
 		return nil, askError(422, "ask_invalid", "The member asked must still be on the board.")
 	}
-	a := &Ask{To: target.ID, Options: in.Options, Blocking: in.GoingWith == nil, GoingWith: in.GoingWith}
+	a := &Ask{Target: target, To: target.ID, Options: in.Options, Blocking: in.GoingWith == nil, GoingWith: in.GoingWith}
 	if a.Options == nil {
 		a.Options = []string{}
 	}
@@ -132,7 +133,7 @@ func makeAsk(tx ReadTx, b Board, to []string, in *NewAsk, tags []TaskTag, now ti
 }
 
 func mayAnswer(me Member, m Message) bool {
-	return m.Ask != nil && (me.ID == m.Ask.To || (me.Kind == "human" && m.SenderKind == "agent" && me.HumanID == m.SenderHuman))
+	return m.Ask != nil && (me.ID == m.Ask.To || (m.Private == nil && me.Kind == "human" && m.SenderKind == "agent" && me.HumanID == m.SenderHuman))
 }
 
 func resolveAnswer(tx ReadTx, b Board, me Member, in NewMessage) (*Answer, error) {
@@ -152,7 +153,7 @@ func resolveAnswer(tx ReadTx, b Board, me Member, in NewMessage) (*Answer, error
 		}
 		return nil, nil
 	}
-	if !rules.CanRead(b.Policy, orig.To, orig.SenderID, me.Rules()) {
+	if !orig.canRead(b, me) {
 		if in.Answer != nil {
 			return nil, apierr.New(404, "message_not_found", "The ask isn't available.", "Read a message you can access.")
 		}
@@ -202,7 +203,7 @@ func projectAsk(tx ReadTx, me Member, m *Message, now time.Time) error {
 			return e
 		}
 		m.Answer.AskSeq = orig.Seq
-		if m.Answer.Option != nil && rules.CanRead(b.Policy, orig.To, orig.SenderID, me.Rules()) {
+		if m.Answer.Option != nil && orig.canRead(b, me) {
 			m.Answer.OptionText = ptr(orig.Ask.Options[*m.Answer.Option-1])
 		}
 	}
@@ -332,13 +333,11 @@ func (s *Service) ListAsks(ctx context.Context, p Principal, f AskFilter) (AskLi
 			if e != nil {
 				return e
 			}
+			msgs = slices.DeleteFunc(msgs, func(m Message) bool { return !m.canRead(b, me) })
 			if e := s.annotate(tx, b, me, msgs); e != nil {
 				return e
 			}
 			for _, m := range msgs {
-				if !rules.CanRead(b.Policy, m.To, m.SenderID, me.Rules()) {
-					continue
-				}
 				a := m.Ask
 				if f.ToMe && a.To != me.ID || f.FromMe && m.SenderID != me.ID || taskID != "" && (a.TaskID == nil || *a.TaskID != taskID) {
 					continue

@@ -165,7 +165,7 @@ func runSay(ctx context.Context, a *app, args []string) error {
 	if err != nil {
 		return err
 	}
-	files, err := a.sayFiles(ctx, c, t, boardFiles, attach)
+	files, err := a.sayFiles(ctx, c, t, req.ReplyTo, boardFiles, attach)
 	if err != nil {
 		return err
 	}

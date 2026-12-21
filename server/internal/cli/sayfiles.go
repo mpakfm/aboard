@@ -54,7 +54,22 @@ func resolveSayFiles(ctx context.Context, c *client, board string, selectors []s
 	return files, nil
 }
 
-func (a *app) sayFiles(ctx context.Context, c *client, t target, selectors, localPaths []string) ([]api.FileVersionSelector, error) {
+func (a *app) sayFiles(ctx context.Context, c *client, t target, replyTo *string, selectors, localPaths []string) ([]api.FileVersionSelector, error) {
+	// Local attachments upload to the shared board before posting the reply.
+	// Check the whole thread's root before sending any bytes, even on older servers.
+	if replyTo != nil && len(localPaths) > 0 {
+		r, err := c.api.ListRepliesWithResponse(ctx, *replyTo, &api.ListRepliesParams{Limit: ptrTo(1)})
+		if err != nil {
+			return nil, c.unreachable(err)
+		}
+		if r.JSON200 == nil {
+			return nil, apiError(r.StatusCode(), r.Body)
+		}
+		root := r.JSON200.Root
+		if root == nil || root.Board != t.board || (root.PrivateAsk != nil && *root.PrivateAsk) || (root.Ask != nil && root.Ask.To.Kind == "human") {
+			return nil, newError("invalid_request", "Local attachments would be uploaded to the whole board.", "Reply without --attach. Only use --file for an already shared board file.")
+		}
+	}
 	files, err := resolveSayFiles(ctx, c, t.board, selectors)
 	if err != nil {
 		return nil, err

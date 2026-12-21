@@ -35,13 +35,19 @@ func TestMessagesQuestionsRepliesAndAnswersReadLiteralTextFromStdin(t *testing.T
 	if field(t, replied, "message.body") != text {
 		t.Fatalf("reply changed: %v", replied)
 	}
+	// Only the addressee sees the question and options. Check the original
+	// stdin bytes there, and the redacted receipt at the asking seat.
+	latest := func() map[string]any {
+		t.Helper()
+		return tm.admin.run("ask", "--board", board, "--open", "--json").json(t)
+	}
 	asked := run(text, s.vars, "AskOutput", "ask", "-", "Proceed", "Wait")
-	if field(t, asked, "message.body") != text {
+	if field(t, asked, "message.body") != "Ожидает согласования владельца" || field(t, latest(), "asks.0.body") != text {
 		t.Fatalf("question changed: %v", asked)
 	}
 	mentionText := "@alex stays question text"
 	mentioned := run(mentionText, s.vars, "AskOutput", "ask", "-")
-	if field(t, mentioned, "message.body") != mentionText {
+	if field(t, latest(), "asks.0.body") != mentionText {
 		t.Fatalf("stdin question became a recipient: %v", mentioned)
 	}
 	answer := run(text, nil, "SayOutput", "say", "--board", board, "--reply", fmt.Sprint(field(t, asked, "message.seq")), "--option", "1", "-")
@@ -49,11 +55,11 @@ func TestMessagesQuestionsRepliesAndAnswersReadLiteralTextFromStdin(t *testing.T
 		t.Fatalf("answer changed: %v", answer)
 	}
 	options := run("Proceed with `code`", s.vars, "AskOutput", "ask", "Which option?", "-", "Wait")
-	if field(t, options, "message.ask.options.0") != "Proceed with `code`" {
+	if field(t, latest(), "asks.0.ask.options.0") != "Proceed with `code`" {
 		t.Fatalf("option changed: %v", options)
 	}
 	going := run("Keep $value", s.vars, "AskOutput", "ask", "Can I continue?", "--going-with", "-", "--at", "20m")
-	if field(t, going, "message.ask.going_with") != "Keep $value" {
+	if field(t, going, "message.ask.going_with") != nil || !strings.Contains(tm.admin.run("ask", "--board", board, "--open", "--json").stdout, "Keep $value") {
 		t.Fatalf("default changed: %v", going)
 	}
 	withdrawn := run(text, s.vars, "AskOutput", "ask", "--withdraw", fmt.Sprint(field(t, options, "message.seq")), "-")

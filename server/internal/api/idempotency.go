@@ -137,7 +137,7 @@ func idempotent(o Options, next http.Handler) http.Handler {
 					return
 				}
 				w.Header().Set("Cache-Control", "no-store")
-			} else if err := checkBoardReplay(ctx, o.Service, r.Method, r.URL.Path, body, saved); err != nil {
+			} else if err := checkBoardReplay(ctx, o.Service, r.Method, r.URL.Path, body, &saved); err != nil {
 				writeError(w, o.Log, err)
 				return
 			}
@@ -203,7 +203,7 @@ func checkJoinReplay(ctx context.Context, svc *board.Service, request []byte, sa
 
 // checkBoardReplay identifies cached board data without trusting the cached response
 // as authority. The service checks the current credential and access in one read.
-func checkBoardReplay(ctx context.Context, svc *board.Service, method, path string, request []byte, saved SavedResponse) error {
+func checkBoardReplay(ctx context.Context, svc *board.Service, method, path string, request []byte, saved *SavedResponse) error {
 	in := board.Replay{}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	switch {
@@ -390,6 +390,16 @@ func checkBoardReplay(ctx context.Context, svc *board.Service, method, path stri
 		return nil
 	default:
 		return nil
+	}
+	if in.MessageID != "" && (saved.Status == http.StatusOK || saved.Status == http.StatusCreated) {
+		r, err := svc.ReplayMessage(ctx, principal(ctx), in.MessageID)
+		if err != nil {
+			return err
+		}
+		if r != nil {
+			saved.Body, err = json.Marshal(messagesOf(*r)[0])
+		}
+		return err
 	}
 	return svc.CheckBoardReplay(ctx, principal(ctx), in)
 }

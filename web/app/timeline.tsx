@@ -92,7 +92,7 @@ const groupWindow = 5 * 60_000;
 
 /** standsAlone is true for messages that keep their own header and outline. */
 function standsAlone(m: Message): boolean {
-  return m.urgent || m.expects_reply;
+  return m.urgent || m.expects_reply || !!m.private_ask;
 }
 
 /** continues says whether b is shown under a's header. A thread below a ends the group. */
@@ -521,6 +521,9 @@ function MessageEntry({
   // On a touch screen there is no hover: a tap on the message shows its actions in a row
   // of their own under it, so they never sit on the sender, recipients or time.
   const [touched, setTouched] = useState(false);
+  if (m.private_ask && !m.thread_root && !m.ask) {
+    return <li className="px-3 py-2 text-meta text-muted" data-seq={m.seq} data-id={m.id}>{m.body}</li>;
+  }
   const tap = (e: MouseEvent<HTMLLIElement>) => {
     if (!actions || !window.matchMedia("(pointer: coarse)").matches) return;
     if ((e.target as HTMLElement).closest("a, button, input, textarea, select, summary, [role=button], [role=menuitem]")) return;

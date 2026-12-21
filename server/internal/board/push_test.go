@@ -35,3 +35,36 @@ func TestPushEligibility(t *testing.T) {
 		t.Fatal("signed out")
 	}
 }
+
+func TestPrivateAskPushOnlyWhileWaitingForItsAddressee(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	w := newTeamWorld(t)
+	browser := func(p board.Principal) board.StartedSession {
+		code, err := w.svc.CreateLoginCode(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := w.svc.StartBrowserSession(ctx, board.SessionStart{Code: code.Code})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	sam, maya := browser(w.sam), browser(w.maya)
+	m, err := w.svc.PostMessage(ctx, w.samAgent, w.board, board.NewMessage{To: []string{"@maya"}, Body: "Question @sam", Ask: &board.NewAsk{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	can := func(s board.StartedSession) bool { return w.svc.PushEligible(ctx, s.Session.ID, s.Person.ID, m) }
+	if !can(maya) || can(sam) || len(m.Mentions) != 0 {
+		t.Fatal("private mention changed push delivery")
+	}
+	_, err = w.svc.PostMessage(ctx, w.maya, w.board, board.NewMessage{Body: "No", ReplyTo: &m.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if can(maya) {
+		t.Fatal("queued push woke recipient after answer")
+	}
+}

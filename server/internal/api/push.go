@@ -226,7 +226,7 @@ func (p *pushHub) enqueue(m board.Message) {
 	}
 	// No chat content is queued or sent.
 	select {
-	case p.jobs <- board.Message{BoardID: m.BoardID, SenderID: m.SenderID, Recipients: m.Recipients, Mentions: m.Mentions, To: m.To}:
+	case p.jobs <- board.Message{ID: m.ID, Private: m.Private, BoardID: m.BoardID, SenderID: m.SenderID, Recipients: m.Recipients, Mentions: m.Mentions, To: m.To}:
 	default:
 	}
 }

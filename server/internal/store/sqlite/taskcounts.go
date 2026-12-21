@@ -8,11 +8,9 @@ import (
 func (t *tx) TaskMessageCounts(boardID, taskID string, reader board.Member, readAll bool, since int64) (messages, threads, messagesSince int, err error) {
 	where := "m.board_id = ? AND EXISTS (SELECT 1 FROM json_each(m.about_json) WHERE json_extract(value, '$.id') = ?)"
 	args := []any{boardID, taskID}
-	if !readAll {
-		name, role := targetsOf(reader)
-		where += " AND (m.sender_id = ? OR " + addressedTo + ")"
-		args = append(args, reader.ID, name, role, reader.ID)
-	}
+	visible, params := visibleTo(reader, readAll)
+	where += " AND " + visible
+	args = append(args, params...)
 	rows, err := t.tx.QueryContext(t.ctx, "SELECT m.seq, COALESCE(m.thread_root, m.id) FROM messages m WHERE "+where, args...)
 	if err != nil {
 		return 0, 0, 0, err

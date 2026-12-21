@@ -151,8 +151,8 @@ type ReadTx interface {
 	// Events returns up to limit of a board's events after seq, oldest first.
 	Events(boardID string, after int64, limit int) ([]events.Event, error)
 	// Timeline returns up to q.Limit of the board's messages that reader may see and that
-	// match q, oldest first. Reader may see every message when readAll is true, otherwise
-	// those it sent or that are addressed to all, to it by name or to its role.
+	// match q, oldest first. Private threads always check both identities. For other
+	// messages readAll includes everything. Otherwise return sent or addressed messages.
 	Timeline(boardID string, reader Member, readAll bool, q TimelineQuery) ([]Message, error)
 	// Inbox returns up to limit messages after the reader's cursor that it didn't send
 	// and that are addressed to it or, when mentions is true, mention it with Wakes set,
@@ -195,7 +195,9 @@ type ThreadCount struct {
 
 // TimelineQuery says which messages Timeline returns. Zero values don't filter.
 type TimelineQuery struct {
-	TaskID string
+	// PendingAt includes status-only roots in the public timeline as of this timestamp.
+	PendingAt string
+	TaskID    string
 	// After and Before bound the seq window, exclusive at both ends.
 	After, Before int64
 	// Newest fills the page from the newest matching messages instead of the oldest.

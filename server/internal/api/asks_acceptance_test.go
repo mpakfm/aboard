@@ -27,10 +27,7 @@ func TestAskBlocksCurrentTaskAndAuthorizedReplyAnswers(t *testing.T) {
 		t.Fatalf("task not blocked: %+v", got.JSON200)
 	}
 	stranger, err := s.client(reviewer).PostMessageWithResponse(ctx, name, nil, api.PostMessageRequest{Body: "Maybe", ReplyTo: &ask.JSON201.Id})
-	mustStatus(t, stranger, err, 201)
-	if stranger.JSON201.Answer != nil {
-		t.Fatal("ordinary reply became answer")
-	}
+	mustStatus(t, stranger, err, 404)
 	option := 1
 	answered, err := s.client(s.owner).PostMessageWithResponse(ctx, name, nil, api.PostMessageRequest{Body: "SQLite", ReplyTo: &ask.JSON201.Id, Answer: &api.AnswerRequest{Option: &option}})
 	mustStatus(t, answered, err, 201)
@@ -142,21 +139,20 @@ func TestAskAnswerAuthorityAndUnsupportedApprovalFailClosed(t *testing.T) {
 	posted, err := s.client(tb.mayaAgent.token).PostMessageWithResponse(ctx, tb.board, nil, api.PostMessageRequest{Body: "Sam choose", To: &[]string{"@sam"}, Ask: &api.AskRequest{Options: &[]string{"one"}}})
 	mustStatus(t, posted, err, 201)
 	bad, err := s.client(s.owner).PostMessageWithResponse(ctx, tb.board, nil, api.PostMessageRequest{Body: "Admin isn't asked", ReplyTo: &posted.JSON201.Id, Answer: &api.AnswerRequest{}})
-	mustStatus(t, bad, err, 403)
-	ordinary, err := s.client(s.owner).PostMessageWithResponse(ctx, tb.board, nil, api.PostMessageRequest{Body: "Only a comment", ReplyTo: &posted.JSON201.Id})
-	mustStatus(t, ordinary, err, 201)
-	if ordinary.JSON201.Answer != nil {
-		t.Fatal("admin answered another person's ask")
+	mustStatus(t, bad, err, 404)
+	for _, token := range []string{s.owner, tb.maya} {
+		comment, err := s.client(token).PostMessageWithResponse(ctx, tb.board, nil, api.PostMessageRequest{Body: "Only a comment", ReplyTo: &posted.JSON201.Id})
+		mustStatus(t, comment, err, 404)
 	}
 	option := 2
 	bad, err = s.client(tb.sam).PostMessageWithResponse(ctx, tb.board, nil, api.PostMessageRequest{Body: "missing option", ReplyTo: &posted.JSON201.Id, Answer: &api.AnswerRequest{Option: &option}})
 	mustStatus(t, bad, err, 422)
-	bad, err = s.client(tb.maya).PostMessageWithResponse(ctx, tb.board, nil, api.PostMessageRequest{Body: "Only asker withdraws", ReplyTo: &posted.JSON201.Id, Answer: &api.AnswerRequest{Withdrawn: ptrTrue()}})
+	bad, err = s.client(tb.sam).PostMessageWithResponse(ctx, tb.board, nil, api.PostMessageRequest{Body: "Only asker withdraws", ReplyTo: &posted.JSON201.Id, Answer: &api.AnswerRequest{Withdrawn: ptrTrue()}})
 	mustStatus(t, bad, err, 403)
-	answered, err := s.client(tb.maya).PostMessageWithResponse(ctx, tb.board, nil, api.PostMessageRequest{Body: "Owner can steer", ReplyTo: &posted.JSON201.Id})
+	answered, err := s.client(tb.sam).PostMessageWithResponse(ctx, tb.board, nil, api.PostMessageRequest{Body: "Free text decision", ReplyTo: &posted.JSON201.Id})
 	mustStatus(t, answered, err, 201)
 	if answered.JSON201.Answer == nil {
-		t.Fatal("asker's person couldn't answer")
+		t.Fatal("addressed person couldn't answer")
 	}
 	// Unsupported approval must not create an ordinary ask pretending to approve files.
 	bad, err = s.client(tb.mayaAgent.token).PostMessageWithResponse(ctx, tb.board, nil, api.PostMessageRequest{Body: "Approve", To: &[]string{"@maya"}, Ask: &api.AskRequest{Approval: ptrTrue(), Options: &[]string{"Approve"}}})
@@ -245,7 +241,7 @@ func TestAskerCanWithdrawAfterAskedAgentEnds(t *testing.T) {
 	}
 }
 
-func TestVisibleAnswerDoesNotDiscloseHiddenAskOptions(t *testing.T) {
+func TestExplicitReplyTargetCannotRedirectPrivateAnswer(t *testing.T) {
 	t.Parallel()
 	s := newTestServer(t)
 	ctx := context.Background()
@@ -257,8 +253,13 @@ func TestVisibleAnswerDoesNotDiscloseHiddenAskOptions(t *testing.T) {
 	mustStatus(t, answered, err, 201)
 	page, err := s.client(reviewer).ListMessagesWithResponse(ctx, name, nil)
 	mustStatus(t, page, err, 200)
-	if len(page.JSON200.Messages) != 1 || page.JSON200.Messages[0].Answer == nil || page.JSON200.Messages[0].Answer.OptionText != nil {
-		t.Fatalf("hidden option text leaked: %+v", page.JSON200.Messages)
+	if len(page.JSON200.Messages) != 0 {
+		t.Fatal("explicit target saw a private answer")
+	}
+	inbox, err := s.client(writer).GetInboxWithResponse(ctx, nil)
+	mustStatus(t, inbox, err, 200)
+	if len(inbox.JSON200.Messages) != 1 || inbox.JSON200.Messages[0].Body != "a private option" {
+		t.Fatal("the asking seat did not receive its decision")
 	}
 }
 

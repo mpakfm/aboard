@@ -234,6 +234,7 @@ export type Message = {
   reactions: Reaction[];
   /** mentions are the members the text mentions, as the server resolved them when it was posted. */
   mentions: Mention[];
+  private_ask?: boolean;
   ask?: MessageAsk;
   answer?: { ask_id: string; ask_seq: number; option: number | null; option_text?: string | null; withdrawn: boolean };
   /** files are the file versions posted with the message; absent or empty when it has none. */

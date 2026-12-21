@@ -8,7 +8,6 @@ import (
 
 	"github.com/leonidas1712/aboard/server/internal/apierr"
 	"github.com/leonidas1712/aboard/server/internal/events"
-	"github.com/leonidas1712/aboard/server/internal/rules"
 )
 
 // A reaction is a member's emoji on a message, from a small fixed set. It is recorded as
@@ -125,7 +124,7 @@ func (s *Service) visibleMessage(tx ReadTx, p Principal, messageID string) (Mess
 	if err != nil {
 		return Message{}, Board{}, Member{}, err
 	}
-	if !rules.CanRead(b.Policy, m.To, m.SenderID, me.Rules(), m.Recipients) {
+	if !m.canRead(b, me) {
 		return Message{}, Board{}, Member{}, messageNotFound()
 	}
 	return m, b, me, nil
@@ -150,6 +149,7 @@ func (s *Service) annotate(tx ReadTx, b Board, me Member, msgs []Message) error 
 			return err
 		}
 		msgs[i].Reactions = countReactions(byMessage[msgs[i].ID], me)
+		projectPrivate(&msgs[i], me)
 	}
 	return nil
 }

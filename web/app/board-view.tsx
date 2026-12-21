@@ -702,7 +702,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
                   me={me}
                   replyTo={replyTo}
                   replyDefault={replyDefault}
-                  files={fileState.list !== null ? files : null}
+                  files={!replyTo?.private_ask && fileState.list !== null ? files : null}
                   onFilesChanged={fileState.reload}
                   identity={identity}
                   onCancelReply={() => setReplyTo(null)}

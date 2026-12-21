@@ -226,14 +226,24 @@ func runAsk(ctx context.Context, a *app, args []string) error {
 	}
 	m := r.JSON201
 	out := askOutput{Message: cliMessage{Message: *m}, Recipients: recipientsOf(ctx, c, m), Nudges: []deliverytext.Nudge{}}
+	// Use local input for advice, without adding the choices to the receipt.
+	feedback := *m
+	if m.Ask != nil && req.Ask != nil && m.PrivateAsk != nil && *m.PrivateAsk {
+		detail := *m.Ask
+		detail.GoingWith = req.Ask.GoingWith
+		if req.Ask.Options != nil {
+			detail.Options = *req.Ask.Options
+		}
+		feedback.Ask = &detail
+	}
 	if a.agentSelected(*as) && *withdraw == "" {
 		me, e := c.api.GetMeWithResponse(ctx)
 		if e == nil && me.JSON200 != nil && me.JSON200.Kind == "agent" {
 			ref := delivery.AgentRef{Server: t.server.URL, Board: t.board, Name: me.JSON200.Name, MemberID: me.JSON200.Id}
-			out.Nudges = a.taskNudges(ctx, c, ref, c.taskInbox(ctx), "ask", *board != "", m)
+			out.Nudges = a.taskNudges(ctx, c, ref, c.taskInbox(ctx), "ask", *board != "", &feedback)
 		}
 	}
-	text := askText(*m, *withdraw != "") + nudgesText(out.Nudges)
+	text := askText(feedback, *withdraw != "") + nudgesText(out.Nudges)
 	a.emit(out, text+recipientsText(out.Recipients))
 	return nil
 }
@@ -360,7 +370,7 @@ func runAskOption(ctx context.Context, a *app, board, as, task string, noTask bo
 	} else if noTask {
 		req.About = ptrTo([]string{})
 	}
-	files, err := a.sayFiles(ctx, c, t, boardFiles, attach)
+	files, err := a.sayFiles(ctx, c, t, req.ReplyTo, boardFiles, attach)
 	if err != nil {
 		return err
 	}

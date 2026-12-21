@@ -64,6 +64,7 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 			}
 			in.ExpectsReply = true
 		}
+		private := false
 		var replyToSeq *int64
 		var threadRoot *string
 		if in.ReplyTo != nil {
@@ -76,7 +77,13 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 				return err
 			}
 			replyToSeq, threadRoot = ptr(orig.Seq), threadRootOf(orig)
-			if len(to) == 0 {
+			if orig.Private != nil {
+				private = true
+				to, err = privateReply(tx, b, me, orig, in)
+				if err != nil {
+					return err
+				}
+			} else if len(to) == 0 {
 				if to, err = replyRecipients(tx, b, me, orig); err != nil {
 					return err
 				}
@@ -104,12 +111,6 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 				"Send it without --urgent; it is delivered when the recipient is idle.")
 		}
 
-		// Mentions are read from the body as stored, against the members on the board now,
-		// so later joins never change who a message mentioned.
-		mentions, err := resolveMentions(tx, b, me, to, in.Body, recipients)
-		if err != nil {
-			return err
-		}
 		about, err := resolveTaskTags(tx, b, me, in)
 		if err != nil {
 			return err
@@ -122,6 +123,14 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 		ask, err := makeAsk(tx, b, to, in.Ask, about, now)
 		if err != nil {
 			return err
+		}
+		// A mention in a private thread is text. It never wakes a third seat.
+		mentions := []Mention{}
+		if !private && (ask == nil || ask.Target.Kind != "human") {
+			mentions, err = resolveMentions(tx, b, me, to, in.Body, recipients)
+			if err != nil {
+				return err
+			}
 		}
 		answer, err := resolveAnswer(tx, b, me, in)
 		if err != nil {
@@ -169,6 +178,7 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 		if err := projectAsk(tx, me, &msg, now); err != nil {
 			return err
 		}
+		projectPrivate(&msg, me)
 		if !b.Policy.ShowHarness && me.Kind == "agent" {
 			msg.SenderHarness = nil
 		}
@@ -282,6 +292,9 @@ func (s *Service) Timeline(ctx context.Context, p Principal, boardName string, f
 			e := roleNotFound(f.Role)
 			e.Status = http.StatusNotFound
 			return e
+		}
+		if !q.ToMe && q.TaskID == "" && q.FromID == "" && q.SenderRole == "" {
+			q.PendingAt = stamp(s.clk.Now())
 		}
 		readAll := readsAll(b, me)
 		msgs, err := tx.Timeline(b.ID, me, readAll, q)
@@ -467,7 +480,7 @@ func (s *Service) Events(ctx context.Context, p Principal, boardName string, aft
 				}
 				ok = true
 			}
-			if ok && !rules.CanRead(b.Policy, m.To, m.SenderID, me.Rules(), m.Recipients) {
+			if (evs[i].Type == events.MessagePosted && !ok) || (ok && !m.canReadPayload(b, me)) {
 				evs[i].Data, evs[i].DataWithheld = nil, true
 			}
 		}

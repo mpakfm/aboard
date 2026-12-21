@@ -292,7 +292,8 @@ func AddressedTo(to []string, m Member) bool {
 }
 
 // CanRead reports whether reader may read a message from senderID to `to` on a board
-// with policy p. Humans read everything; under addressed visibility, agents read only
+// with policy p. This covers ordinary messages only. The board checks private asks
+// against their root memberships first. Under addressed visibility, agents read only
 // what they sent or what was addressed to them. Owner targets use recorded IDs.
 func CanRead(p Policy, to []string, senderID string, reader Member, recorded ...[]string) bool {
 	ownerRecipient := false

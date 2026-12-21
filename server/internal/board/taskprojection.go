@@ -1,7 +1,5 @@
 package board
 
-import "github.com/leonidas1712/aboard/server/internal/rules"
-
 func (s *Service) projectTask(tx ReadTx, b Board, me Member, t *Task) error {
 	since := int64(0)
 	if t.Stands != nil {
@@ -33,7 +31,7 @@ func (s *Service) projectTask(tx ReadTx, b Board, me Member, t *Task) error {
 			continue
 		}
 		t.BlockedCount++
-		if rules.CanRead(b.Policy, m.To, m.SenderID, me.Rules()) {
+		if m.canRead(b, me) {
 			t.BlockedOn = append(t.BlockedOn, BlockedOn{m.ID, m.Seq, m.Ask.Target, m.At})
 		}
 	}

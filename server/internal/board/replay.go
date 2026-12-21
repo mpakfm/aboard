@@ -162,3 +162,27 @@ func (s *Service) CheckBoardReplay(ctx context.Context, p Principal, in Replay) 
 		return nil
 	})
 }
+
+// ReplayMessage rechecks membership for a successful post or reaction. A cache
+// from before private asks can contain the entire question. Rebuild that response
+// from the current projection, including the current status, without posting again.
+// Ordinary messages keep their original, byte-for-byte response.
+func (s *Service) ReplayMessage(ctx context.Context, p Principal, id string) (*Reading, error) {
+	var out *Reading
+	err := s.st.Read(ctx, func(tx ReadTx) error {
+		if err := stillValid(tx, p, stamp(s.clk.Now())); err != nil {
+			return err
+		}
+		m, b, me, err := s.visibleMessage(tx, p, id)
+		if err != nil || m.Private == nil {
+			return err
+		}
+		msgs := []Message{m}
+		if err := s.annotate(tx, b, me, msgs); err != nil {
+			return err
+		}
+		out = &Reading{Board: b, Reader: me, Messages: msgs}
+		return nil
+	})
+	return out, err
+}

@@ -286,6 +286,11 @@ export function useBoard(name: string, filter: Filter): BoardState {
     if (!remembered || chain.current.lastSeq >= remembered.seq) rememberHead(b.id, chain.current.lastSeq, chain.current.lastHash);
     setRecord({ state: "verified", count: chain.current.checked });
 
+    // Withheld events carry no answer id. Recheck loaded private roots on
+    // catch-up, including reconnect, so a resolved status cannot linger.
+    for (const m of knownRef.current) {
+      if (m.private_ask && !m.thread_root && (!m.ask || m.sender === "self")) reacted.add(m.id);
+    }
     // Rename events refresh author projections of loaded messages from the API; bodies
     // and hashed event actors remain exactly as recorded.
     for (const m of knownRef.current) {
@@ -298,6 +303,12 @@ export function useBoard(name: string, filter: Filter): BoardState {
       const page = await get<MessagePage>(`${path}/messages`, { after: m.seq - 1, limit: 1 });
       if (!live.current) return;
       if (page.messages[0]?.id === id) replaceMessage(page.messages[0]);
+      else if (m.private_ask && !m.ask && !m.thread_root) {
+        const remove = (ms: Message[]) => ms.filter((x) => x.id !== id);
+        setBase((p) => p && { ...p, messages: remove(p.messages) });
+        setFiltered((p) => p && { ...p, messages: remove(p.messages) });
+        setExtra(remove);
+      }
     }
   }, [path, readAfter, replaceMessage]);
 
