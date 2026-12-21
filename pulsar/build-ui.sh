@@ -25,3 +25,4 @@ cp "$source_js" "$tmp/ru/source.js"
 )
 mkdir -p dist
 cp "$tmp"/sound/{ru,en}.js manifest.webmanifest dist/
+node client/join.cjs dist

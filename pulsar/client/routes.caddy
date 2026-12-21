@@ -1,0 +1,13 @@
+ handle /install {
+  root * /srv/aboard-ui/team-cli
+  header Cache-Control "no-store"
+  header X-Content-Type-Options nosniff
+  header Content-Type "text/plain; charset=utf-8"
+  file_server
+ }
+ handle /client/* {
+  root * /srv/aboard-ui/team-cli
+  header Cache-Control "public, max-age=86400, immutable"
+  header X-Content-Type-Options nosniff
+  file_server
+ }
