@@ -11,6 +11,18 @@ reviewed more carefully than any other change.
 
 ## Team fork
 
+The [native Windows x64 client](../pulsar/windows/README.md) shares the existing
+HTTP API, board events and SQLite schemas. Its additive interfaces are local.
+
+| Consumer | Contract |
+| --- | --- |
+| CLI users and installers | [Daemon inspection and conditional stop, Claude setup errors](cli.yaml) |
+| Delivery daemon and hooks | [Named pipe and `stop_if_idle` in control v1](control.md), [process identity and delivery](delivery.md) |
+| Swarm users | [Windows and headless launchers, protocol v1](launcher.md) |
+
+The release ZIP and its checksum are [static downloads](../pulsar/windows/distribution.md).
+They add no `/v1` path, SDK method or browser endpoint.
+
 The [browser routes](../pulsar/browser-api.md) for passkeys and Web Push
 are registered separately from `/v1`. They use browser cookies and HTTP status
 codes with empty error bodies. The generated OpenAPI clients cover `/v1`.

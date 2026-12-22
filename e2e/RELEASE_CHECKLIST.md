@@ -15,6 +15,12 @@ afterwards. The sandbox's project is already set up with `aboard init --yes --sc
 project`. Steps about global setup or installing need a fresh machine or account
 instead: global Codex setup writes the skill to `~/.agents/skills`, outside the sandbox.
 
+## Windows package (team fork)
+
+- [ ] Verify the [publication checklist](../pulsar/windows/distribution.md) on the exact Git commit. Compare both SHA-256 files, the workflow summary and the archive from the public host.
+- [ ] Follow [START-HERE](../pulsar/windows/install.md) on native Windows. Check `Get-FileHash`, `Expand-Archive`, both PowerShell versions, default and custom paths, version, daemon status and `doctor`. Leave execution policy intact.
+- [ ] Follow a test invitation in each app. Check `skill`, `setup`, `setup --continue`, existing-account `join`, `status` and `codex.exe queue --help`. Verify an idle reply and repeat after an upgrade and rollback with both applications closed. Record a late wake separately from network failure.
+
 ## Windows Codex Desktop pilot (team fork)
 
 - [ ] Follow the [two-chat protocol](../pulsar/windows/codex-desktop.md) on native Windows. Record both app and CLI versions. Verify the destination before sending any board content. Stop if the supported interface cannot identify the live root thread.

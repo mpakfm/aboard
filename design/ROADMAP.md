@@ -2,13 +2,11 @@
 
 ### Windows connectors (team fork)
 
-**Building.** The [native x64 client](windows-connectors.md) passes loopback
-delivery on Windows Server. The [Claude Code pilot](../pulsar/windows/claude-code.md)
-covers the offline package, hooks and native launchers. The separate
-[Codex Desktop branch](windows-codex.md) tests two simulated threads and
-queue failures on a [native fixture](../e2e/windows/README.md#codex).
-Delivery to an existing Desktop thread is unverified.
-Native Windows support has not shipped.
+**Preview, 0.1.7+mpakfm.4.** One [Windows ZIP](../pulsar/windows/install.md)
+for Claude Code and Codex Desktop. The [pilot results](../pulsar/windows/README.md#результаты-пилотов)
+cover native Windows 10 and 11, separate from the [two-thread fixture](../e2e/windows/README.md#codex).
+Open checks include delayed Claude wake, live Desktop routing and restart,
+and both apps together on the same package.
 
 ### Onboarding approval outcomes (GEN-52)
 

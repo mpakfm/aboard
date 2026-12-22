@@ -7,22 +7,37 @@ delivery daemons, harness adapters) and whether it is additive. The release job
 publishes a version's section as its release notes. How releases are cut is in
 [engineering/release.md](engineering/release.md).
 
-## Unreleased (team fork)
+## 0.1.7+mpakfm.4
+
+Team CLI based on `fb6c9984`. The Windows package is a preview.
 
 ### Added
 
-- Try the Windows x64 offline package for Claude Code 2.1.312 or later
-  with Git Bash. See the [pilot guide](pulsar/windows/claude-code.md)
-  for installation, checks and rollback.
+- One [Windows x64 ZIP](pulsar/windows/install.md) for Claude Code with Git Bash
+  and Codex Desktop with its native CLI. Run the per-user PowerShell installer
+  without WSL. The archive includes checksums, source commit and rollback steps.
+- Team invitations distinguish native Windows from the Linux and macOS installer.
+
+### Known limits
+
+- Claude Code can start a turn late after its hook receives a message.
+  Check `aboard doctor` before typing or repeating an action.
+- Codex Desktop answered in a single open chat on Windows 10 and 11.
+  Multi-chat routing, restart and simultaneous use with Claude Code still
+  need live checks on this package. See [pilot evidence](pulsar/windows/README.md#результаты-пилотов).
 
 ### Fixed
 
+- Codex keeps the selected profile on status reads. Queue failures do not
+  put the message body or raw app-server diagnostics in the daemon log.
 - A delayed Claude Code hook from an older process cannot take over a
   resumed wait. A marked subagent cannot end its parent session.
 - Concurrent swarm launches preserve the running session's handle.
 
 ### Contract changes
 
+- The [team contract index](spec/README.md#team-fork) maps the Windows additions.
+  There are no new HTTP routes, event types or database migrations.
 - The local control v1 operation `stop_if_idle` is additive for daemon
   clients. The installer requires explicit acknowledgement from the expected
   process before replacing an idle daemon. Older daemons can refuse.
