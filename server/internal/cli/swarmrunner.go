@@ -105,6 +105,11 @@ func runSwarmRunner(ctx context.Context, a *app, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	ctx, unwatch, err := a.watchRunner(ctx)
+	if err != nil {
+		return err
+	}
+	defer unwatch()
 	c, err := a.client(ctx, t.server, cred.Token, time.Duration(inboxWait)*time.Second+requestTimeout)
 	if err != nil {
 		return err

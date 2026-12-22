@@ -33,8 +33,9 @@ func (a *app) initAtHome() bool {
 }
 
 type claudeHookOwner struct {
-	exe  string
-	home string
+	exe     string
+	home    string
+	profile string
 }
 
 func (a *app) claudeHookOwner(exe string) (claudeHookOwner, error) {
@@ -45,12 +46,12 @@ func (a *app) claudeHookOwner(exe string) (claudeHookOwner, error) {
 	if !filepath.IsAbs(exe) || !strings.EqualFold(filepath.Base(exe), "aboard.exe") {
 		return claudeHookOwner{}, newError("invalid_request", "Claude Code needs an absolute path to the installed aboard.exe.", "Run the command using the installed aboard.exe.")
 	}
-	return claudeHookOwner{exe: exe, home: p.home}, nil
+	return claudeHookOwner{exe: exe, home: p.home, profile: claudeProfileID(p)}, nil
 }
 
 func (o claudeHookOwner) command(arg string) string {
-	// An empty assignment suppresses an inherited ABOARD_HOME for the default profile.
-	return "ABOARD_HOME=" + harness.ShellWord(o.home) + " " + harness.ShellWord(filepath.ToSlash(o.exe)) + " hook claude-code " + arg
+	// The native CLI checks this marker against its inherited profile before opening it.
+	return claudeProfileEnv + "=" + harness.ShellWord(o.profile) + " " + harness.ShellWord(filepath.ToSlash(o.exe)) + " hook claude-code " + arg
 }
 
 func (o claudeHookOwner) specs(hooks []harness.Hook) []harness.Hook {
@@ -74,7 +75,7 @@ func (o claudeHookOwner) specs(hooks []harness.Hook) []harness.Hook {
 // a settings file's command. The rest starts immediately after the word.
 func shellWordPrefix(text string) (word, rest string, ok bool) {
 	if !strings.HasPrefix(text, "'") {
-		word, rest, _ = strings.Cut(text, " ")
+		word, _, _ = strings.Cut(text, " ")
 		return word, text[len(word):], word != "" && harness.ShellWord(word) == word
 	}
 	var decoded strings.Builder
@@ -95,7 +96,14 @@ func shellWordPrefix(text string) (word, rest string, ok bool) {
 }
 
 func parseClaudeHook(command string) (owner claudeHookOwner, arg string, pinned, ok bool) {
-	if value, found := strings.CutPrefix(command, "ABOARD_HOME="); found {
+	if value, found := strings.CutPrefix(command, claudeProfileEnv+"="); found {
+		profile, rest, valid := shellWordPrefix(value)
+		if !valid || profile == "" || !strings.HasPrefix(rest, " ") {
+			return owner, "", false, false
+		}
+		owner.profile, command, pinned = profile, rest[1:], true
+	} else if value, found := strings.CutPrefix(command, "ABOARD_HOME="); found {
+		// Recognize entries written before the guard so init can replace them in place.
 		home, rest, valid := shellWordPrefix(value)
 		if !valid || !strings.HasPrefix(rest, " ") {
 			return owner, "", false, false
@@ -119,7 +127,13 @@ func parseClaudeHook(command string) (owner claudeHookOwner, arg string, pinned,
 
 func (o claudeHookOwner) arg(command string) (string, bool) {
 	owner, arg, pinned, ok := parseClaudeHook(command)
-	return arg, ok && pinned && sameClaudePath(owner.exe, o.exe) && sameClaudePath(owner.home, o.home)
+	if !ok || !pinned || !sameClaudePath(owner.exe, o.exe) {
+		return "", false
+	}
+	if owner.profile != "" {
+		return arg, owner.profile == o.profile
+	}
+	return arg, sameClaudePath(owner.home, o.home)
 }
 
 func sameClaudePath(x, y string) bool {
@@ -164,7 +178,7 @@ func (o claudeHookOwner) inspectSettings(data []byte) (own, conflict bool, err e
 }
 
 func (o claudeHookOwner) hasSettings(path string) (bool, error) {
-	data, err := os.ReadFile(filepath.Clean(path))
+	data, err := readClaudeSettings(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
@@ -178,7 +192,7 @@ func (o claudeHookOwner) hasSettings(path string) (bool, error) {
 func (o claudeHookOwner) sharedSkill(config string) (bool, error) {
 	for _, name := range []string{"settings.json", "settings.local.json"} {
 		path := filepath.Join(config, name)
-		data, err := os.ReadFile(path)
+		data, err := readClaudeSettings(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -198,7 +212,7 @@ func (a *app) claudeSettingsConflict(h harness.Harness, owner claudeHookOwner, t
 	project := filepath.Join(a.env.Dir, ".claude")
 	paths = append(paths, filepath.Join(project, "settings.json"), filepath.Join(project, "settings.local.json"))
 	for _, path := range paths {
-		data, err := os.ReadFile(filepath.Clean(path))
+		data, err := readClaudeSettings(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

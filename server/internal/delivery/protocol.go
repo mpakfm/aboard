@@ -50,6 +50,8 @@ const (
 	OpMode = "mode"
 	// OpStatus reports the daemon's state for aboard doctor.
 	OpStatus = "status"
+	// OpStopIfIdle asks this daemon to stop if its PID matches and no sessions are open or opening.
+	OpStopIfIdle = "stop_if_idle"
 	// OpHold keeps replies to one of an agent's messages out of every bundle while the
 	// connection stays open, for a command that waits for the reply itself.
 	OpHold = "hold"
@@ -118,6 +120,7 @@ type Request struct {
 	ShownMessages     []ShownMessage `json:"shown_messages,omitempty"`
 	V                 int            `json:"v"`
 	Op                string         `json:"op"`
+	ExpectedPID       int            `json:"expected_pid,omitempty"`
 	Harness           string         `json:"harness,omitempty"`
 	Session           string         `json:"session,omitempty"`
 	// Boot is the session's boot id. Empty means the boot the daemon has on record.
@@ -200,10 +203,11 @@ type Response struct {
 	DeliveryClass Class    `json:"delivery_class,omitempty"`
 	Capabilities  []string `json:"capabilities,omitempty"`
 	// Notice names waiting messages without their content, in answer to OpBoundary.
-	Notice string     `json:"notice,omitempty"`
-	Boot   string     `json:"boot,omitempty"`
-	Agents []AgentRef `json:"agents,omitempty"`
-	Status *Status    `json:"status,omitempty"`
+	Notice  string     `json:"notice,omitempty"`
+	Boot    string     `json:"boot,omitempty"`
+	Agents  []AgentRef `json:"agents,omitempty"`
+	Status  *Status    `json:"status,omitempty"`
+	Stopped bool       `json:"stopped,omitempty"`
 	// Mode is the agent's delivery mode, in answer to OpMode; Changed says whether the
 	// request changed it. In answer to OpRegister and in EventWelcome, it is the mode of
 	// the agent the session holds.

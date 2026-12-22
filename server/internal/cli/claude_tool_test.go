@@ -44,14 +44,15 @@ func TestWindowsClaudeToolIdentity(t *testing.T) {
 }
 
 func TestSubagentCannotUseArgumentAsPermission(t *testing.T) {
+	out := &bytes.Buffer{}
 	env := Env{Getenv: func(k string) string {
 		if k == "ABOARD_SUBAGENT" {
 			return "worker-1"
 		}
 		return ""
-	}, Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}
+	}, Stdout: out, Stderr: &bytes.Buffer{}}
 	for _, args := range [][]string{{"say", "--", "--help"}, {"inbox", "--peek", "--peek=false"}} {
-		out := env.Stdout.(*bytes.Buffer)
+
 		out.Reset()
 		if code := Run(t.Context(), append([]string{args[0], "--json"}, args[1:]...), env); code != 1 || !strings.Contains(out.String(), "subagent_without_seat") {
 			t.Errorf("subagent guard missed %v", args)

@@ -106,6 +106,17 @@ func (a *app) inspectDaemon(ctx context.Context) (*delivery.Status, error) {
 	if err != nil {
 		return nil, err
 	}
+	resp, err := a.daemonMaintenance(ctx, p, delivery.Request{Op: delivery.OpStatus})
+	if err != nil || resp == nil {
+		return nil, err
+	}
+	if resp.Status == nil || resp.Error != nil {
+		return nil, errNoDaemonResponse
+	}
+	return resp.Status, nil
+}
+
+func (a *app) daemonMaintenance(ctx context.Context, p paths, req delivery.Request) (*delivery.Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	c, err := a.tryDaemon(ctx, p)
@@ -115,15 +126,14 @@ func (a *app) inspectDaemon(ctx context.Context) (*delivery.Status, error) {
 	defer func() { _ = c.Close() }()
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
-	if err := delivery.WriteFrame(c, delivery.Request{V: delivery.ProtocolVersion, Op: delivery.OpStatus}); err != nil {
+
+	req.V = delivery.ProtocolVersion
+	if err := delivery.WriteFrame(c, req); err != nil {
 		return nil, fmt.Errorf("%w: %w", errNoDaemonResponse, err)
 	}
 	var resp delivery.Response
 	if err := delivery.ReadFrame(bufio.NewReader(c), &resp); err != nil {
-		return nil, nil //nolint:nilerr // a daemon that doesn't answer isn't running
+		return nil, fmt.Errorf("%w: %w", errNoDaemonResponse, err)
 	}
-	if resp.Status == nil || resp.Error != nil {
-		return nil, errNoDaemonResponse
-	}
-	return resp.Status, nil
+	return &resp, nil
 }

@@ -72,8 +72,9 @@ type Daemon struct {
 	adapters        map[string]Adapter
 	log             *slog.Logger
 
-	g   *errgroup.Group
-	ctx context.Context
+	g      *errgroup.Group
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	// mu guards the routing tables below. A session's own state is never here: only
 	// its goroutine touches it.
@@ -83,6 +84,10 @@ type Daemon struct {
 	refs     map[AgentKey]AgentRef
 	servers  map[string]*serverConn
 	open     map[SessionKey]bool
+	// Opening requests reserve admission before validation or mailbox enqueue.
+	// An approved stop closes admission under the same lock as the open count.
+	opening  int
+	stopping bool
 	// turned holds the sessions that have run a turn, for status.
 	turned map[SessionKey]bool
 	// unwaited are the open, idle sessions that nothing waits to wake (not_waiting).
@@ -128,6 +133,8 @@ func Run(ctx context.Context, cfg Config) error {
 	for _, a := range cfg.Adapters {
 		d.adapters[a.Harness()] = a
 	}
+	ctx, d.cancel = context.WithCancel(ctx)
+	defer d.cancel()
 	g, gctx := errgroup.WithContext(ctx)
 	d.g, d.ctx = g, gctx
 	if err := d.restore(gctx); err != nil {
@@ -554,6 +561,10 @@ func (d *Daemon) setUnwaited(key SessionKey, unwaited bool) {
 func (d *Daemon) openCount() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.openCountLocked()
+}
+
+func (d *Daemon) openCountLocked() int {
 	n := 0
 	for _, o := range d.open {
 		if o {
@@ -816,6 +827,14 @@ func (d *Daemon) serve(ctx context.Context, conn net.Conn) {
 			"Install the same aboard as the running daemon, or run aboard down so this one starts its own."))
 		return
 	}
+	switch req.Op {
+	case OpRegister, OpJoin, OpCreateBoard, OpPrompt, OpTurnStart, OpTurnStartReceipted, OpBoundary, OpUrgent:
+		if !d.beginOpening() {
+			_ = WriteFrame(conn, openingRefused())
+			return
+		}
+		defer d.endOpening()
+	}
 	if req.Op == OpMode || req.Op == OpHold || req.Op == OpInbox {
 		var refusal *Response
 		req, refusal = d.resolveRequest(ctx, req)
@@ -827,6 +846,8 @@ func (d *Daemon) serve(ctx context.Context, conn net.Conn) {
 	switch req.Op {
 	case OpStatus:
 		_ = WriteFrame(conn, d.status(ctx))
+	case OpStopIfIdle:
+		d.stopIfIdle(conn, req.ExpectedPID)
 	case OpMode:
 		_ = WriteFrame(conn, d.setMode(ctx, req))
 	case OpWait:
@@ -866,6 +887,10 @@ func sessionUnknown(key SessionKey) Response {
 // call routes one request to its session and returns the session's answer.
 func (d *Daemon) call(ctx context.Context, req Request) Response {
 	if req.Op == OpBind {
+		if !d.beginOpening() {
+			return openingRefused()
+		}
+		defer d.endOpening()
 		release, err := d.joinTurn(ctx, req.Key().String())
 		if err != nil {
 			return errorResponse("daemon_not_running", "The delivery daemon is stopping.", "Run the command again.")
@@ -1021,13 +1046,18 @@ func validationResponse(key SessionKey, err error) (Response, bool) {
 
 // serveWait keeps a stop hook's connection while its session is idle.
 func (d *Daemon) serveWait(ctx context.Context, conn net.Conn, r *bufio.Reader, req Request) {
+	if !d.beginOpening() {
+		_ = WriteFrame(conn, openingRefused())
+		return
+	}
 	s := d.session(req.Key(), false)
 	if s == nil {
+		d.endOpening()
 		_ = WriteFrame(conn, sessionUnknown(req.Key()))
 		return
 	}
 	w := &waiter{conn: conn, received: make(chan struct{}, 1), gone: make(chan struct{})}
-	s.mail.put(sessionMsg{req: req, waiter: w})
+	s.mail.put(sessionMsg{req: req, waiter: w, opening: true})
 	for {
 		var m Request
 		if err := ReadFrame(r, &m); err != nil {

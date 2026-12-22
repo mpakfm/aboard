@@ -26,6 +26,8 @@ type sessionMsg struct {
 	preflight *AgentRef
 	// waiter is set with an OpWait request.
 	waiter *waiter
+	// opening hands a wait or hello admission reservation to the session.
+	opening bool
 	// gone reports that a waiting hook's connection closed.
 	gone *waiter
 	// inbox is the result of fetching an agent's inbox.
@@ -278,6 +280,9 @@ func (s *session) run(ctx context.Context) error {
 }
 
 func (s *session) handle(ctx context.Context, m sessionMsg) {
+	if m.opening {
+		defer s.d.endOpening()
+	}
 	switch {
 	case m.deliveryCheck != nil:
 		s.noteDeliveryWarning(ctx, *m.deliveryCheck, s.currentRuntimeHook(*m.deliveryCheck))
@@ -367,6 +372,9 @@ func (s *session) handle(ctx context.Context, m sessionMsg) {
 }
 
 func (s *session) onRequest(ctx context.Context, req Request) Response {
+	if s.staleClaudeHook(req) {
+		return Response{V: ProtocolVersion}
+	}
 	runtimeHook := s.currentRuntimeHook(req)
 	s.noteSessionHome(ctx, req, runtimeHook)
 	s.noteDeliveryWarning(ctx, req, runtimeHook)
@@ -399,6 +407,15 @@ func (s *session) onRequest(ctx context.Context, req Request) Response {
 		s.inTurn, s.working = false, false
 		s.registeredAt = s.now()
 		if req.Boot != "" && req.Boot != s.boot {
+			if req.Harness == "claude-code" {
+				if req.Process == nil {
+					s.proc = nil
+				}
+				if s.waiter != nil {
+					s.waiter.Release()
+					s.waiter = nil
+				}
+			}
 			s.newBoot(ctx, req.Boot)
 		} else {
 			s.confirm(ctx)
@@ -530,6 +547,24 @@ func (s *session) onRequest(ctx context.Context, req Request) Response {
 	}
 	s.noteLocation(ctx, req)
 	return ok
+}
+
+// Claude's session-start hook owns boot changes. Other hooks may arrive from
+// the previous process after a resume. A process birth time also identifies
+// those hooks when the harness did not pass its boot environment to them.
+func (s *session) staleClaudeHook(req Request) bool {
+	if req.Harness != "claude-code" {
+		return false
+	}
+	switch req.Op {
+	case OpPrompt, OpTurnStart, OpTurnStartReceipted, OpBoundary, OpUrgent, OpTurnEnd, OpWait, OpEnd:
+		if req.Boot != "" && s.boot != "" && req.Boot != s.boot {
+			return true
+		}
+		return req.Process != nil && s.proc != nil && req.Process.Start != 0 && s.proc.Start != 0 && *req.Process != *s.proc
+	default:
+		return false
+	}
 }
 
 // noteProcess records the harness process a request came from. A register or an
@@ -757,6 +792,10 @@ func (s *session) setState(ctx context.Context, dl *Delivery, st State) {
 }
 
 func (s *session) onWait(ctx context.Context, req Request, w *waiter) {
+	if s.staleClaudeHook(req) {
+		w.Release()
+		return
+	}
 	runtimeHook := s.currentRuntimeHook(req)
 	s.noteSessionHome(ctx, req, runtimeHook)
 	s.noteDeliveryWarning(ctx, req, runtimeHook)

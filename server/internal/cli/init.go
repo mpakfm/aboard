@@ -78,6 +78,7 @@ type fileChange struct {
 	Edited    bool   `json:"edited,omitempty"`
 	WrittenBy string `json:"written_by,omitempty"`
 	data      []byte
+	original  []byte // Windows Claude settings read while planning.
 	perm      os.FileMode
 	// commands are the hook commands the file runs, shown in text output.
 	commands []string
@@ -352,6 +353,12 @@ func (a *app) applyInit(ctx context.Context, setups []harnessSetup, mode *initDe
 			if c.Action == actionUnchanged {
 				continue
 			}
+			if windowsClaude(s.Name) && c.Kind == "hooks" {
+				if err := writeClaudeSettings(c.Path, c.data, c.original, c.Action); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := os.MkdirAll(filepath.Dir(c.Path), 0o750); err != nil {
 				return fmt.Errorf("create %s: %w", filepath.Dir(c.Path), err)
 			}
@@ -374,14 +381,20 @@ func hooksChange(path, name string, specs []harness.Hook, claudeOwner *claudeHoo
 	for _, s := range specs {
 		c.commands = append(c.commands, s.Event+": "+s.Handler.Command)
 	}
-	old, err := os.ReadFile(filepath.Clean(path))
+	read := os.ReadFile
+	if claudeOwner != nil {
+		read = readClaudeSettings
+	}
+	old, err := read(filepath.Clean(path))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
 		return c, fmt.Errorf("read %s: %w", path, err)
 	default:
 		c.Action = actionUpdate
-		if info, err := os.Stat(path); err == nil {
+		if claudeOwner != nil {
+			c.original = old
+		} else if info, err := os.Stat(path); err == nil {
 			c.perm = info.Mode().Perm()
 		}
 	}

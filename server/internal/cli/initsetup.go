@@ -231,7 +231,11 @@ func (a *app) allowedIn(h harness.Harness, scope string) (string, bool) {
 	}
 	if rule.Path == "" {
 		path := a.hooksFile(h, scope)
-		data, err := os.ReadFile(filepath.Clean(path))
+		read := os.ReadFile
+		if windowsClaude(h.Profile().Harness) {
+			read = readClaudeSettings
+		}
+		data, err := read(filepath.Clean(path))
 		if err != nil {
 			return "", false
 		}

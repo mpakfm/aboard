@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,8 +74,11 @@ func runFixture(args []string) int {
 	input, _ := windows.GetStdHandle(windows.STD_INPUT_HANDLE)
 	var mode uint32
 	console := windows.GetConsoleMode(input, &mode) == nil
-	child := exec.Command(os.Args[0], fixtureArg, "descendant")
+	child := exec.CommandContext(context.Background(), os.Args[0], fixtureArg, "descendant") //nolint:gosec // Only re-exec the native fixture.
 	if err := child.Start(); err != nil {
+		return 1
+	}
+	if child.Process.Pid <= 0 || uint64(child.Process.Pid) > math.MaxUint32 {
 		return 1
 	}
 	pid := uint32(child.Process.Pid)
@@ -156,7 +160,7 @@ func startFixture(t *testing.T, l Launcher, req launcher.StartRequest, separate 
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, req.Argv[0], startArg, l.Dir, l.Name)
+		cmd := exec.CommandContext(ctx, req.Argv[0], startArg, l.Dir, l.Name) //nolint:gosec // Self-launch fixture, no shell.
 		cmd.Stdin = strings.NewReader(string(data))
 		raw, e := cmd.Output()
 		if e != nil {
@@ -217,12 +221,12 @@ func TestWindowsLauncherModesAndPersistentHandle(t *testing.T) {
 					t.Fatalf("stop: %s, %v", state, err)
 				}
 			}
-			if wait, err := windows.WaitForSingleObject(desc, 0); err != nil || wait != windows.WAIT_OBJECT_0 {
+			if wait, err := windows.WaitForSingleObject(desc, 5000); err != nil || wait != windows.WAIT_OBJECT_0 {
 				t.Fatalf("descendant still running: %d, %v", wait, err)
 			}
 			if tc.mode == launcher.ModeHeadless {
 				log := l.sessionPaths(req.Swarm, req.Agent).log
-				raw, err := os.ReadFile(log)
+				raw, err := os.ReadFile(filepath.Clean(log))
 				if err != nil || !strings.Contains(string(raw), "launcher stdout fixture") || !strings.Contains(string(raw), "launcher stderr fixture") {
 					t.Fatalf("archived output missing: %v", err)
 				}
@@ -316,4 +320,22 @@ func TestWindowsLauncherNaturalExitClosesDescendants(t *testing.T) {
 		state, err := l.Status(context.Background(), ref)
 		return err == nil && state == launcher.Exited
 	})
+}
+
+func TestWindowsLauncherRequiresPublishedHandle(t *testing.T) {
+	l := Launcher{Dir: filepath.Join(t.TempDir(), "launches"), Name: "headless"}
+	req := fixtureRequest(t, "worker", launcher.ModeHeadless)
+	var called bool
+	_, err := l.StartRecorded(t.Context(), req, func(started launcher.Started) error {
+		called = validHandle(started.Handle)
+		return errors.New("injected swarm save failure")
+	})
+	if !called || err == nil {
+		t.Fatal("ignored failed swarm record")
+	}
+	if _, err := os.Stat(filepath.Join(req.Dir, "running.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("unrecorded process ran")
+	}
+	startFixture(t, l, req, true)
+	readFixture(t, req)
 }

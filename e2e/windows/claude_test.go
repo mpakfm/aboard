@@ -15,14 +15,14 @@ import (
 // Use the test binary as a native version and login probe. No real Claude
 // executable or user profile is visible to any of the test clients.
 func TestMain(m *testing.M) {
-	if strings.EqualFold(filepath.Base(os.Args[0]), "claude.exe") && os.Getenv("ABOARD_TEST_CLAUDE") == "1" {
+	if strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe") == "claude" && os.Getenv("ABOARD_TEST_CLAUDE") == "1" {
 		switch strings.Join(os.Args[1:], " ") {
 		case "--version":
 			fmt.Println("2.1.312 (Claude Code)")
 		case "auth status":
 			fmt.Println(`{"loggedIn":true}`)
 		default:
-			os.Exit(1)
+			os.Exit(runSwarmClaudeFixture(os.Args[1:]))
 		}
 		os.Exit(0)
 	}
@@ -56,9 +56,9 @@ func (p *profile) installClaude() {
 	if err = os.MkdirAll(bin, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(bin, "claude.exe"), data, 0o700); err != nil {
+	if err = os.WriteFile(filepath.Join(bin, "claude.exe"), data, 0o700); err != nil { //nolint:gosec // Test executable in the isolated PATH.
 		t.Fatal(err)
-	} //nolint:gosec // Test executable in the isolated PATH.
+	}
 	p.env = append(p.env, "ABOARD_TEST_CLAUDE=1", "CLAUDE_CODE_GIT_BASH_PATH="+os.Getenv("ABOARD_TEST_BASH"))
 	settings := p.claudeSettings()
 	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
@@ -170,10 +170,31 @@ func (p *profile) checkClaudeTools(want cliStatus) {
 	if r := p.hook("pre-tool", "{"); r.code != 2 {
 		t.Fatal("malformed subagent guard input was not blocked")
 	}
+	subagent := *p
+	subagent.session = append(append([]string{}, p.session...), "ABOARD_SUBAGENT=worker-1")
+	if result := subagent.hook("end", p.hookInput("SessionEnd", "")); result.code != 0 {
+		t.Fatal("unexpected hook failure")
+	}
+	var diag struct {
+		Open int `json:"open_sessions"`
+	}
+	readJSON(t, "daemon status", p.terminal().run("daemon", "status", "--json"), &diag)
+	if diag.Open != 1 {
+		t.Fatal("a subagent closed its parent's session")
+	}
 	mismatch := *p
 	mismatch.session = append(append([]string{}, p.session...), "ABOARD_HOME="+filepath.Join(p.dir, "wrong-profile"))
 	if r := mismatch.invoke(t.Context(), p.bin, "", "status", "--json"); r.code == 0 || !bytes.Contains(r.stdout, []byte("different Aboard profiles")) {
 		t.Fatal("another profile inherited the session")
+	}
+	wrong := filepath.Join(p.dir, "unrelated")
+	envFile = filepath.Join(p.dir, "unexpected.env")
+	mismatch.session = []string{"ABOARD_HOME=" + wrong, "CLAUDE_ENV_FILE=" + envFile}
+	_ = mismatch.hook("session-start", p.hookInput("SessionStart", "startup"))
+	for _, path := range []string{wrong, envFile} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("another profile used the installed session hook")
+		}
 	}
 }
 
@@ -184,7 +205,7 @@ func (p *profile) removeClaude() {
 	}
 	p.terminal().run("uninstall", "--yes", "--json")
 	data, err := os.ReadFile(filepath.Clean(p.claudeSettings()))
-	if err != nil || !bytes.Contains(data, []byte("preserve-me")) || !bytes.Contains(data, []byte("echo aboard hook")) || bytes.Contains(data, []byte("ABOARD_HOME=")) {
+	if err != nil || !bytes.Contains(data, []byte("preserve-me")) || !bytes.Contains(data, []byte("echo aboard hook")) || bytes.Contains(data, []byte("ABOARD_CLAUDE_PROFILE=")) {
 		t.Fatal("uninstall did not preserve unrelated settings")
 	}
 }

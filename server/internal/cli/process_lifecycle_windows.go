@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/leonidas1712/aboard/server/internal/launcher/winlaunch"
+
 	"golang.org/x/sys/windows"
 
 	"github.com/leonidas1712/aboard/server/internal/delivery/control"
@@ -59,7 +61,13 @@ func lockBackgroundStart(ctx context.Context, p paths) (func(), error) {
 func detachedProcessAttrs() *syscall.SysProcAttr {
 	// No shell or shared console, so exiting the caller or closing its console
 	// doesn't terminate the background Aboard process.
-	return &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP}
+	flags := uint32(windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP)
+	// An agent's hook may be first to re-start the shared daemon after a
+	// crash. It must survive the end of that agent's private Job Object.
+	if winlaunch.CurrentJob() != "" {
+		flags |= windows.CREATE_BREAKAWAY_FROM_JOB
+	}
+	return &syscall.SysProcAttr{CreationFlags: flags}
 }
 
 func manageProcess(ctx context.Context, target processTarget) (context.Context, func(), error) {
@@ -293,4 +301,29 @@ func watchProcess(pid int) (runs func() bool, closeWatch func()) {
 		status, err := windows.WaitForSingleObject(h, 0)
 		return err == nil && status == uint32(windows.WAIT_TIMEOUT)
 	}, func() { _ = windows.CloseHandle(h) }
+}
+
+// The launch handle is a unique, verified nonce. A stale record for an older
+// launch cannot signal the new runner or another profile.
+func runnerTarget(p paths, handle string) processTarget {
+	return processTarget{record: filepath.Join(p.state, handle+".stop"), address: handle}
+}
+
+func (a *app) watchRunner(ctx context.Context) (context.Context, func(), error) {
+	handle := winlaunch.CurrentJob()
+	if handle == "" {
+		return ctx, func() {}, nil
+	}
+	p, err := a.paths()
+	if err != nil {
+		return ctx, nil, err
+	}
+	return manageStopEvent(ctx, runnerTarget(p, handle))
+}
+
+func (p paths) requestRunnerStop(ctx context.Context, handle string, pid int, created uint64) {
+	snap := captureProcess(runnerTarget(p, handle))
+	if snap.err == nil && snap.identity.Created == created {
+		_ = snap.stop(ctx, pid, nil)
+	}
 }

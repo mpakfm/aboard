@@ -75,7 +75,7 @@ func runHook(ctx context.Context, a *app, args []string) error {
 	if !known {
 		return usageError(fmt.Sprintf("%q is not a hook event for %q.", event, name), use)
 	}
-	if in.AgentID != "" && call.Op != harness.OpMarkSubagent {
+	if (in.AgentID != "" || a.env.Getenv("ABOARD_SUBAGENT") != "") && call.Op != harness.OpMarkSubagent {
 		// A hook fired inside a subagent. Codex gives it the root's session_id, so it would
 		// count as the root's prompt, tool boundary or turn end; the messages and the
 		// session's state belong to the root conversation.

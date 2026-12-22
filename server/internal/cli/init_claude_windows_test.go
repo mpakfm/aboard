@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/leonidas1712/aboard/server/internal/harness"
+	"golang.org/x/sys/windows"
 )
 
 type testClaudeWindowsVersion struct {
@@ -57,7 +58,7 @@ func putClaudeTestFile(t *testing.T, path, text string) {
 
 func readClaudeTestFile(t *testing.T, path string) string {
 	t.Helper()
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,5 +163,115 @@ func TestWindowsClaudeInitChecksVersionBeforeWriting(t *testing.T) {
 		if _, err := os.Stat(a.hooksFile(h, scopeGlobal)); !os.IsNotExist(err) {
 			t.Fatalf("version %q: init changed settings: %v", version, err)
 		}
+	}
+}
+
+func TestWindowsClaudeHookProfileGuardBeforeOpeningState(t *testing.T) {
+	a, env, _ := windowsClaudeInitApp(t, "2.1.312")
+	for _, home := range []string{"", env["ABOARD_HOME"]} {
+		env["ABOARD_HOME"] = home
+		expected, err := resolvePaths(a.env.Getenv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env[claudeProfileEnv] = claudeProfileID(expected)
+		env["ABOARD_HOME"] = filepath.Join(env["USERPROFILE"], "other-profile")
+		release := a.guardProfile()
+		_, err = a.paths()
+		release()
+		if err == nil || !strings.Contains(err.Error(), "different Aboard profiles") {
+			t.Fatalf("session start without a session marker accepted the other profile: %v", err)
+		}
+		if _, err := os.Stat(env["ABOARD_HOME"]); !os.IsNotExist(err) {
+			t.Fatalf("mismatch touched the other profile: %v", err)
+		}
+	}
+}
+
+func setClaudeTestDACL(t *testing.T, path, extra string) string {
+	t.Helper()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")" + extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
+	return claudeTestDACL(t, path)
+}
+
+func claudeTestDACL(t *testing.T, path string) string {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sd.String()
+}
+
+func TestWindowsClaudeSettingsRetainProtectedDACL(t *testing.T) {
+	a, _, h := windowsClaudeInitApp(t, "2.1.312")
+	path := a.hooksFile(h, scopeGlobal)
+	putClaudeTestFile(t, path, `{"model":"example"}`)
+	setClaudeTestDACL(t, filepath.Dir(path), `(A;OICI;GR;;;WD)`)
+	acl := setClaudeTestDACL(t, path, "")
+	if err := runInit(t.Context(), a, []string{"--yes", "--harness", "claude-code"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := claudeTestDACL(t, path); got != acl {
+		t.Fatalf("init changed the settings DACL: got %q, want %q", got, acl)
+	}
+	m := a.loadManifest()
+	files, err := a.planUninstall(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.applyUninstall(files, &m); err != nil {
+		t.Fatal(err)
+	}
+	if got := claudeTestDACL(t, path); got != acl || !strings.Contains(readClaudeTestFile(t, path), "example") {
+		t.Fatalf("uninstall changed the settings protection or discarded user settings: %q", got)
+	}
+}
+
+func TestWindowsClaudeSettingsRefuseUnsafePaths(t *testing.T) {
+	for _, setup := range []string{"shared-directory", "shared-file", "hardlink"} {
+		t.Run(setup, func(t *testing.T) {
+			a, _, h := windowsClaudeInitApp(t, "2.1.312")
+			path := a.hooksFile(h, scopeGlobal)
+			const original = `{"model":"example"}`
+			switch setup {
+			case "shared-directory":
+				putClaudeTestFile(t, path, original)
+				setClaudeTestDACL(t, path, "")
+				setClaudeTestDACL(t, filepath.Dir(path), `(A;OICI;GW;;;WD)`)
+			case "shared-file":
+				putClaudeTestFile(t, path, original)
+				setClaudeTestDACL(t, path, `(A;;GW;;;WD)`)
+			case "hardlink":
+				linkTarget := filepath.Join(filepath.Dir(path), "other.json")
+				putClaudeTestFile(t, linkTarget, original)
+				if err := os.Link(linkTarget, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := runInit(t.Context(), a, []string{"--yes", "--harness", "claude-code"}); err == nil {
+				t.Fatal("init accepted unsafe settings")
+			}
+			if _, err := a.planUninstall(a.loadManifest()); err == nil {
+				t.Fatal("uninstall accepted unsafe settings")
+			}
+			if got := readClaudeTestFile(t, path); got != original {
+				t.Fatalf("unsafe settings were changed: %q", got)
+			}
+		})
 	}
 }

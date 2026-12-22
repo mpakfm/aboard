@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
+
 	"github.com/leonidas1712/aboard/server/internal/api"
 	"github.com/leonidas1712/aboard/server/internal/delivery"
 	"github.com/leonidas1712/aboard/server/internal/filelock"
@@ -169,8 +171,11 @@ func lockUpgrade(ctx context.Context, p paths) (func(), error) {
 	if err := prepareProcessDir(p.state); err != nil {
 		return nil, fmt.Errorf("create state directory %s: %w", p.state, err)
 	}
-	path := upgradeLock(p)
-	f, err := os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_RDWR, 0o600)
+	return lockStateFile(ctx, upgradeLock(p))
+}
+
+func lockStateFile(ctx context.Context, path string) (func(), error) {
+	f, err := privatefs.OpenNoFollow(filepath.Clean(path), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}

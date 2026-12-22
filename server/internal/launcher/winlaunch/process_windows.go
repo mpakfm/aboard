@@ -62,7 +62,7 @@ func createProcess(req launcher.StartRequest, job windows.Handle, logPath string
 		return pi, err
 	}
 	si := windows.StartupInfoEx{ProcThreadAttributeList: attrs.List()}
-	si.StartupInfo.Cb = uint32(unsafe.Sizeof(si))
+	si.Cb = uint32(unsafe.Sizeof(si))
 	createFlags := uint32(flags | windows.CREATE_NEW_CONSOLE)
 	if headless {
 		createFlags = flags | windows.CREATE_NO_WINDOW
@@ -82,7 +82,7 @@ func createProcess(req launcher.StartRequest, job windows.Handle, logPath string
 	return pi, err
 }
 
-func headlessFiles(logPath string) (windows.Handle, windows.Handle, error) {
+func headlessFiles(logPath string) (stdin, stdout windows.Handle, err error) {
 	log, err := privatefs.OpenNoFollow(logPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return 0, 0, err
@@ -116,7 +116,7 @@ func duplicateForChild(source windows.Handle, access uint32) (windows.Handle, er
 func environment(overrides map[string]string) ([]uint16, error) {
 	values := make(map[string]string)
 	for _, entry := range os.Environ() {
-		if len(entry) == 0 {
+		if entry == "" {
 			continue
 		}
 		// Drive-specific Windows entries can start with '='.

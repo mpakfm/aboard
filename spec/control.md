@@ -203,6 +203,10 @@ below): once registered, it is bound to the agent the ticket names, and the answ
 {"v":1,"boot":"7c3e1a9b0d2f4e68","agents":[{"server":"http://127.0.0.1:7400","board":"docs","name":"claude"}],"mode":"focused"}
 ```
 
+For Claude Code a new registration releases the old wait. Delayed turn, wait
+and end hooks from a different boot or a known earlier process cannot close
+the new session or replace its wait.
+
 A new boot id makes every bundle handed to the session's old process and not confirmed
 go again; a register with the boot on record confirms them. When another session resumed
 the agent while this one was closed, the answer has no `agents` and names it in `lost`.
@@ -523,6 +527,23 @@ new credential. The server's current-access refusals, including `delegation_revo
 
 The example abbreviates the ordinary API `Board` and `Member`; actual answers carry
 those full representations.
+
+### `stop_if_idle` (team fork)
+
+The installer sends `expected_pid` to the daemon in the selected profile.
+The daemon checks its PID and excludes open and opening sessions under the
+same lock that admits new registrations. It refuses a mismatch or a busy
+daemon with `invalid_request`. Once it admits shutdown, it rejects new
+registrations and acknowledges the claim before closing the journal.
+
+```json
+{"v":1,"op":"stop_if_idle","expected_pid":4182}
+{"v":1,"status":{"pid":4182,"build":{"version":"0.1.7+mpakfm.3.win.1"},"open_sessions":0,"servers":null,"attention":null,"skipped":null,"stalled":null,"agents":null,"bindings":null},"stopped":true}
+```
+
+The caller also waits for the daemon lock to be released. An older daemon
+can reject this additive v1 operation. Without an explicit confirmation the
+installer must abort and leave the installed executable intact.
 
 ### `status`: the daemon's state
 

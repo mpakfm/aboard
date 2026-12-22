@@ -35,16 +35,20 @@ func onWindows(e harness.Env) harness.Env {
 	return e
 }
 
+// Detected checks for a native installation in the active profile.
 func (h *Harness) Detected(e harness.Env) bool { return h.Generic.Detected(onWindows(e)) }
 
+// InstalledChecks probes the executable and sign-in state.
 func (h *Harness) InstalledChecks(ctx context.Context, e harness.Env) ([]harness.CheckResult, bool) {
 	return h.Generic.InstalledChecks(ctx, onWindows(e))
 }
 
+// Version reports the active Claude Code version.
 func (h *Harness) Version(ctx context.Context, e harness.Env) string {
 	return h.Generic.Version(ctx, onWindows(e))
 }
 
+// Items resolves the settings and skill locations for the requested scope.
 func (h *Harness) Items(e harness.Env, scope string) []harness.Item {
 	return h.Generic.Items(onWindows(e), scope)
 }

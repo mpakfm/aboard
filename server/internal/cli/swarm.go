@@ -101,6 +101,21 @@ func swarmName(serverURL, stateDir, board string) string {
 	return "aboard-" + board + "-" + hex.EncodeToString(sum[:3])
 }
 
+// Serialize the entire read/modify/write sequence, including launches. A
+// loser racing an already_running response must never replace a new handle
+// with its own stale snapshot. Each swarm has its own lock.
+func (a *app) lockSwarm(ctx context.Context, name string) (func(), error) {
+	p, err := a.paths()
+	if err != nil {
+		return nil, err
+	}
+	if err := prepareProcessDir(p.state); err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256([]byte(name))
+	return lockStateFile(ctx, filepath.Join(p.state, "swarm-"+hex.EncodeToString(sum[:])+".lock"))
+}
+
 func (a *app) swarmPath(name string) (string, error) {
 	p, err := a.paths()
 	if err != nil {
@@ -434,6 +449,11 @@ func runSwarmUp(ctx context.Context, a *app, args []string) error {
 		return err
 	}
 	name := swarmName(srv.URL, p.state, board.Name)
+	unlock, err := a.lockSwarm(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	rec, _, err := a.readSwarm(name)
 	if err != nil {
 		return err
@@ -490,8 +510,8 @@ func runSwarmUp(ctx context.Context, a *app, args []string) error {
 		}
 		inputs = append(inputs, in)
 		ag, err := a.upAgent(ctx, in)
-		if saveErr := a.saveSwarm(name, rec); saveErr != nil && err == nil {
-			err = saveErr
+		if err == nil {
+			err = a.saveSwarm(name, rec)
 		}
 		if err != nil {
 			prog.finish()
@@ -507,8 +527,8 @@ func runSwarmUp(ctx context.Context, a *app, args []string) error {
 			in := inputs[i]
 			in.fresh, in.note = true, "resuming the last session failed: it ended as it started, so a new one started"
 			ag, err := a.upAgent(ctx, in)
-			if saveErr := a.saveSwarm(name, rec); saveErr != nil && err == nil {
-				err = saveErr
+			if err == nil {
+				err = a.saveSwarm(name, rec)
 			}
 			if err != nil {
 				return err
@@ -810,16 +830,21 @@ func (a *app) upAgent(ctx context.Context, in upInput) (swarmUpAgent, error) {
 		ar.MemberID = ref.MemberID
 	}
 	if ar != nil && ar.Handle != "" {
-		if prev, err := a.launcherFor(ar.Launcher); err == nil {
-			st, err := prev.Status(ctx, launcher.Ref{Swarm: in.swarm, Agent: spec.Name, Handle: ar.Handle})
-			if err == nil && st != launcher.Exited {
-				return swarmUpAgent{swarmAgent: a.swarmRow(spec.Name, ar, string(st), in.bindings[ref.Key()], in.members), Action: actionAlreadyRunning, SeatCreated: seatCreated}, nil
-			}
+		prev, err := a.launcherFor(ar.Launcher)
+		if err != nil {
+			return swarmUpAgent{}, err
+		}
+		st, err := prev.Status(ctx, launcher.Ref{Swarm: in.swarm, Agent: spec.Name, Handle: ar.Handle})
+		if err != nil {
+			return swarmUpAgent{}, launcherError(ar.Launcher, "check "+spec.Name, err)
+		}
+		if st != launcher.Exited {
+			return swarmUpAgent{swarmAgent: a.swarmRow(spec.Name, ar, string(st), in.bindings[ref.Key()], in.members), Action: actionAlreadyRunning, SeatCreated: seatCreated}, nil
 		}
 		_ = in.tickets.Remove(ar.Ticket)
 		// Its process is gone, so its session has ended, whether or not its end hook ran:
 		// a resumed session must report in again before it counts as seated.
-		if b, ok := in.bindings[ref.Key()]; ok && b.Open {
+		if b, ok := in.bindings[ref.Key()]; ok && b.Open && !nativeWindowsLauncher(ar.Launcher) && ar.Mode != launcher.ModeHeadless {
 			a.endSession(ctx, b.Session)
 			b.Open = false
 			in.bindings[ref.Key()] = b
@@ -877,24 +902,39 @@ func (a *app) upAgent(ctx context.Context, in upInput) (swarmUpAgent, error) {
 			req.Argv = harnessArgv(prof.Interactive.Start, prof.Interactive.Model, spec, "", prompt)
 		}
 	}
-	got, err := l.Start(ctx, req)
+	recordStart := func(got launcher.Started) {
+		// The old handles have ended. Keeping their records would let a stale name
+		// selector end the new binding, which shares their immutable seat id.
+		for _, oldName := range endedAliases {
+			if old := in.rec.Agents[oldName]; old.Ticket != "" {
+				_ = in.tickets.Remove(old.Ticket)
+			}
+			delete(in.rec.Agents, oldName)
+		}
+		ar = &swarmAgentRecord{
+			MemberID: ref.MemberID, Harness: spec.Harness, Role: spec.role(), Launcher: launcherName, Mode: mode, Dir: dir,
+			Handle: got.Handle, Attach: got.Attach, Start: start, StartNote: note, Ticket: ticket, StartedAt: time.Now().UTC(),
+		}
+		in.rec.Agents[spec.Name] = ar
+	}
+	if native, ok := l.(interface {
+		StartRecorded(context.Context, launcher.StartRequest, func(launcher.Started) error) (launcher.Started, error)
+	}); ok {
+		_, err = native.StartRecorded(ctx, req, func(got launcher.Started) error {
+			recordStart(got)
+			return a.saveSwarm(in.swarm, in.rec)
+		})
+	} else {
+		var got launcher.Started
+		got, err = l.Start(ctx, req)
+		if err == nil {
+			recordStart(got)
+		}
+	}
 	if err != nil {
 		_ = in.tickets.Remove(ticket)
 		return swarmUpAgent{}, launcherError(launcherName, "start "+spec.Name, err)
 	}
-	// The old handles have ended. Keeping their records would let a stale name
-	// selector end the new binding, which shares their immutable seat id.
-	for _, oldName := range endedAliases {
-		if old := in.rec.Agents[oldName]; old.Ticket != "" {
-			_ = in.tickets.Remove(old.Ticket)
-		}
-		delete(in.rec.Agents, oldName)
-	}
-	ar = &swarmAgentRecord{
-		MemberID: ref.MemberID, Harness: spec.Harness, Role: spec.role(), Launcher: launcherName, Mode: mode, Dir: dir,
-		Handle: got.Handle, Attach: got.Attach, Start: start, StartNote: note, Ticket: ticket, StartedAt: time.Now().UTC(),
-	}
-	in.rec.Agents[spec.Name] = ar
 	action := actionStarted
 	if start == "resumed" {
 		action = actionResumed
@@ -939,6 +979,10 @@ func (a *app) swarmSeat(ctx context.Context, in upInput) (delivery.AgentRef, err
 		return resolved, nil
 	}
 	return ref, nil
+}
+
+func nativeWindowsLauncher(name string) bool {
+	return defaultLauncher == "windows" && (name == defaultLauncher || name == headless.Name)
 }
 
 // endSession tells the delivery daemon a session has ended, for one whose process a
@@ -1478,7 +1522,16 @@ func runSwarmDown(ctx context.Context, a *app, args []string) error {
 	if err := a.refuseInSession("Stopping agents", command); err != nil {
 		return err
 	}
-	name, rec, _, err := a.swarmTarget(*boardFlag, *swarmFlag, *file)
+	name, _, _, err := a.swarmTarget(*boardFlag, *swarmFlag, *file)
+	if err != nil {
+		return err
+	}
+	unlock, err := a.lockSwarm(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	rec, _, err := a.readSwarm(name)
 	if err != nil {
 		return err
 	}
@@ -1515,7 +1568,10 @@ func runSwarmDown(ctx context.Context, a *app, args []string) error {
 			return launcherError(ar.Launcher, "stop "+n, err)
 		}
 		_ = tickets.Remove(ar.Ticket)
-		if b, ok := bindings[(delivery.AgentRef{Server: rec.Server, Board: rec.Board, Name: n, MemberID: ar.MemberID}).Key()]; ok && b.Open {
+		// A native Windows binding is closed by the daemon after it checks
+		// the actual harness process. The seat can already belong to a newer
+		// conversation, even with the same session ID.
+		if b, ok := bindings[(delivery.AgentRef{Server: rec.Server, Board: rec.Board, Name: n, MemberID: ar.MemberID}).Key()]; ok && b.Open && before == launcher.Running && !nativeWindowsLauncher(ar.Launcher) && ar.Mode != launcher.ModeHeadless {
 			a.endSession(ctx, b.Session)
 		}
 		ar.Ticket = ""

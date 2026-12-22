@@ -10,7 +10,7 @@ import (
 
 func TestWindowsClaudeSettingsKeepUserHookWithIdenticalSuffix(t *testing.T) {
 	settings := []byte(`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo aboard hook claude-code stop"}]}]}}`)
-	owner := claudeHookOwner{exe: "C:/Program Files/Aboard/aboard.exe"}
+	owner := claudeHookOwner{exe: "C:/Program Files/Aboard/aboard.exe", profile: "test-default"}
 	specs := []harness.Hook{{Event: "Stop", Arg: "stop", Handler: harness.Handler{
 		Type: "command", Command: owner.command("stop"),
 	}}}
@@ -24,7 +24,7 @@ func TestWindowsClaudeSettingsKeepUserHookWithIdenticalSuffix(t *testing.T) {
 }
 
 func TestWindowsClaudeHookOwnerChecksPathProfileAndHandler(t *testing.T) {
-	owner := claudeHookOwner{exe: "C:/Программа ' & $client (64)/aboard.exe", home: "C:/Профиль ' & $home"}
+	owner := claudeHookOwner{exe: "C:/Программа ' & $client (64)/aboard.exe", home: "C:/Профиль ' & $home", profile: "test-profile"}
 	specs := owner.specs([]harness.Hook{{Event: "PreToolUse", Arg: "pre-tool", Matcher: "Bash", Handler: harness.Handler{Type: "command"}}})
 	hook := specs[0]
 	if got, ok := owner.arg(hook.Handler.Command); !ok || got != "pre-tool" {
@@ -34,7 +34,7 @@ func TestWindowsClaudeHookOwnerChecksPathProfileAndHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := claudeHookOwner{exe: owner.exe, home: ""}
+	other := claudeHookOwner{exe: owner.exe, profile: "test-default"}
 	if own, conflict, err := other.inspectSettings(settings); own || !conflict || err != nil {
 		t.Fatalf("foreign settings look owned: own=%v conflict=%v err=%v", own, conflict, err)
 	}
@@ -43,7 +43,7 @@ func TestWindowsClaudeHookOwnerChecksPathProfileAndHandler(t *testing.T) {
 	}
 	for _, command := range []string{
 		other.command("pre-tool"),
-		(claudeHookOwner{exe: "C:/Other/aboard.exe", home: owner.home}).command("pre-tool"),
+		(claudeHookOwner{exe: "C:/Other/aboard.exe", home: owner.home, profile: owner.profile}).command("pre-tool"),
 		"echo " + hook.Handler.Command,
 		hook.Handler.Command + " && other-command",
 	} {
@@ -51,8 +51,8 @@ func TestWindowsClaudeHookOwnerChecksPathProfileAndHandler(t *testing.T) {
 			t.Errorf("unexpected ownership of %q", command)
 		}
 	}
-	if got := other.command("stop"); !strings.HasPrefix(got, `ABOARD_HOME='' `) {
-		t.Fatalf("default inherits the launching profile: %q", got)
+	if got := other.command("stop"); !strings.HasPrefix(got, `ABOARD_CLAUDE_PROFILE=test-default `) || strings.Contains(got, "ABOARD_HOME=") {
+		t.Fatalf("default hook changes the inherited profile or lacks its guard: %q", got)
 	}
 	keptOrRemoved, _, err := mergeHookEntries(settings, other.specs([]harness.Hook{{Event: "Stop", Arg: "stop", Handler: harness.Handler{Type: "command"}}}), hookSelector("claude-code", &other))
 	if err != nil {

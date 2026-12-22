@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,9 +23,14 @@ import (
 // Launcher starts an interactive Windows console (windows) or a background
 // session (headless). Both modes share the same per-swarm launcher state.
 type Launcher struct {
-	Dir  string
-	Name string
+	// RequestStop asks a verified runner to clear its presence before the
+	// launcher reaps any children that remain in its job.
+	RequestStop func(context.Context, string, int, uint64)
+	Dir         string
+	Name        string
 }
+
+const jobEnv = "ABOARD_WINDOWS_JOB"
 
 var _ launcher.Launcher = Launcher{}
 
@@ -45,6 +51,12 @@ func (l Launcher) Info(context.Context) (launcher.Info, error) {
 // Start starts a harness suspended in its own job, and publishes its handle
 // before resuming it. The private guard serializes launches for the same agent.
 func (l Launcher) Start(ctx context.Context, req launcher.StartRequest) (launcher.Started, error) {
+	return l.StartRecorded(ctx, req, nil)
+}
+
+// StartRecorded commits the swarm handle while the child is still suspended.
+// If the caller exits or cannot persist it, no unmanageable session starts.
+func (l Launcher) StartRecorded(ctx context.Context, req launcher.StartRequest, publish func(launcher.Started) error) (launcher.Started, error) {
 	if !sessionName.MatchString(req.Swarm) || !sessionName.MatchString(req.Agent) || len(req.Argv) == 0 || req.Argv[0] == "" || !filepath.IsAbs(req.Dir) || !filepath.IsAbs(l.Dir) {
 		return launcher.Started{}, launcher.Errorf("invalid_request", "Use an absolute directory and send the swarm, agent and command.", "Invalid Windows launcher start request.")
 	}
@@ -75,7 +87,7 @@ func (l Launcher) Start(ctx context.Context, req launcher.StartRequest) (launche
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return launcher.Started{}, startFailed(err)
 	}
-	started, err := launch(ctx, req, paths)
+	started, err := launch(ctx, req, paths, publish)
 	if err != nil {
 		return launcher.Started{}, startFailed(err)
 	}
@@ -86,7 +98,7 @@ func startFailed(err error) error {
 	return launcher.Errorf("start_failed", "Check the native executable, working directory and launcher profile.", "Couldn't start the Windows session: %v", err)
 }
 
-func launch(ctx context.Context, req launcher.StartRequest, paths sessionPaths) (launcher.Started, error) {
+func launch(ctx context.Context, req launcher.StartRequest, paths sessionPaths, publish func(launcher.Started) error) (launcher.Started, error) {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return launcher.Started{}, err
@@ -97,6 +109,12 @@ func launch(ctx context.Context, req launcher.StartRequest, paths sessionPaths) 
 		return launcher.Started{}, fmt.Errorf("create job: %w", err)
 	}
 	defer func() { _ = windows.CloseHandle(job) }()
+	env := maps.Clone(req.Env)
+	if env == nil {
+		env = make(map[string]string)
+	}
+	env[jobEnv] = handle
+	req.Env = env
 	pi, err := createProcess(req, job, paths.log)
 	if err != nil {
 		return launcher.Started{}, fmt.Errorf("create suspended process: %w", err)
@@ -117,7 +135,7 @@ func launch(ctx context.Context, req launcher.StartRequest, paths sessionPaths) 
 		return launcher.Started{}, err
 	}
 	defer func() { _ = windows.CloseHandle(ready) }()
-	handoff, err := startKeeper(job, pi.Process, ready)
+	handoff, err := startKeeper(ctx, job, pi.Process, ready)
 	if err != nil {
 		return launcher.Started{}, fmt.Errorf("start job keeper: %w", err)
 	}
@@ -128,6 +146,16 @@ func launch(ctx context.Context, req launcher.StartRequest, paths sessionPaths) 
 	if err := writeRecord(paths.record, record{Handle: handle, PID: pi.ProcessId, Born: born}); err != nil {
 		return launcher.Started{}, err
 	}
+	attach := ""
+	if req.Mode == launcher.ModeHeadless {
+		attach = "Get-Content -LiteralPath '" + strings.ReplaceAll(paths.log, "'", "''") + "' -Wait"
+	}
+	result := launcher.Started{Handle: handle, PID: int(pi.ProcessId), Attach: attach}
+	if publish != nil {
+		if err := publish(result); err != nil {
+			return launcher.Started{}, fmt.Errorf("publish the swarm handle: %w", err)
+		}
+	}
 	if _, err := windows.ResumeThread(pi.Thread); err != nil {
 		return launcher.Started{}, fmt.Errorf("resume Windows session: %w", err)
 	}
@@ -135,11 +163,7 @@ func launch(ctx context.Context, req launcher.StartRequest, paths sessionPaths) 
 		return launcher.Started{}, fmt.Errorf("commit the job handoff: %w", err)
 	}
 	started = true
-	attach := ""
-	if req.Mode == launcher.ModeHeadless {
-		attach = "Get-Content -LiteralPath '" + strings.ReplaceAll(paths.log, "'", "''") + "' -Wait"
-	}
-	return launcher.Started{Handle: handle, PID: int(pi.ProcessId), Attach: attach}, nil
+	return result, nil
 }
 
 func (l Launcher) validateRef(ref launcher.Ref) error {
@@ -206,6 +230,11 @@ func (l Launcher) check(ctx context.Context, ref launcher.Ref, stop bool) (launc
 		return state, err
 	}
 	if state == launcher.Running {
+		if l.RequestStop != nil && l.Name == "headless" {
+			grace, cancel := context.WithTimeout(ctx, 5*time.Second)
+			l.RequestStop(grace, rec.Handle, int(rec.PID), rec.Born)
+			cancel()
+		}
 		if err := terminate(ctx, job); err != nil {
 			return launcher.Unknown, err
 		}

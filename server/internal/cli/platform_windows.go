@@ -50,7 +50,7 @@ func (a *app) builtinLauncher(name string) (launcher.Launcher, error) {
 	if err != nil {
 		return nil, err
 	}
-	return winlaunch.Launcher{Dir: filepath.Join(p.swarms(), "windows"), Name: name}, nil
+	return winlaunch.Launcher{Dir: filepath.Join(p.swarms(), "windows"), Name: name, RequestStop: p.requestRunnerStop}, nil
 }
 
 // A recorded address is used with the local owner's credentials. Only the
@@ -85,10 +85,8 @@ func (a *app) guardProfile() func() {
 		if err != nil {
 			return paths{}, err
 		}
-		if key := a.env.Getenv("ABOARD_SESSION"); strings.HasPrefix(key, "claude-code:") {
-			if expected := a.env.Getenv(claudeProfileEnv); expected != "" && expected != claudeProfileID(p) {
-				return paths{}, newError("invalid_request", "This command and the Claude Code hooks use different Aboard profiles.", "Start Claude Code with the same ABOARD_HOME used for aboard init.")
-			}
+		if expected := a.env.Getenv(claudeProfileEnv); expected != "" && expected != claudeProfileID(p) {
+			return paths{}, newError("invalid_request", "This command and the Claude Code hooks use different Aboard profiles.", "Start Claude Code with the same ABOARD_HOME used for aboard init.")
 		}
 		release, err = privatefs.PinProfile(filepath.Dir(p.state))
 		if err == nil {

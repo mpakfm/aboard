@@ -37,7 +37,9 @@ type uninstallFile struct {
 	WrittenBy *string `json:"written_by"`
 	// data is the file's new content, for an edit.
 	data []byte
-	perm os.FileMode
+	// original is the Windows Claude settings read while planning.
+	original []byte
+	perm     os.FileMode
 	// note says more in text output.
 	note string
 }
@@ -201,7 +203,12 @@ func (a *app) planUninstall(m installManifest) ([]uninstallFile, error) {
 	}
 	files := []uninstallFile{}
 	for _, c := range cands {
-		data, err := os.ReadFile(filepath.Clean(c.path))
+		read := os.ReadFile
+		claudeSettings := windowsClaude(c.harness) && c.kind == "hooks"
+		if claudeSettings {
+			read = readClaudeSettings
+		}
+		data, err := read(filepath.Clean(c.path))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -209,7 +216,9 @@ func (a *app) planUninstall(m installManifest) ([]uninstallFile, error) {
 			return nil, fmt.Errorf("read %s: %w", c.path, err)
 		}
 		f := uninstallFile{Path: c.path, Harness: c.harness, Scope: c.scope, Kind: c.kind}
-		if info, err := os.Stat(c.path); err == nil {
+		if claudeSettings {
+			f.original = data
+		} else if info, err := os.Stat(c.path); err == nil {
 			f.perm = info.Mode().Perm()
 		}
 		if c.rec != nil {
@@ -309,6 +318,13 @@ func (a *app) planUninstall(m installManifest) ([]uninstallFile, error) {
 // only of the files it kept.
 func (a *app) applyUninstall(files []uninstallFile, m *installManifest) error {
 	for _, f := range files {
+		if windowsClaude(f.Harness) && f.Kind == "hooks" && (f.Action == actionDelete || f.Action == actionEdit) {
+			if err := writeClaudeSettings(f.Path, f.data, f.original, f.Action); err != nil {
+				return err
+			}
+			m.drop(f.Path, f.Kind)
+			continue
+		}
 		switch f.Action {
 		case actionDelete:
 			if err := os.Remove(f.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {

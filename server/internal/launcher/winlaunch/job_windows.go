@@ -3,6 +3,7 @@ package winlaunch
 import (
 	"errors"
 	"fmt"
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -52,7 +53,9 @@ func createJob(handle string) (windows.Handle, error) {
 		return 0, lastErr
 	}
 	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	// Only an explicit breakaway can detach shared services. Ordinary
+	// children, including shell commands, remain part of the launch.
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil { //nolint:gosec // Native Job Object information buffer.
 		_ = windows.CloseHandle(job)
@@ -89,7 +92,7 @@ func checkJobOwner(job windows.Handle) error {
 		return err
 	}
 	if owner == nil || !owner.Equals(user.User.Sid) {
-		return errors.New("Windows launcher job belongs to another account")
+		return errors.New("the Windows launcher job belongs to another account")
 	}
 	return nil
 }
@@ -164,12 +167,30 @@ func inspect(rec record, access uint32) (launcher.State, windows.Handle, error) 
 				return launcher.Exited, 0, nil
 			}
 		}
-		return launcher.Unknown, 0, errors.Join(err, errors.New("Windows launcher process identity is unverified"))
+		return launcher.Unknown, 0, errors.Join(err, errors.New("the Windows launcher process identity is unverified"))
 	}
 	member, err := inJob(process, job)
 	if err != nil || !member {
 		_ = windows.CloseHandle(job)
-		return launcher.Unknown, 0, errors.Join(err, errors.New("Windows launcher process is not verified in the job"))
+		return launcher.Unknown, 0, errors.Join(err, errors.New("the Windows launcher process is not verified in the job"))
 	}
 	return launcher.Running, job, nil
+}
+
+// CurrentJob returns the private launcher handle only when the caller really
+// belongs to this user's Job Object. An inherited variable alone is insufficient.
+func CurrentJob() string {
+	handle := os.Getenv(jobEnv)
+	if !validHandle(handle) {
+		return ""
+	}
+	job, err := openJob(handle, jobQuery)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = windows.CloseHandle(job) }()
+	if member, err := inJob(windows.CurrentProcess(), job); err == nil && member {
+		return handle
+	}
+	return ""
 }

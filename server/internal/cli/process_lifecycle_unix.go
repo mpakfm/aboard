@@ -78,3 +78,7 @@ func watchProcess(pid int) (runs func() bool, closeWatch func()) {
 		return err == nil || errors.Is(err, syscall.EPERM)
 	}, func() {}
 }
+
+func (a *app) watchRunner(ctx context.Context) (context.Context, func(), error) {
+	return ctx, func() {}, nil
+}

@@ -64,7 +64,7 @@ func RunKeeper(args []string) int {
 	return 0
 }
 
-func startKeeper(job, process, ready windows.Handle) (*os.File, error) {
+func startKeeper(ctx context.Context, job, process, ready windows.Handle) (*os.File, error) {
 	jobIn, err := duplicateForChild(job, jobQuery)
 	if err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ func startKeeper(job, process, ready windows.Handle) (*os.File, error) {
 		_ = write.Close()
 		return nil, err
 	}
-	cmd := exec.Command(exe, KeeperArg, strconv.FormatUint(uint64(jobIn), 10),
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), exe, KeeperArg, //nolint:gosec // Re-exec this binary with three inherited handles. strconv.FormatUint(uint64(jobIn), 10),
 		strconv.FormatUint(uint64(processIn), 10), strconv.FormatUint(uint64(readyIn), 10))
 	cmd.Stdin = read
 	cmd.SysProcAttr = &syscall.SysProcAttr{

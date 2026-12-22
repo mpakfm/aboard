@@ -36,6 +36,16 @@ func (d *Daemon) serveExtension(ctx context.Context, conn net.Conn, r *bufio.Rea
 			"Connect only from the session's own conversation; a subagent's aboard commands may read the board."))
 		return
 	}
+	if !d.beginOpening() {
+		_ = WriteFrame(conn, openingRefused())
+		return
+	}
+	queued := false
+	defer func() {
+		if !queued {
+			d.endOpening()
+		}
+	}()
 	vctx, cancel := context.WithTimeout(ctx, harnessCallTimeout)
 	err := ad.Validate(vctx, hello.Session)
 	cancel()
@@ -57,7 +67,8 @@ func (d *Daemon) serveExtension(ctx context.Context, conn net.Conn, r *bufio.Rea
 	c := &extConn{conn: conn, handoffs: map[string]bool{}, supportsHandoffs: slices.Contains(hello.Capabilities, CapabilityHandoffV1), took: map[int64]bool{}, registered: make(chan bool, 1), signal: make(chan struct{}, 1), gone: make(chan struct{})}
 	c.supportsPeer = slices.Contains(hello.Capabilities, "midturn-peer") && slices.Contains(hello.Capabilities, "tool-boundary")
 	defer close(c.gone)
-	s.mail.put(sessionMsg{req: hello, ext: c})
+	s.mail.put(sessionMsg{req: hello, ext: c, opening: true})
+	queued = true
 	select {
 	case accepted := <-c.registered:
 		if !accepted {

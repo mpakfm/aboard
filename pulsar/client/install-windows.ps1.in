@@ -16,16 +16,16 @@ $PSNativeCommandUseErrorActionPreference = $false
 $version = '@VERSION@'
 $expectedHash = '@SHA256@'
 
-function Get-PlainItem([string]$Path) {
+function Get-PlainAttributes([string]$Path) {
     try {
-        $item = Get-Item -LiteralPath $Path -Force
-    } catch [System.Management.Automation.ItemNotFoundException] {
+        $attributes = [IO.File]::GetAttributes($Path)
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
         return
     }
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw "Refusing to use a link or junction at $Path."
     }
-    $item
+    $attributes
 }
 
 function Assert-TrustedAcl([string]$Path, [bool]$InstallationDirectory) {
@@ -36,12 +36,12 @@ function Assert-TrustedAcl([string]$Path, [bool]$InstallationDirectory) {
         throw "Choose a private installation directory. The owner or permissions are unsafe at $Path."
     }
 
-    # Ancestors must not allow strangers to rename children, change ownership,
-    # set reparse points or alter the ACL. Ordinary creation rights on ancestors
-    # are harmless once each chosen child is pinned and checked.
-    $unsafe = 0x500D0150
+    # Ancestors need to protect each pinned path component from replacement.
+    # Ordinary create/write permissions on an ancestor such as a runner's temp
+    # root are distinct from delete-child, ownership and ACL control.
+    $unsafe = 0x100D0040
     if ($InstallationDirectory) {
-        $unsafe = $unsafe -bor 0x6 # FILE_WRITE_DATA and FILE_APPEND_DATA
+        $unsafe = 0x500D0156
     }
     foreach ($entry in $security.DiscretionaryAcl) {
         if ($entry -isnot [Security.AccessControl.QualifiedAce]) {
@@ -73,6 +73,20 @@ function Invoke-Daemon([string]$Executable, [string[]]$Arguments) {
         throw "The Aboard daemon command '$($Arguments[0])' failed. Close any active sessions before retrying."
     }
     ($result -join [Environment]::NewLine) | ConvertFrom-Json
+}
+
+function Get-ProfileDaemon([string]$Executable, [string]$ProfileHome) {
+    if ($ProfileHome -notmatch '^[A-Za-z]:[\\/]' -or
+        !(Test-Path -LiteralPath (Join-Path $ProfileHome 'state\daemon.pid') -PathType Leaf)) {
+        # A fresh profile has no daemon. Running the CLI here would create it.
+        return
+    }
+    foreach ($path in @('config', 'data')) {
+        if (!(Test-Path -LiteralPath (Join-Path $ProfileHome $path) -PathType Container)) {
+            throw 'Cannot inspect the delivery daemon without initializing its profile. Close it before proceeding.'
+        }
+    }
+    Invoke-Daemon $Executable @('status')
 }
 
 function Stop-IdleDaemon([string]$Executable, [Diagnostics.Process]$Process) {
@@ -131,8 +145,13 @@ if ($directory -eq $PSScriptRoot.TrimEnd('\')) {
 }
 
 $profiles = @($env:ABOARD_HOME, $env:CLAUDE_CONFIG_DIR, $env:CODEX_HOME)
+$aboardHome = $env:ABOARD_HOME
 if ($env:LOCALAPPDATA) {
-    $profiles += Join-Path $env:LOCALAPPDATA 'aboard'
+    $defaultAboardHome = Join-Path $env:LOCALAPPDATA 'aboard'
+    $profiles += $defaultAboardHome
+    if (!$aboardHome) {
+        $aboardHome = $defaultAboardHome
+    }
 }
 foreach ($homeDirectory in @($env:HOME, $env:USERPROFILE)) {
     if ($homeDirectory) {
@@ -199,26 +218,26 @@ try {
     foreach ($component in (@('') + $components)) {
         if ($component) {
             $parent = Join-Path $parent $component
-            if ($null -eq (Get-PlainItem $parent)) {
+            if ($null -eq (Get-PlainAttributes $parent)) {
                 $null = [IO.Directory]::CreateDirectory($parent)
             }
         }
         $pin = [AboardInstaller.Native]::PinDirectory($parent)
         $pins += $pin
-        $item = Get-PlainItem $parent
-        if ($pin.IsInvalid -or $null -eq $item -or !$item.PSIsContainer) {
+        $attributes = Get-PlainAttributes $parent
+        if ($pin.IsInvalid -or !($attributes -band [IO.FileAttributes]::Directory)) {
             throw "Cannot secure the installation path at $parent."
         }
         Assert-TrustedAcl $parent ($parent -eq $directory)
     }
     if ((Get-ChildItem -LiteralPath $directory -Force -Filter '*.dll') -or
-        (Get-PlainItem (Join-Path $directory 'aboard.exe.local')) -or
-        (Get-PlainItem (Join-Path $directory 'aboard.exe.manifest'))) {
+        (Get-PlainAttributes (Join-Path $directory 'aboard.exe.local')) -or
+        (Get-PlainAttributes (Join-Path $directory 'aboard.exe.manifest'))) {
         throw 'Choose a dedicated Aboard installation directory without DLL files or loader overrides.'
     }
     Push-Location -LiteralPath $directory
     $locationPushed = $true
-    $existingLock = Get-PlainItem $lockPath
+    $existingLock = Get-PlainAttributes $lockPath
     if ($null -ne $existingLock) {
         Assert-TrustedAcl $lockPath $true
     }
@@ -240,9 +259,17 @@ try {
         throw "Package version mismatch. Expected aboard $version."
     }
 
-    $existing = Get-PlainItem $destination
+    $daemon = Get-ProfileDaemon $staging $aboardHome
+    if ($null -ne $daemon -and $daemon.running) {
+        $daemonProcess = Get-Process -Id $daemon.pid -ErrorAction SilentlyContinue
+        if ($null -eq $daemonProcess -or $daemonProcess.Path -ne $destination) {
+            throw 'The delivery daemon for this profile is in use from a different installation. Close it before proceeding.'
+        }
+    }
+
+    $existing = Get-PlainAttributes $destination
     if ($null -ne $existing) {
-        if ($existing.PSIsContainer) {
+        if ($existing -band [IO.FileAttributes]::Directory) {
             throw "Cannot replace a directory at $destination."
         }
         Assert-TrustedAcl $destination $true
@@ -257,6 +284,9 @@ try {
         }
         $installedHash = (Get-FileHash -InputStream $installedFile -Algorithm SHA256).Hash
         if ($installedHash -eq $expectedHash) {
+            if ($null -ne $daemon -and $daemon.running -and $daemon.version -cne $version) {
+                throw 'The delivery daemon for this profile is in use with a different version. Close it before proceeding.'
+            }
             "aboard $version is already installed at $destination"
             return
         }
@@ -265,8 +295,7 @@ try {
             if ($clients.Count -ne 1) {
                 throw 'Installed Aboard is in use. Close active clients, hooks, and servers before retrying.'
             }
-            $daemon = Invoke-Daemon $staging @('status')
-            if (!$daemon.running -or $daemon.pid -ne $clients[0].Id -or $daemon.open_sessions -ne 0) {
+            if ($null -eq $daemon -or !$daemon.running -or $daemon.pid -ne $clients[0].Id -or $daemon.open_sessions -ne 0) {
                 throw 'Installed Aboard is in use by an active session, another profile, or a local server.'
             }
             $backupFile = [IO.File]::Open($backup, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
@@ -334,7 +363,7 @@ try {
             throw "$failure The previous executable is installed, but its delivery daemon did not restart."
         }
     }
-    throw $failure
+    throw
 } finally {
     if ($null -ne $installedFile) {
         $installedFile.Dispose()

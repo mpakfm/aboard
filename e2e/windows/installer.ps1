@@ -125,6 +125,13 @@ try {
     Assert ((Invoke-Installer $OldPackage) -like '*already installed*') 'Repeating an installation should be a no-op.'
     Assert (!(Test-Path -LiteralPath $mainProfile)) 'The installer should leave a nonexistent profile untouched.'
 
+    $env:ABOARD_INSTALL_DIR = Join-Path $scratch ("custom & [" + [char]0x0416 + ']')
+    $custom = Join-Path $env:ABOARD_INSTALL_DIR 'aboard.exe'
+    $null = Invoke-Installer $NewPackage
+    Assert ((Get-FileHash -LiteralPath $custom).Hash -eq $newHash) 'The explicit installation directory was not used.'
+    $env:ABOARD_INSTALL_DIR = $null
+    Assert-Installed $oldVersion $oldHash
+
     $damaged = Copy-Package $NewPackage 'damaged'
     $damagedExe = Join-Path $damaged 'aboard.exe'
     $bytes = [IO.File]::ReadAllBytes($damagedExe)
@@ -153,6 +160,7 @@ try {
     try {
         $env:ABOARD_HOME = $mainProfile
         Expect-Rejection $NewPackage 'in use'
+        Assert (!(Test-Path -LiteralPath $mainProfile)) 'The installer initialized a second profile while refusing an update.'
         $env:ABOARD_HOME = $otherProfile
         $status = Invoke-Client @('daemon', 'status')
         Assert ($status.running -and $status.pid -eq $neighbor.pid -and $status.version -ceq $oldVersion) 'A neighboring daemon was interrupted.'
@@ -173,6 +181,32 @@ try {
     }
 
     $idle = Invoke-Client @('daemon', 'start')
+    $env:ABOARD_INSTALL_DIR = [IO.Path]::GetDirectoryName($custom)
+    Expect-Rejection $NewPackage 'different installation'
+    Expect-Rejection $OldPackage 'different installation'
+    Assert ((Get-FileHash -LiteralPath $custom).Hash -eq $newHash) 'The conflicting installation was modified.'
+    $env:ABOARD_INSTALL_DIR = Join-Path $scratch 'another-installation'
+    Expect-Rejection $NewPackage 'different installation'
+    Assert (!(Test-Path -LiteralPath (Join-Path $env:ABOARD_INSTALL_DIR 'aboard.exe'))) 'The conflicting first installation was activated.'
+    $env:ABOARD_INSTALL_DIR = $null
+    $stillRunning = Invoke-Client @('daemon', 'status')
+    Assert ($stillRunning.running -and $stillRunning.pid -eq $idle.pid -and
+        $stillRunning.version -ceq $oldVersion) 'A conflicting installation interrupted the original daemon.'
+
+    $wrongDaemon = Copy-Package $OldPackage 'wrong-daemon-version'
+    $script = Join-Path $wrongDaemon 'install-windows.ps1'
+    $template = [IO.File]::ReadAllText($script)
+    $statusLine = '    Invoke-Daemon $Executable @(''status'')'
+    Assert ($template.Contains($statusLine)) 'The version conflict test could not find the daemon probe.'
+    $fakeStatus = @'
+    $status = Invoke-Daemon $Executable @('status')
+    $status.version = '0.1.7+fixture.mismatch'
+    $status
+'@
+    [IO.File]::WriteAllText($script, $template.Replace($statusLine, $fakeStatus))
+    Expect-Rejection $wrongDaemon 'different version'
+    Assert ((Invoke-Client @('daemon', 'status')).pid -eq $idle.pid) 'A version conflict interrupted the daemon.'
+
     # Fail the activation after the old daemon has stopped. Only the test copy
     # contains the injected interruption.
     $interrupted = Copy-Package $NewPackage 'interrupted'
@@ -185,6 +219,16 @@ try {
     Expect-Rejection $interrupted 'Test interruption before switch'
     Assert-Installed $oldVersion $oldHash
     $restored = Assert-Daemon $oldVersion $idle.pid
+
+    $failedRestart = Copy-Package $NewPackage 'failed-verification'
+    $script = Join-Path $failedRestart 'install-windows.ps1'
+    $template = [IO.File]::ReadAllText($script)
+    $verification = '        Confirm-Daemon $destination $newDaemon.pid $version'
+    Assert ($template.Contains($verification)) 'The recovery test could not find daemon verification.'
+    [IO.File]::WriteAllText($script, $template.Replace($verification, "        throw 'Test failure after restart'"))
+    Expect-Rejection $failedRestart 'Test failure after restart'
+    Assert-Installed $oldVersion $oldHash
+    $restored = Assert-Daemon $oldVersion $restored.pid
 
     $null = Invoke-Installer $NewPackage
     Assert-Installed $newVersion $newHash
@@ -212,12 +256,18 @@ try {
     Expect-Rejection $NewPackage 'private installation directory'
     Assert (!(Test-Path -LiteralPath $env:ABOARD_INSTALL_DIR)) 'The installer created a directory under an unsafe ancestor.'
 
-    $env:ABOARD_INSTALL_DIR = Join-Path $scratch ("custom & [" + [char]0x0416 + ']')
-    $null = Invoke-Installer $NewPackage
-    $custom = Join-Path $env:ABOARD_INSTALL_DIR 'aboard.exe'
-    Assert ((Get-FileHash -LiteralPath $custom).Hash -eq $newHash) 'The explicit installation directory was not used.'
     Assert-Installed $oldVersion $oldHash
     'W5 passed for offline installation, integrity, exact version, refusal, interruption, update, and rollback.'
+} catch {
+    # Keep case and line information without publishing temporary paths,
+    # command arguments, or process output from the isolated profiles.
+    $lines = [regex]::Matches([string]$_.ScriptStackTrace, '(install-windows\.ps1|installer\.ps1): line ([0-9]+)')
+    $positions = @($lines | ForEach-Object { "$($_.Groups[1].Value):$($_.Groups[2].Value)" })
+    $errorId = ($_.FullyQualifiedErrorId -split ',')[0]
+    if ($errorId -notmatch '^[A-Za-z0-9_]+$') {
+        $errorId = $_.CategoryInfo.Reason
+    }
+    throw "W5 failed ($errorId) at $($positions -join ', ')."
 } finally {
     try {
         if ($installed -and (Test-Path -LiteralPath $installed -PathType Leaf)) {
