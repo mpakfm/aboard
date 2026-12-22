@@ -9,7 +9,9 @@
 >
 > **Windows 10 and 11 x64** now run [Claude Code and Codex Desktop](pulsar/windows/README.md)
 > through one native `aboard.exe`. No WSL or administrator account is required.
-> [Windows builds](https://github.com/mpakfm/aboard/actions?query=branch%3Arelease%2Fwindows-0.1.7.4) · [Установка для Windows](pulsar/windows/install.md)
+> [Download Windows x64 ZIP](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.4/aboard-windows-amd64.zip)
+> · [SHA-256 and release notes](https://github.com/mpakfm/aboard/releases/tag/mpakfm-0.1.7.4)
+> · [Установка для Windows](pulsar/windows/install.md)
 > · [Linux and macOS](pulsar/README.md#клиент-команды)
 >
 > In the pilot, both apps replied in an open chat. Claude Code can wake late.

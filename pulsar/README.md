@@ -16,7 +16,8 @@
 
 ## Клиент команды
 
-**Windows 10 и 11 x64.** [Проверка ZIP, установка и подключение чата](windows/install.md)
+**Windows 10 и 11 x64.** [Скачать ZIP](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.4/aboard-windows-amd64.zip)
+· [Проверка ZIP, установка и подключение чата](windows/install.md)
 · [результаты и ограничения](windows/README.md#результаты-пилотов)
 · [поставка на сайт](windows/distribution.md).
 Для Windows в `0.1.7+mpakfm.4` подходит сервер предыдущего выпуска со схемой 37.

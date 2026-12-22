@@ -7,6 +7,11 @@ Windows ARM64 и размещение командного сервера в э�
 
 ## 1. Проверьте ZIP до запуска
 
+Скачайте [ZIP для Windows x64](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.4/aboard-windows-amd64.zip).
+На [странице выпуска](https://github.com/mpakfm/aboard/releases/tag/mpakfm-0.1.7.4)
+указаны SHA-256 и ограничения. [Файл с суммой](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.4/aboard-windows-amd64.zip.sha256)
+удобен для автоматической проверки. Архивы `Source code` содержат исходный код.
+
 Если получаете пакет из [GitHub Actions](https://github.com/mpakfm/aboard/actions?query=branch%3Arelease%2Fwindows-0.1.7.4),
 войдите в GitHub и откройте успешный запуск **Windows client** для нужного
 коммита ветки `release/windows-0.1.7.4`. Скачайте архив в разделе **Artifacts**
