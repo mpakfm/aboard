@@ -43,15 +43,29 @@ const daemonCallTimeout = 60 * time.Second
 func runDaemon(ctx context.Context, a *app, args []string) error {
 	use := usageOf("daemon")
 	fs := a.flags("daemon")
+	idlePID := fs.Int("if-idle-pid", 0, "only stop this daemon if it has no open sessions")
 	pos, err := a.parse(fs, args, use, 0, 1)
 	if err != nil {
 		return err
 	}
+	if len(pos) == 1 && pos[0] == "stop" {
+		if *idlePID <= 0 {
+			return usageError("Stopping a daemon requires --if-idle-pid with its current PID.", use)
+		}
+		return a.daemonState(ctx, *idlePID)
+	}
+	if *idlePID != 0 {
+		return usageError("--if-idle-pid requires daemon stop.", use)
+	}
 	if len(pos) == 1 {
-		if pos[0] != "start" {
+		switch pos[0] {
+		case "start":
+			return a.daemonStart(ctx)
+		case "status":
+			return a.daemonState(ctx, 0)
+		default:
 			return usageError(fmt.Sprintf("%q is not a daemon command.", pos[0]), use)
 		}
-		return a.daemonStart(ctx)
 	}
 	if runtime.GOOS == "windows" {
 		if e := a.sandboxDaemonError(ctx); e != nil {

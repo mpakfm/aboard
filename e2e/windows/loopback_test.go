@@ -66,6 +66,9 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 	if !server.Started || server.PID == 0 || !samePath(server.DataDir, filepath.Join(writer.state, "data")) {
 		t.Fatal("up did not start an isolated local server")
 	}
+	if runtime.GOOS == "windows" {
+		reviewer.installClaude()
+	}
 	reviewerPID := startConcurrentClients(t, reviewer)
 	writer.startSession("writer-session", "startup")
 	writer.run("pair", "writer-reviewer", "--board", "windows-smoke", "--name", "writer", "--json")
@@ -92,6 +95,9 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 		}
 	}
 	checkShells(t, reviewer, r, version)
+	if reviewer.hooks != nil {
+		reviewer.checkClaudeTools(r)
+	}
 
 	// Receiving a bundle is distinct from confirming its turn. Stop the reviewer's
 	// daemon in that gap, then resume the session with a new boot before it ran the
@@ -107,7 +113,7 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 		t.Fatal("unconfirmed message was lost when the daemon stopped")
 	}
 	reviewer.startSession("reviewer-session", "resume")
-	requireWake(t, reviewer.stopHook()(), first)
+	requireWake(t, reviewer.hook("resume-wait", reviewer.hookInput("SessionStart", "resume")), first)
 	restarted := reviewer.status().Daemon.PID
 	if restarted == 0 || restarted == reviewerPID {
 		t.Fatal("the hook did not start a new delivery daemon")
@@ -141,6 +147,9 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 	const reply = "reply-from-reviewer-marker"
 	reviewer.run("say", "--to", "@writer", reply)
 	requireWake(t, writer.stopHook()(), reply)
+	if reviewer.hooks != nil {
+		reviewer.removeClaude()
+	}
 }
 
 type profile struct {
@@ -151,6 +160,7 @@ type profile struct {
 	env     []string
 	session []string
 	id      string
+	hooks   map[string]string
 }
 
 func newProfile(t *testing.T, root, bin, name, addr string) *profile {
@@ -332,8 +342,8 @@ func (p *profile) startSession(id, source string) {
 	p.session = nil
 	envFile := filepath.Join(p.dir, "hook-"+source+".env")
 	start := p.terminal()
-	start.session = []string{"CLAUDE_ENV_FILE=" + envFile}
-	r := start.invoke(p.t.Context(), p.bin, p.hookInput("SessionStart", source), "hook", "claude-code", "session-start")
+	start.session = []string{"CLAUDE_ENV_FILE=" + envFile, "CODEX_THREAD_ID=outer-thread"}
+	r := start.hook("session-start", p.hookInput("SessionStart", source))
 	if r.code != 0 {
 		p.t.Fatalf("session-start hook: %s", r.failure())
 	}
@@ -344,12 +354,16 @@ func (p *profile) startSession(id, source string) {
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		if v, ok := strings.CutPrefix(line, "export "); ok {
-			if v == "ABOARD_SESSION=claude-code:"+id || strings.HasPrefix(v, "ABOARD_BOOT=") {
+			if strings.HasPrefix(v, "ABOARD_CLAUDE_PROFILE=") || v == "CODEX_THREAD_ID=" || v == "ABOARD_SESSION=claude-code:"+id || strings.HasPrefix(v, "ABOARD_BOOT=") {
 				p.session = append(p.session, v)
 			}
 		}
 	}
-	if len(p.session) != 2 {
+	want := 2
+	if runtime.GOOS == "windows" {
+		want = 4
+	}
+	if len(p.session) != want {
 		p.t.Fatal("the hook did not set a session and boot for the fixture")
 	}
 }
@@ -369,7 +383,7 @@ func (p *profile) stopHook() func() commandResult {
 	var result commandResult
 	go func() {
 		defer close(done)
-		result = p.invoke(p.t.Context(), p.bin, p.hookInput("Stop", ""), "hook", "claude-code", "stop")
+		result = p.hook("stop", p.hookInput("Stop", ""))
 	}()
 	p.t.Cleanup(func() { <-done })
 	return func() commandResult {

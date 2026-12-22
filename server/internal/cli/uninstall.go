@@ -83,7 +83,7 @@ func runUninstall(ctx context.Context, a *app, args []string) error {
 		return err
 	}
 	data := uninstallData{Delete: *withData, Dirs: existingDirs(p)}
-	home := a.env.Getenv("HOME")
+	home := a.initHome()
 	where := dataWhere(p, data.Dirs, home)
 
 	if *withData && !*dryRun && !*yes && len(data.Dirs) > 0 {
@@ -216,13 +216,45 @@ func (a *app) planUninstall(m installManifest) ([]uninstallFile, error) {
 			by := c.rec.Version
 			f.WrittenBy = &by
 		}
+		var claudeOwner *claudeHookOwner
+		if windowsClaude(c.harness) {
+			owner, err := a.claudeHookOwner(a.hookExe())
+			if err != nil {
+				return nil, err
+			}
+			claudeOwner = &owner
+			if c.kind == "skill" {
+				if c.rec == nil || !c.rec.Created {
+					continue
+				}
+				config := filepath.Dir(filepath.Dir(filepath.Dir(c.path)))
+				shared, err := owner.sharedSkill(config)
+				if err != nil {
+					return nil, err
+				}
+				if shared {
+					continue
+				}
+			}
+		}
 		switch c.kind {
 		case "hooks":
 			var rule string
-			if it, ok := a.allowInHooks(c.harness, c.scope); ok && (c.rec == nil || c.rec.AllowAdded) {
+			allowAdded := c.rec == nil || c.rec.AllowAdded
+			if claudeOwner != nil {
+				own, conflict, err := claudeOwner.inspectSettings(data)
+				if err != nil {
+					return nil, fmt.Errorf("read %s: %w", c.path, err)
+				}
+				if !own {
+					continue
+				}
+				allowAdded = c.rec != nil && c.rec.AllowAdded && !conflict
+			}
+			if it, ok := a.allowInHooks(c.harness, c.scope); ok && allowAdded {
 				rule = it.Rule
 			}
-			out, changed, empty, err := removeAboardEntries(data, c.harness, rule)
+			out, changed, empty, err := removeHookEntries(data, rule, hookSelector(c.harness, claudeOwner))
 			if err != nil {
 				return nil, &Error{
 					Code: "invalid_request", Message: "Couldn't read the hook settings in " + c.path + ": " + err.Error(),
@@ -333,6 +365,10 @@ func (a *app) ownedData(name, scope, kind string) []byte {
 // Objects and lists left empty by that go too. empty is true when nothing is left in
 // the file.
 func removeAboardEntries(data []byte, name, allow string) (out []byte, changed, empty bool, err error) {
+	return removeHookEntries(data, allow, hookSelector(name, nil))
+}
+
+func removeHookEntries(data []byte, allow string, identify hookIdentity) (out []byte, changed, empty bool, err error) {
 	root, err := parseJSONObject(data)
 	if err != nil {
 		return nil, false, false, err
@@ -342,7 +378,7 @@ func removeAboardEntries(data []byte, name, allow string) (out []byte, changed, 
 		if err != nil {
 			return nil, false, false, fmt.Errorf("hooks: %w", err)
 		}
-		removed, err := removeStaleHooks(hooks, name, nil)
+		removed, err := removeStaleHookEntries(hooks, nil, identify)
 		if err != nil {
 			return nil, false, false, err
 		}

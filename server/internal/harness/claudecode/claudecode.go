@@ -5,6 +5,9 @@
 package claudecode
 
 import (
+	"context"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/leonidas1712/aboard/server/internal/harness"
@@ -17,6 +20,34 @@ type Harness struct {
 
 // New returns Claude Code's harness.
 func New() *Harness { return &Harness{harness.MustLoad("claude-code")} }
+
+// onWindows uses Claude Code's native user profile even when Bash supplies another HOME.
+func onWindows(e harness.Env) harness.Env {
+	if runtime.GOOS == "windows" && filepath.IsAbs(e.Getenv("USERPROFILE")) {
+		getenv := e.Getenv
+		e.Getenv = func(name string) string {
+			if name == "HOME" {
+				return getenv("USERPROFILE")
+			}
+			return getenv(name)
+		}
+	}
+	return e
+}
+
+func (h *Harness) Detected(e harness.Env) bool { return h.Generic.Detected(onWindows(e)) }
+
+func (h *Harness) InstalledChecks(ctx context.Context, e harness.Env) ([]harness.CheckResult, bool) {
+	return h.Generic.InstalledChecks(ctx, onWindows(e))
+}
+
+func (h *Harness) Version(ctx context.Context, e harness.Env) string {
+	return h.Generic.Version(ctx, onWindows(e))
+}
+
+func (h *Harness) Items(e harness.Env, scope string) []harness.Item {
+	return h.Generic.Items(onWindows(e), scope)
+}
 
 // HookCall marks a prompt that carries Aboard's messages as the wake it is.
 func (h *Harness) HookCall(event string, in harness.HookInput) (harness.Call, bool) {

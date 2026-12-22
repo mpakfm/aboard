@@ -13,6 +13,8 @@ import (
 	"github.com/leonidas1712/aboard/server/internal/launcher/tmux"
 )
 
+const defaultLauncher = tmux.Name
+
 func prepareProfile(paths) error { return nil }
 
 func (a *app) builtinLauncher(name string) (launcher.Launcher, error) {

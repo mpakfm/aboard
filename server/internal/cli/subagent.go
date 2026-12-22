@@ -17,7 +17,8 @@ func (a *app) refuseInSubagent(command string, args []string) error {
 	if slices.Contains(subagentCommands, command) && (command != "inbox" || slices.ContainsFunc(args, isPeekFlag)) {
 		return nil
 	}
-	if slices.ContainsFunc(args, isHelpFlag) {
+	// A flag consumed as an argument or following "--" is data, not help.
+	if i := slices.IndexFunc(args, func(arg string) bool { return !isJSONFlag(arg) }); i >= 0 && isHelpFlag(args[i]) {
 		return nil
 	}
 	harnessName := "a harness"

@@ -75,10 +75,10 @@ func (a *app) askInit(ctx context.Context, c *initChoices, known []harnessSetup,
 			c.harnesses = picked
 		}
 	}
-	if !set["scope"] && a.env.Dir != a.env.Getenv("HOME") {
+	if !set["scope"] && !a.initAtHome() {
 		picked, err := k.pickOne("Install where?", "", []choice{
 			{scopeGlobal, "Everywhere: every project you open"},
-			{scopeProject, "Only in this project: " + shortPath(a.env.Dir, a.env.Getenv("HOME"))},
+			{scopeProject, "Only in this project: " + shortPath(a.env.Dir, a.initHome())},
 		}, scope)
 		if err != nil {
 			return stop(err)

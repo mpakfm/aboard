@@ -909,14 +909,15 @@ func helpText(templates string) []commandHelp {
 		},
 		{
 			Name: "daemon", Group: groupRun,
-			Summary: "Run or start the delivery daemon",
-			Usage:   []string{"aboard daemon [start] [--json]"},
+			Summary: "Run, inspect or stop the delivery daemon",
+			Usage:   []string{"aboard daemon [start|status] [--json]", "aboard daemon stop --if-idle-pid PID [--json]"},
 			Description: "The delivery daemon brings messages into open harness sessions. Sessions start it through their hooks, so you rarely run it yourself.\n\n" +
 				"aboard daemon start starts it in the background, or says it already runs. " +
 				"It does not force-restart a current daemon; an older daemon can be replaced during the normal upgrade check. Use doctor to distinguish connection, session and hook problems before changing anything. " +
+				"Use aboard daemon status to check the local PID, full version and open session count without starting a daemon. Only stop a matching idle daemon. The local server keeps running. " +
 				"Plain aboard daemon runs it in the foreground, for debugging. It stops on its own once no session has been open for ten minutes.",
-			Flags:    []helpFlag{flagJSON},
-			Examples: []helpExample{{"aboard daemon start", "Start it in the background"}},
+			Flags:    []helpFlag{{"if-idle-pid", "PID", "Stop only this process with no open sessions"}, flagJSON},
+			Examples: []helpExample{{"aboard daemon start", "Start it in the background"}, {"aboard daemon status --json", "Inspect the daemon before an update"}},
 			SeeAlso:  []string{"status", "doctor", "down"},
 		},
 		{

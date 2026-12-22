@@ -1,0 +1,287 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+Installs the Aboard CLI from this trusted offline package for the current user.
+.DESCRIPTION
+Keep aboard.exe beside this script. Run a trusted older package to roll back.
+Close Aboard clients using the installed executable before switching versions.
+ABOARD_INSTALL_DIR selects a separate absolute directory on a local drive.
+#>
+param()
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+
+$version = '@VERSION@'
+$expectedHash = '@SHA256@'
+
+function Get-PlainItem([string]$Path) {
+    try {
+        $item = Get-Item -LiteralPath $Path -Force
+    } catch [System.Management.Automation.ItemNotFoundException] {
+        return
+    }
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Refusing to use a link or junction at $Path."
+    }
+    $item
+}
+
+function Get-AboardProcess([string]$Executable) {
+    foreach ($client in @(Get-Process -Name 'aboard' -ErrorAction SilentlyContinue)) {
+        if ($client.Path -eq $Executable) {
+            $client
+        }
+    }
+}
+
+function Invoke-Daemon([string]$Executable, [string[]]$Arguments) {
+    $result = & $Executable daemon @Arguments --json
+    if ($LASTEXITCODE -ne 0) {
+        throw "The Aboard daemon command '$($Arguments[0])' failed. Close any active sessions before retrying."
+    }
+    ($result -join [Environment]::NewLine) | ConvertFrom-Json
+}
+
+function Stop-IdleDaemon([string]$Executable, [Diagnostics.Process]$Process) {
+    # Keep a process handle so waiting cannot attach to a reused PID.
+    $null = $Process.Handle
+    $null = Invoke-Daemon $Executable @('stop', '--if-idle-pid', [string]$Process.Id)
+    if (!$Process.WaitForExit(10000)) {
+        throw 'The delivery daemon did not exit. Retry after it is closed.'
+    }
+}
+
+function Confirm-Daemon([string]$Executable, [int]$PIDToCheck, [string]$VersionToCheck) {
+    $current = Invoke-Daemon $Executable @('status')
+    if (!$current.running -or $current.pid -ne $PIDToCheck -or $current.version -cne $VersionToCheck) {
+        throw "The delivery daemon did not report the expected full version $VersionToCheck."
+    }
+}
+
+function Move-AboardFile([string]$From, [string]$To, [bool]$Replace) {
+    $flags = 0x8  # MOVEFILE_WRITE_THROUGH
+    if ($Replace) {
+        $flags = $flags -bor 0x1  # MOVEFILE_REPLACE_EXISTING
+    }
+    # This same-volume rename is the only operation that changes the installed name.
+    if (![AboardInstaller.Native]::MoveFileEx($From, $To, $flags)) {
+        $errorCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        $message = [ComponentModel.Win32Exception]::new($errorCode).Message
+        throw "Cannot switch the Aboard executable. Close any processes using it before retrying. Windows error ${errorCode}: $message"
+    }
+}
+
+if ($env:OS -ne 'Windows_NT' -or
+    ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64')) {
+    throw 'This Aboard package requires Windows x64.'
+}
+
+$source = Join-Path $PSScriptRoot 'aboard.exe'
+if (!(Test-Path -LiteralPath $source -PathType Leaf)) {
+    throw 'Keep aboard.exe beside install-windows.ps1 from the same package.'
+}
+
+$directory = $env:ABOARD_INSTALL_DIR
+if (!$directory) {
+    $directory = Join-Path $env:LOCALAPPDATA 'Programs\Aboard\bin'
+}
+if ($directory -notmatch '^[A-Za-z]:[\\/]' -or $directory.Substring(2).Contains(':')) {
+    throw 'Use an absolute installation directory on a local drive.'
+}
+$directory = [IO.Path]::GetFullPath($directory).TrimEnd('\')
+$root = [IO.Path]::GetPathRoot($directory + '\')
+if ($directory + '\' -eq $root -or [IO.DriveInfo]::new($root).DriveType -ne [IO.DriveType]::Fixed) {
+    throw 'Choose a subdirectory on a local fixed drive for Aboard.'
+}
+if ($directory -eq $PSScriptRoot.TrimEnd('\')) {
+    throw 'Unpack the offline package in a directory separate from the installation.'
+}
+
+# Verify the whole existing path before creating directories. Do not follow links
+# in per-user or custom destinations.
+$components = $directory.Substring($root.Length).Split('\')
+$parent = $root
+foreach ($component in $components) {
+    $parent = Join-Path $parent $component
+    $item = Get-PlainItem $parent
+    if ($null -ne $item -and !$item.PSIsContainer) {
+        throw "The installation path contains a file at $parent."
+    }
+}
+
+$profiles = @($env:ABOARD_HOME, $env:CLAUDE_CONFIG_DIR, $env:CODEX_HOME)
+if ($env:LOCALAPPDATA) {
+    $profiles += Join-Path $env:LOCALAPPDATA 'aboard'
+}
+foreach ($homeDirectory in @($env:HOME, $env:USERPROFILE)) {
+    if ($homeDirectory) {
+        $profiles += Join-Path $homeDirectory '.claude'
+        $profiles += Join-Path $homeDirectory '.codex'
+    }
+}
+foreach ($profileDirectory in $profiles) {
+    if ($profileDirectory -match '^[A-Za-z]:[\\/]') {
+        $profilePrefix = [IO.Path]::GetFullPath($profileDirectory).TrimEnd('\') + '\'
+        if (($directory + '\').StartsWith($profilePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Choose an installation directory outside the Aboard and agent profiles.'
+        }
+    }
+}
+
+$null = [IO.Directory]::CreateDirectory($directory)
+$destination = Join-Path $directory 'aboard.exe'
+$lockPath = Join-Path $directory '.aboard-install.lock'
+$null = Get-PlainItem $lockPath
+try {
+    $lock = [IO.FileStream]::new($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write,
+        [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+} catch [IO.IOException] {
+    throw 'Cannot lock the installation directory. Wait for any other installer to finish and retry.'
+}
+
+$staging = Join-Path $directory ('.aboard-stage-' + [guid]::NewGuid().ToString('N') + '.exe')
+$backup = Join-Path $directory ('.aboard-backup-' + [guid]::NewGuid().ToString('N') + '.exe')
+$stagedFile = $null
+$installedFile = $null
+$previousDaemon = $null
+$newDaemon = $null
+$activated = $false
+$keepBackup = $false
+try {
+    [IO.File]::Copy($source, $staging)
+    $stagingShare = [IO.FileShare]::Read -bor [IO.FileShare]::Delete
+    $stagedFile = [IO.File]::Open($staging, [IO.FileMode]::Open, [IO.FileAccess]::Read, $stagingShare)
+    if ((Get-FileHash -InputStream $stagedFile -Algorithm SHA256).Hash -ne $expectedHash) {
+        throw 'Package SHA-256 mismatch. Extract a fresh copy of the trusted package.'
+    }
+    $reported = @(& $staging --version)
+    if ($LASTEXITCODE -ne 0 -or $reported.Count -ne 1 -or $reported[0] -cne "aboard $version") {
+        throw "Package version mismatch. Expected aboard $version."
+    }
+
+    # Compile before locking the executable or stopping any daemon.
+    if (!('AboardInstaller.Native' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+namespace AboardInstaller {
+    public static class Native {
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool MoveFileEx(string source, string destination, uint flags);
+    }
+}
+'@
+    }
+
+    $existing = Get-PlainItem $destination
+    if ($null -ne $existing) {
+        if ($existing.PSIsContainer) {
+            throw "Cannot replace a directory at $destination."
+        }
+        try {
+            # Deny new readers and writers while deciding whether the daemon can
+            # stop. An image mapping can outlive its file handle, so also look for
+            # running clients.
+            $installedFile = [IO.File]::Open($destination, [IO.FileMode]::Open,
+                [IO.FileAccess]::Read, [IO.FileShare]::Delete)
+        } catch [IO.IOException] {
+            throw 'Installed Aboard is in use. Close the processes using it and retry.'
+        }
+        $installedHash = (Get-FileHash -InputStream $installedFile -Algorithm SHA256).Hash
+        if ($installedHash -eq $expectedHash) {
+            "aboard $version is already installed at $destination"
+            return
+        }
+        $clients = @(Get-AboardProcess $destination)
+        if ($clients.Count -ne 0) {
+            if ($clients.Count -ne 1) {
+                throw 'Installed Aboard is in use. Close active clients, hooks, and servers before retrying.'
+            }
+            $daemon = Invoke-Daemon $staging @('status')
+            if (!$daemon.running -or $daemon.pid -ne $clients[0].Id -or $daemon.open_sessions -ne 0) {
+                throw 'Installed Aboard is in use by an active session, another profile, or a local server.'
+            }
+            $backupFile = [IO.File]::Open($backup, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+            try {
+                $installedFile.Position = 0
+                $installedFile.CopyTo($backupFile)
+                $backupFile.Flush($true)
+            } finally {
+                $backupFile.Dispose()
+            }
+            Stop-IdleDaemon $staging $clients[0]
+            $previousDaemon = $daemon
+        }
+    }
+
+    if ($null -ne $installedFile) {
+        $installedFile.Dispose()
+        $installedFile = $null
+    }
+    # Windows refuses a normal replacement if a client starts mapping the
+    # existing image between releasing the handle and the rename.
+    Move-AboardFile $staging $destination ($null -ne $existing)
+    $activated = $true
+    if ($null -ne $previousDaemon) {
+        $newDaemon = Invoke-Daemon $destination @('start')
+        Confirm-Daemon $destination $newDaemon.pid $version
+    }
+    "Installed aboard $version at $destination"
+} catch {
+    $failure = $_
+    if ($null -ne $previousDaemon) {
+        try {
+            if ($activated) {
+                $stagedFile.Dispose()
+                $stagedFile = $null
+                $clients = @(Get-AboardProcess $destination)
+                if ($clients.Count -ne 0) {
+                    if ($clients.Count -ne 1 -or $null -eq $newDaemon -or !$newDaemon.started -or
+                        $newDaemon.pid -ne $clients[0].Id) {
+                        throw 'An active process prevents restoration.'
+                    }
+                    Stop-IdleDaemon $destination $clients[0]
+                }
+                $installedFile = [IO.File]::Open($destination, [IO.FileMode]::Open,
+                    [IO.FileAccess]::Read, [IO.FileShare]::Delete)
+                if (@(Get-AboardProcess $destination).Count -ne 0 -or
+                    (Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ne $installedHash) {
+                    throw 'The executable is busy or the backup did not pass verification.'
+                }
+                $installedFile.Dispose()
+                $installedFile = $null
+                Move-AboardFile $backup $destination $true
+            }
+            if ($null -ne $installedFile) {
+                $installedFile.Dispose()
+                $installedFile = $null
+            }
+            $restored = Invoke-Daemon $destination @('start')
+            Confirm-Daemon $destination $restored.pid $previousDaemon.version
+        } catch {
+            if ([IO.File]::Exists($backup)) {
+                $keepBackup = $true
+                throw "$failure Automatic recovery was deferred. The previous binary is saved at $backup. Close active sessions and rerun the previous trusted package."
+            }
+            throw "$failure The previous executable is installed, but its delivery daemon did not restart."
+        }
+    }
+    throw $failure
+} finally {
+    if ($null -ne $installedFile) {
+        $installedFile.Dispose()
+    }
+    if ($null -ne $stagedFile) {
+        $stagedFile.Dispose()
+    }
+    try {
+        [IO.File]::Delete($staging)
+        if (!$keepBackup) {
+            [IO.File]::Delete($backup)
+        }
+    } finally {
+        $lock.Dispose()
+    }
+}

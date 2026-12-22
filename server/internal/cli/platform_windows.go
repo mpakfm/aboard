@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/leonidas1712/aboard/server/internal/launcher"
+	"github.com/leonidas1712/aboard/server/internal/launcher/winlaunch"
 	"github.com/leonidas1712/aboard/server/internal/privatefs"
 )
 
@@ -39,8 +40,17 @@ func prepareProfile(p paths) error {
 	return nil
 }
 
+const defaultLauncher = "windows"
+
 func (a *app) builtinLauncher(name string) (launcher.Launcher, error) {
-	return nil, newError("launcher_not_found", "The "+name+" launcher is unavailable on Windows.", "Connect an already open session or choose an installed external launcher.")
+	if name != "headless" && name != defaultLauncher {
+		return nil, newError("launcher_not_found", "The "+name+" launcher is unavailable on Windows.", "Use windows for a new console or headless for a background session.")
+	}
+	p, err := a.paths()
+	if err != nil {
+		return nil, err
+	}
+	return winlaunch.Launcher{Dir: filepath.Join(p.swarms(), "windows"), Name: name}, nil
 }
 
 // A recorded address is used with the local owner's credentials. Only the
@@ -74,6 +84,11 @@ func (a *app) guardProfile() func() {
 		p, err := resolvePaths(a.env.Getenv)
 		if err != nil {
 			return paths{}, err
+		}
+		if key := a.env.Getenv("ABOARD_SESSION"); strings.HasPrefix(key, "claude-code:") {
+			if expected := a.env.Getenv(claudeProfileEnv); expected != "" && expected != claudeProfileID(p) {
+				return paths{}, newError("invalid_request", "This command and the Claude Code hooks use different Aboard profiles.", "Start Claude Code with the same ABOARD_HOME used for aboard init.")
+			}
 		}
 		release, err = privatefs.PinProfile(filepath.Dir(p.state))
 		if err == nil {

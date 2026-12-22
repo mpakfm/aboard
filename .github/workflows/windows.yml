@@ -58,7 +58,8 @@ jobs:
             $failed = $false
             go test -mod=readonly -count=1 -timeout 4m `
               ./server/internal/delivery ./server/internal/delivery/control `
-              ./server/internal/delivery/proctable ./server/internal/privatefs ./server/internal/filelock
+              ./server/internal/delivery/proctable ./server/internal/privatefs ./server/internal/filelock `
+              ./server/internal/launcher/winlaunch
             if ($LASTEXITCODE -ne 0) { $failed = $true }
 
             go test -mod=readonly -count=1 -timeout 4m -run "^(TestWindows|TestDiskContract)" ./server/internal/cli ./server/internal/harness ./server/internal/blobs/disk
@@ -73,3 +74,24 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $scratch -Recurse -Force
           }
+      - name: Build offline packages with matching base versions
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -eu
+          scratch="$(cygpath -u "$RUNNER_TEMP")/aboard-packages"
+          mkdir -p "$scratch/home"
+          export HOME="$scratch/home" USERPROFILE="$(cygpath -aw "$scratch/home")"
+          export ABOARD_HOME="$USERPROFILE/state" CODEX_HOME="$USERPROFILE/codex" CLAUDE_CONFIG_DIR="$USERPROFILE/claude"
+          bash pulsar/client/build-windows.sh "$scratch/old"
+          bash pulsar/client/build-windows.sh "$scratch/new" 0.1.7+mpakfm.3.win.2
+      - name: Install, update and roll back in PowerShell 7
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          ./e2e/windows/installer.ps1 -OldPackage "$env:RUNNER_TEMP/aboard-packages/old" -NewPackage "$env:RUNNER_TEMP/aboard-packages/new"
+      - name: Install, update and roll back in Windows PowerShell
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          ./e2e/windows/installer.ps1 -OldPackage "$env:RUNNER_TEMP/aboard-packages/old" -NewPackage "$env:RUNNER_TEMP/aboard-packages/new"

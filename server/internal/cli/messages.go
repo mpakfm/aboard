@@ -275,6 +275,12 @@ func runInbox(ctx context.Context, a *app, args []string) error {
 	if _, err := a.parse(fs, args, use, 0, 0); err != nil {
 		return err
 	}
+	// Check the parsed value too. A later --peek=false overrides --peek.
+	if !*peek {
+		if err := a.refuseInSubagent("inbox", nil); err != nil {
+			return err
+		}
+	}
 	if *wait < 0 || *limit < 0 {
 		return usageError("--wait and --limit can't be negative.", use)
 	}

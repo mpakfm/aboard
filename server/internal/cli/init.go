@@ -115,7 +115,7 @@ func runInit(ctx context.Context, a *app, args []string) error {
 	if err := a.checkInitChoices(c, use); err != nil {
 		return err
 	}
-	home := a.env.Getenv("HOME")
+	home := a.initHome()
 	if home == "" {
 		return homeError(errors.New("HOME is not set"))
 	}
@@ -219,7 +219,7 @@ func (a *app) checkInitChoices(c initChoices, use string) error {
 	if c.scope != scopeGlobal && c.scope != scopeProject {
 		return usageError(fmt.Sprintf("%q is not a scope; use global or project.", c.scope), use)
 	}
-	if c.scope == scopeProject && a.env.Dir == a.env.Getenv("HOME") {
+	if c.scope == scopeProject && a.initAtHome() {
 		return newError("invalid_request", "This directory is your home directory, so a project setup would be the same as setting up everywhere.",
 			"Run aboard init in the project's directory, or use --scope global.")
 	}
@@ -250,11 +250,34 @@ func (a *app) planInit(ctx context.Context, c initChoices, known []harnessSetup,
 		}
 		version := h.Version(ctx, a.henv())
 		specs := a.withHome(h.Hooks(exe, version))
+		var claudeOwner *claudeHookOwner
+		if windowsClaude(s.Name) {
+			if c.allow {
+				if err := a.refuseInSession("Allowing Claude Code to run aboard commands", "aboard init --harness claude-code --allow-commands"); err != nil {
+					return nil, err
+				}
+			}
+			if err := a.checkWindowsClaudeSetup(version); err != nil {
+				return nil, err
+			}
+			owner, err := a.claudeHookOwner(exe)
+			if err != nil {
+				return nil, err
+			}
+			target := a.hooksFile(h, c.scope)
+			if !filepath.IsAbs(target) || !filepath.IsAbs(a.hooksFile(h, scopeGlobal)) {
+				return nil, newError("invalid_request", "Cannot locate Claude Code's settings.", "Set CLAUDE_CONFIG_DIR to an absolute path or use a Windows user profile.")
+			}
+			if err := a.claudeSettingsConflict(h, owner, target); err != nil {
+				return nil, err
+			}
+			claudeOwner, specs = &owner, owner.specs(specs)
+		}
 		hooksAt := -1
 		for _, it := range h.Items(a.installEnv(), c.scope) {
 			switch {
 			case it.Kind == harness.ItemHooks:
-				hk, err := hooksChange(it.Path, s.Name, specs)
+				hk, err := hooksChange(it.Path, s.Name, specs, claudeOwner)
 				if err != nil {
 					return nil, err
 				}
@@ -277,6 +300,13 @@ func (a *app) planInit(ctx context.Context, c initChoices, known []harnessSetup,
 				ch, err := ownedChange(it, changeKind(it.Kind))
 				if err != nil {
 					return nil, err
+				}
+				if claudeOwner != nil && it.Kind == harness.ItemSkill && ch.Action == actionUpdate {
+					r, ok := a.loadManifest().find(ch.Path, ch.Kind)
+					if !ok || !r.Created {
+						return nil, newError("invalid_request", "An existing Claude Code skill would be overwritten at "+ch.Path+".",
+							"Keep a copy of the skill or choose a separate Claude Code settings profile, then run aboard init again.")
+					}
 				}
 				s.Changes = append(s.Changes, ch)
 			}
@@ -339,7 +369,7 @@ func (a *app) applyInit(ctx context.Context, setups []harnessSetup, mode *initDe
 	return nil
 }
 
-func hooksChange(path, name string, specs []harness.Hook) (fileChange, error) {
+func hooksChange(path, name string, specs []harness.Hook, claudeOwner *claudeHookOwner) (fileChange, error) {
 	c := fileChange{Path: path, Kind: "hooks", Action: actionCreate, perm: 0o644}
 	for _, s := range specs {
 		c.commands = append(c.commands, s.Event+": "+s.Handler.Command)
@@ -355,7 +385,7 @@ func hooksChange(path, name string, specs []harness.Hook) (fileChange, error) {
 			c.perm = info.Mode().Perm()
 		}
 	}
-	data, changed, err := mergeHooks(old, name, specs)
+	data, changed, err := mergeHookEntries(old, specs, hookSelector(name, claudeOwner))
 	if err != nil {
 		return c, &Error{
 			Code: "invalid_request", Message: "Couldn't read the hook settings in " + path + ": " + err.Error(),
@@ -373,6 +403,24 @@ func hooksChange(path, name string, specs []harness.Hook) (fileChange, error) {
 // setting and hook as it was. An Aboard hook already there is updated in place when its
 // command or options differ. changed is false when nothing needs writing.
 func mergeHooks(data []byte, name string, specs []harness.Hook) (out []byte, changed bool, err error) {
+	return mergeHookEntries(data, specs, hookSelector(name, nil))
+}
+
+type hookIdentity func(kind, command string) (string, bool)
+
+func hookSelector(name string, claudeOwner *claudeHookOwner) hookIdentity {
+	if claudeOwner != nil {
+		return func(kind, command string) (string, bool) {
+			if kind != "command" {
+				return "", false
+			}
+			return claudeOwner.arg(command)
+		}
+	}
+	return func(_, command string) (string, bool) { return aboardHookArg(command, name) }
+}
+
+func mergeHookEntries(data []byte, specs []harness.Hook, identify hookIdentity) (out []byte, changed bool, err error) {
 	root, err := parseJSONObject(data)
 	if err != nil {
 		return nil, false, err
@@ -413,7 +461,8 @@ func mergeHooks(data []byte, name string, specs []harness.Hook) (out []byte, cha
 					continue
 				}
 				command, _ := have["command"].(string)
-				if !isAboardHook(command, name, spec.Arg) {
+				kind, _ := have["type"].(string)
+				if arg, ours := identify(kind, command); !ours || arg != spec.Arg {
 					continue
 				}
 				found, ours = true, true
@@ -468,7 +517,7 @@ func mergeHooks(data []byte, name string, specs []harness.Hook) (out []byte, cha
 			changed = true
 		}
 	}
-	removed, err := removeStaleHooks(hooks, name, specs)
+	removed, err := removeStaleHookEntries(hooks, specs, identify)
 	if err != nil {
 		return nil, false, err
 	}
@@ -654,7 +703,7 @@ func initCommand(c initChoices) string {
 // removeStaleHooks takes out Aboard's hook entries for harness that specs no longer
 // have, such as the tool hook on an event this aboard moved it from, and any group or
 // event left empty by that. Other hooks are kept as they were.
-func removeStaleHooks(hooks *jsonObject, name string, specs []harness.Hook) (bool, error) {
+func removeStaleHookEntries(hooks *jsonObject, specs []harness.Hook, identify hookIdentity) (bool, error) {
 	wanted := map[string]bool{}
 	for _, s := range specs {
 		wanted[s.Event+" "+s.Arg] = true
@@ -682,10 +731,11 @@ func removeStaleHooks(hooks *jsonObject, name string, specs []harness.Hook) (boo
 			kept := handlers[:0:0]
 			for _, h := range handlers {
 				var have struct {
+					Type    string `json:"type"`
 					Command string `json:"command"`
 				}
 				if json.Unmarshal(h, &have) == nil {
-					if arg, ok := aboardHookArg(have.Command, name); ok && !wanted[event+" "+arg] {
+					if arg, ok := identify(have.Type, have.Command); ok && !wanted[event+" "+arg] {
 						continue
 					}
 				}

@@ -191,6 +191,16 @@ func (a *app) skillState(h harness.Harness, scope string) fileState {
 // installed when the session-start hook, which every other hook relies on, is there.
 func (a *app) hooksState(h harness.Harness, scope string, specs []harness.Hook) fileState {
 	path := a.hooksFile(h, scope)
+	if windowsClaude(h.Profile().Harness) {
+		owner, err := a.claudeHookOwner(a.hookExe())
+		if err != nil {
+			return fileState{Path: path, State: stateMissing}
+		}
+		if own, err := owner.hasSettings(path); err != nil || !own {
+			return fileState{Path: path, State: stateMissing}
+		}
+		return a.installedHooksState(path, h.Profile().Harness, specs)
+	}
 	if missing, err := hooksMissing(path, h.Profile().Harness, sessionStartHooks(h, specs)); err != nil || len(missing) > 0 {
 		return fileState{Path: path, State: stateMissing}
 	}
@@ -205,7 +215,15 @@ func (a *app) installedHooksState(path, harnessName string, specs []harness.Hook
 	if err != nil {
 		return s
 	}
-	if _, changed, err := mergeHooks(data, harnessName, specs); err != nil || !changed {
+	var claudeOwner *claudeHookOwner
+	if windowsClaude(harnessName) {
+		owner, err := a.claudeHookOwner(a.hookExe())
+		if err != nil {
+			return s
+		}
+		claudeOwner = &owner
+	}
+	if _, changed, err := mergeHookEntries(data, specs, hookSelector(harnessName, claudeOwner)); err != nil || !changed {
 		return s
 	}
 	return a.origin(s, "hooks", harnessName, data)
@@ -229,5 +247,12 @@ func (a *app) origin(s fileState, kind, harnessName string, data []byte) fileSta
 
 // currentHooks returns the hooks this aboard installs for a harness.
 func (a *app) currentHooks(ctx context.Context, h harness.Harness) []harness.Hook {
-	return a.withHome(h.Hooks(a.hookExe(), h.Version(ctx, a.henv())))
+	exe := a.hookExe()
+	specs := h.Hooks(exe, h.Version(ctx, a.henv()))
+	if windowsClaude(h.Profile().Harness) {
+		if owner, err := a.claudeHookOwner(exe); err == nil {
+			return owner.specs(specs)
+		}
+	}
+	return a.withHome(specs)
 }

@@ -29,9 +29,6 @@ import (
 // swarmUsage is the usage of "aboard swarm".
 var swarmUsage = usageOf("swarm")
 
-// defaultLauncher is the launcher of agents whose board file names none.
-const defaultLauncher = tmux.Name
-
 // defaultSwarmWait is how long swarm up waits for every agent to take its seat.
 const defaultSwarmWait = 2 * time.Minute
 
@@ -152,15 +149,15 @@ func (a *app) saveSwarm(name string, r *swarmRecord) error {
 // launcherFor finds a launcher by name: a built-in one, else aboard-launcher-<name> on
 // the PATH.
 func (a *app) launcherFor(name string) (launcher.Launcher, error) {
-	if name == tmux.Name || name == headless.Name {
+	if name == defaultLauncher || name == tmux.Name || name == headless.Name {
 		return a.builtinLauncher(name)
 	}
 	path, err := exec.LookPath(external.Prefix + name)
 	if err != nil {
 		e := newError("launcher_not_found",
 			fmt.Sprintf("There is no launcher called %s: it isn't built in, and %s%s isn't on the PATH.", name, external.Prefix, name),
-			"Use tmux or headless, which are built in, or install "+external.Prefix+name+" on your PATH.")
-		if name == "herdr" {
+			"Use "+defaultLauncher+" or headless, which are built in, or install "+external.Prefix+name+" on your PATH.")
+		if name == "herdr" && defaultLauncher == tmux.Name {
 			e.Hint = "Install the herdr launcher from Aboard's repository: go build -o ~/.local/bin/aboard-launcher-herdr ./launchers/herdr (and herdr itself), or use tmux."
 		}
 		return nil, e

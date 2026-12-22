@@ -80,6 +80,23 @@ func (a *app) installedScopes(h harness.Harness, specs []harness.Hook) (scopes, 
 		if path == "" {
 			continue
 		}
+		if windowsClaude(h.Profile().Harness) {
+			if !filepath.IsAbs(path) {
+				return nil, nil, newError("invalid_request", "Cannot locate Claude Code's settings.", "Set CLAUDE_CONFIG_DIR to an absolute path or use a Windows user profile.")
+			}
+			owner, err := a.claudeHookOwner(a.hookExe())
+			if err != nil {
+				return nil, nil, err
+			}
+			own, err := owner.hasSettings(path)
+			if err != nil {
+				return nil, nil, err
+			}
+			if own {
+				scopes, files = append(scopes, scope), append(files, path)
+			}
+			continue
+		}
 		missing, err := hooksMissing(path, h.Profile().Harness, start)
 		if err != nil {
 			return nil, nil, err
@@ -102,7 +119,7 @@ func sessionStartHooks(h harness.Harness, specs []harness.Hook) []harness.Hook {
 // scopes returns the scopes aboard can install in from the working directory: both,
 // unless the working directory is the home directory, where they are the same place.
 func (a *app) scopes() []string {
-	if a.env.Dir == a.env.Getenv("HOME") {
+	if a.initAtHome() {
 		return []string{scopeGlobal}
 	}
 	return []string{scopeGlobal, scopeProject}

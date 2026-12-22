@@ -10,6 +10,7 @@ import (
 )
 
 func main() {
+	runPlatformHelper()
 	// A file that can't be read leaves the system's roots alone; a server whose
 	// certificate needed it then fails its TLS check, which says so. Hooks and every
 	// other command keep working.

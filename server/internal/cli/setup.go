@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -506,7 +507,9 @@ func (a *app) setupHarness(ctx context.Context, exe string) (*api.NextStep, erro
 
 func (a *app) setupAllowsCommands() bool {
 	key, ok := a.sessionKey()
-	return ok && (key.Harness == "codex" || key.Harness == "claude-code")
+	// Installing the Windows hooks does not grant permission to issue
+	// commands. The user can opt in separately with init --allow-commands.
+	return ok && (key.Harness == "codex" || key.Harness == "claude-code" && runtime.GOOS != "windows")
 }
 
 func (a *app) setupInstalled(out *setupOutput) (exe string, installed bool, err error) {

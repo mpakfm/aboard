@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -48,7 +49,8 @@ func runHook(ctx context.Context, a *app, args []string) error {
 		return err
 	}
 	name, event := pos[0], pos[1]
-	if a.env.Getenv(headlessEnv) != "" {
+	guardTool := runtime.GOOS == "windows" && name == "claude-code" && event == "pre-tool"
+	if a.env.Getenv(headlessEnv) != "" && !guardTool {
 		// A headless turn: its runner hands it the messages and reads none back.
 		return hookExit(0)
 	}
@@ -60,6 +62,9 @@ func runHook(ctx context.Context, a *app, args []string) error {
 	}
 	if err != nil || !sessionIDPattern.MatchString(in.SessionID) {
 		a.hookNote("the hook input has no usable session_id")
+		if guardTool {
+			return hookExit(2)
+		}
 		return hookExit(0)
 	}
 	hs, known := a.registry().Get(name)
@@ -101,6 +106,14 @@ func runHook(ctx context.Context, a *app, args []string) error {
 	case harness.OpTool:
 		hookErr = h.tool(ctx)
 	case harness.OpMarkSubagent:
+		if guardTool && in.AgentID != "" {
+			prefix, e := claudeWindowsPrefix(in.ToolName, in.AgentID)
+			if e != nil || h.markCommand(prefix) != nil {
+				a.hookNote("could not identify the subagent's shell command")
+				return hookExit(2)
+			}
+			return hookExit(0)
+		}
 		hookErr = h.markSubagent()
 	default:
 		return usageError(fmt.Sprintf("%q is not a hook event for %q.", event, name), use)
@@ -190,9 +203,17 @@ func (h hookCall) sessionStartWithEnvFile(ctx context.Context, envVar string, in
 	if sessionIDPattern.MatchString(resp.Boot) {
 		lines += "export ABOARD_BOOT=" + resp.Boot + "\n"
 	}
-	for _, v := range inherited {
-		if envName.MatchString(v) {
-			lines += "unset " + v + "\n"
+	if runtime.GOOS == "windows" && h.harness == "claude-code" {
+		p, err := h.a.paths()
+		if err != nil {
+			return err
+		}
+		lines += claudeWindowsEnvironment(p, inherited)
+	} else {
+		for _, v := range inherited {
+			if envName.MatchString(v) {
+				lines += "unset " + v + "\n"
+			}
 		}
 	}
 	f, err := os.OpenFile(filepath.Clean(envFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -364,15 +385,26 @@ var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // rules still decide. Any other command, and every command of the main conversation,
 // gets no output and runs as it is.
 func (h hookCall) markSubagent() error {
+	if h.in.AgentID == "" {
+		return nil
+	}
+	return h.markCommand("")
+}
+
+func (h hookCall) markCommand(prefix string) error {
 	var input map[string]json.RawMessage
 	var command string
 	readable := h.in.AgentID != "" && len(h.in.ToolInput) > 0 &&
 		json.Unmarshal(h.in.ToolInput, &input) == nil && input["command"] != nil &&
 		json.Unmarshal(input["command"], &command) == nil
-	if !readable || !runsAboard.MatchString(command) {
-		return nil
+	if prefix == "" {
+		if !readable || !runsAboard.MatchString(command) {
+			return nil
+		}
+		prefix = "export " + harness.SubagentEnv + "=" + harness.ShellWord(h.in.AgentID) + "; "
+	} else if !readable || command == "" {
+		return errors.New("missing shell command")
 	}
-	prefix := "export " + harness.SubagentEnv + "=" + harness.ShellWord(h.in.AgentID) + "; "
 	if strings.HasPrefix(command, prefix) {
 		return nil
 	}

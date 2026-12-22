@@ -257,6 +257,26 @@ func (a *app) checkHarness(ctx context.Context, h harness.Harness) []doctorCheck
 	}
 	name := p.CheckName + "_hooks"
 	scopes, files, err := a.installedScopes(h, h.Hooks("aboard", harness.Newest))
+	if windowsClaude(p.Harness) {
+		if err == nil {
+			err = a.checkWindowsClaudeSetup(h.Version(ctx, a.henv()))
+		}
+		if err == nil {
+			owner, ownerErr := a.claudeHookOwner(a.hookExe())
+			err = ownerErr
+			if err == nil {
+				target := ""
+				if len(files) > 0 {
+					target = files[0]
+				}
+				err = a.claudeSettingsConflict(h, owner, target)
+			}
+		}
+		if err != nil {
+			e := asError(err)
+			return append(checks, problem(name, levelError, e.Code, e.Message, e.Hint))
+		}
+	}
 	if err == nil && len(scopes) > 0 {
 		checks = append(checks, a.checkHooksCurrent(name, h, scopes, a.currentHooks(ctx, h),
 			okCheck(name, p.Harness+": "+installedText(scopes, files))))

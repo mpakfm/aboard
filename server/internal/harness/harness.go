@@ -259,6 +259,7 @@ type HookInput struct {
 	// HookEventName is the event the harness ran the hook for; a tool hook's output
 	// names it back.
 	HookEventName string `json:"hook_event_name"`
+	ToolName      string `json:"tool_name"`
 	// Prompt is the prompt text, on a prompt hook.
 	Prompt string `json:"prompt"`
 	// ToolInput is the input of the tool about to run, on a pre-tool hook. For a shell

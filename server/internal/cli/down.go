@@ -3,6 +3,8 @@ package cli
 import (
 	"bufio"
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/leonidas1712/aboard/server/internal/delivery"
@@ -88,6 +90,18 @@ func stoppedText(srv serverRef, serverStopped, daemonStopped bool) string {
 // daemonStatus asks a running delivery daemon for its status, without starting one.
 // It returns nil when no daemon answers.
 func (a *app) daemonStatus(ctx context.Context) (*delivery.Status, error) {
+	st, err := a.inspectDaemon(ctx)
+	if errors.Is(err, errNoDaemonResponse) {
+		return nil, nil
+	}
+	return st, err
+}
+
+var errNoDaemonResponse = errors.New("the delivery daemon did not return its status")
+
+// Inspection during an upgrade must distinguish a broken connection from an
+// absent daemon. Older callers treat a lost reply as a daemon going away.
+func (a *app) inspectDaemon(ctx context.Context) (*delivery.Status, error) {
 	p, err := a.paths()
 	if err != nil {
 		return nil, err
@@ -102,11 +116,14 @@ func (a *app) daemonStatus(ctx context.Context) (*delivery.Status, error) {
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
 	if err := delivery.WriteFrame(c, delivery.Request{V: delivery.ProtocolVersion, Op: delivery.OpStatus}); err != nil {
-		return nil, nil //nolint:nilerr // a daemon that hung up isn't running
+		return nil, fmt.Errorf("%w: %w", errNoDaemonResponse, err)
 	}
 	var resp delivery.Response
-	if err := delivery.ReadFrame(bufio.NewReader(c), &resp); err != nil || resp.Status == nil {
+	if err := delivery.ReadFrame(bufio.NewReader(c), &resp); err != nil {
 		return nil, nil //nolint:nilerr // a daemon that doesn't answer isn't running
+	}
+	if resp.Status == nil || resp.Error != nil {
+		return nil, errNoDaemonResponse
 	}
 	return resp.Status, nil
 }
