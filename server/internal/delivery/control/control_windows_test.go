@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
@@ -200,6 +201,99 @@ func TestWindowsPipeRejectsLinkedState(t *testing.T) {
 			_ = conn.Close()
 		}
 		t.Fatalf("Dial with linked state: %v", err)
+	}
+}
+
+// delayedPipe holds the single in-flight Accept just before it returns.
+// Its first wake attempt also sees a missing pipe, forcing a retry.
+type delayedPipe struct {
+	net.Listener
+	entered   chan struct{}
+	connected chan net.Conn
+	release   chan struct{}
+	closed    chan struct{}
+	missed    bool
+}
+
+func (p *delayedPipe) Addr() net.Addr {
+	addr := p.Listener.Addr()
+	if !p.missed {
+		p.missed = true
+		return &net.UnixAddr{Name: addr.String() + "-absent"}
+	}
+	return addr
+}
+
+func (p *delayedPipe) Accept() (net.Conn, error) {
+	close(p.entered)
+	c, err := p.Listener.Accept()
+	p.connected <- c
+	<-p.release
+	return c, err
+}
+
+func (p *delayedPipe) Close() error {
+	close(p.closed)
+	return p.Listener.Close()
+}
+
+func TestWindowsPipeCloseTimeoutKeepsWakeUntilAcceptReturns(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state")
+	if err := PrepareDir(state); err != nil {
+		t.Fatal(err)
+	}
+	name, sid, err := endpoint(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := winio.ListenPipe(name, &winio.PipeConfig{SecurityDescriptor: "O:" + sid.String() + "D:P(A;;GA;;;" + sid.String() + ")"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipe := &delayedPipe{Listener: raw, entered: make(chan struct{}), connected: make(chan net.Conn, 1), release: make(chan struct{}), closed: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(pipe.release) })
+	l := newPipeListener(pipe)
+	t.Cleanup(func() { release(); _ = l.Close() })
+	select {
+	case <-pipe.entered:
+	case <-time.After(pipeDialTimeout):
+		t.Fatal("accept did not start")
+	}
+	if err := l.closeWithin(50 * time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("close while accepting: %v", err)
+	}
+	var conn net.Conn
+	select {
+	case conn = <-pipe.connected:
+		if conn == nil {
+			t.Fatal("no wake connection")
+		}
+	case <-time.After(pipeDialTimeout):
+		t.Fatal("did not retry the failed wake")
+	}
+	if err := l.closeWithin(50 * time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("close with live wake: %v", err)
+	}
+	select {
+	case <-pipe.closed:
+		t.Fatal("closed underlying listener while Accept was pending")
+	default:
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	var timeout net.Error
+	if _, err := conn.Read(make([]byte, 1)); !errors.As(err, &timeout) || !timeout.Timeout() {
+		t.Fatalf("wake must stay open without sending data: %v", err)
+	}
+	release()
+	if err := l.Close(); err != nil {
+		t.Fatalf("close after releasing Accept: %v", err)
+	}
+	select {
+	case <-pipe.closed:
+	default:
+		t.Fatal("listener did not close after Accept returned")
 	}
 }
 

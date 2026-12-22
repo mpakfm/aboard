@@ -71,6 +71,7 @@ type Listener struct {
 
 	drained   context.Context
 	closeOnce sync.Once
+	finished  chan struct{}
 	closeErr  error
 }
 
@@ -99,6 +100,10 @@ func (l *Listener) Accept() (net.Conn, error) {
 
 // Close stops listening, unblocks Accept and closes connections still in the queue.
 func (l *Listener) Close() error {
+	return l.closeWithin(pipeDialTimeout)
+}
+
+func (l *Listener) closeWithin(timeout time.Duration) error {
 	l.closeOnce.Do(func() {
 		l.mu.Lock()
 		l.closed = true
@@ -106,28 +111,44 @@ func (l *Listener) Close() error {
 		l.pending = nil
 		l.changed.Broadcast()
 		l.mu.Unlock()
-		// Interrupting a just-issued ConnectNamedPipe in go-winio v0.6.2
-		// can consume its close signal while the listener retries Accept.
-		// Let the one outstanding Accept finish first. The first instance
-		// still reserves the name. This anonymous local client sends no data
-		// and the closed queue discards the connection. Keep the client open
-		// until the accept loop exits, or Windows can report ERROR_NO_DATA.
-		ctx, cancel := context.WithTimeout(l.drained, pipeDialTimeout)
-		wake, err := winio.DialPipeAccess(ctx, l.l.Addr().String(), pipeAccess)
-		if err == nil {
-			<-ctx.Done()
-			_ = wake.Close()
-		}
-		cancel()
-		l.closeErr = l.l.Close()
-		<-l.drained.Done()
-		for _, result := range pending {
-			if result.conn != nil {
-				_ = result.conn.Close()
-			}
-		}
+		go l.finishClose(pending)
 	})
-	return l.closeErr
+	select {
+	case <-l.finished:
+		return l.closeErr
+	case <-time.After(timeout):
+		// Cleanup still owns both handles. A later Close can wait for it.
+		return fmt.Errorf("waiting for the delivery pipe to close: %w", context.DeadlineExceeded)
+	}
+}
+
+func (l *Listener) finishClose(pending []pipeAccept) {
+	defer close(l.finished)
+	for _, result := range pending {
+		if result.conn != nil {
+			_ = result.conn.Close()
+		}
+	}
+	// Interrupting a just-issued ConnectNamedPipe in go-winio v0.6.2
+	// can consume its close signal while the listener retries Accept.
+	// Let the one outstanding Accept finish first. The first instance
+	// still reserves the name. This anonymous local client sends no data
+	// and the closed queue discards the connection. Keep the client open
+	// until the accept loop exits, or Windows can report ERROR_NO_DATA.
+	for l.drained.Err() == nil {
+		wake, err := winio.DialPipeAccess(l.drained, l.l.Addr().String(), pipeAccess)
+		if err == nil {
+			<-l.drained.Done()
+			_ = wake.Close()
+			break
+		}
+		// Dial errors do not establish that the pending Accept finished.
+		select {
+		case <-l.drained.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	l.closeErr = l.l.Close()
 }
 
 // queue accepts before the daemon starts reading requests. go-winio only makes
@@ -177,7 +198,7 @@ func Listen(stateDir string) (*Listener, error) {
 
 func newPipeListener(pipe net.Listener) *Listener {
 	drained, finish := context.WithCancel(context.Background())
-	l := &Listener{l: pipe, pending: make([]pipeAccept, 0, pipeBacklog), drained: drained}
+	l := &Listener{l: pipe, pending: make([]pipeAccept, 0, pipeBacklog), drained: drained, finished: make(chan struct{})}
 	l.changed = sync.NewCond(&l.mu)
 	go l.queue(finish)
 	return l
