@@ -23,6 +23,9 @@ import (
 const (
 	pipeDialTimeout = 2 * time.Second
 	pipeBacklog     = 16
+	// FILE_GENERIC_READ includes READ_CONTROL for checking the descriptor.
+	// FILE_WRITE_DATA sends frames without requesting pipe-instance creation rights.
+	pipeAccess = windows.FILE_GENERIC_READ | windows.FILE_WRITE_DATA
 )
 
 var errEndpointAbsent = errors.New("control endpoint is absent")
@@ -66,7 +69,7 @@ type Listener struct {
 	pending []pipeAccept
 	closed  bool
 
-	done      chan struct{}
+	drained   context.Context
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -103,8 +106,21 @@ func (l *Listener) Close() error {
 		l.pending = nil
 		l.changed.Broadcast()
 		l.mu.Unlock()
+		// Interrupting a just-issued ConnectNamedPipe in go-winio v0.6.2
+		// can consume its close signal while the listener retries Accept.
+		// Let the one outstanding Accept finish first. The first instance
+		// still reserves the name. This anonymous local client sends no data
+		// and the closed queue discards the connection. Keep the client open
+		// until the accept loop exits, or Windows can report ERROR_NO_DATA.
+		ctx, cancel := context.WithTimeout(l.drained, pipeDialTimeout)
+		wake, err := winio.DialPipeAccess(ctx, l.l.Addr().String(), pipeAccess)
+		if err == nil {
+			<-ctx.Done()
+			_ = wake.Close()
+		}
+		cancel()
 		l.closeErr = l.l.Close()
-		<-l.done
+		<-l.drained.Done()
 		for _, result := range pending {
 			if result.conn != nil {
 				_ = result.conn.Close()
@@ -116,8 +132,8 @@ func (l *Listener) Close() error {
 
 // queue accepts before the daemon starts reading requests. go-winio only makes
 // another pipe instance available while Accept is running.
-func (l *Listener) queue() {
-	defer close(l.done)
+func (l *Listener) queue(finished context.CancelFunc) {
+	defer finished()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for !l.closed {
@@ -156,10 +172,15 @@ func Listen(stateDir string) (*Listener, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on delivery pipe: %w", err)
 	}
-	l := &Listener{l: pipe, pending: make([]pipeAccept, 0, pipeBacklog), done: make(chan struct{})}
+	return newPipeListener(pipe), nil
+}
+
+func newPipeListener(pipe net.Listener) *Listener {
+	drained, finish := context.WithCancel(context.Background())
+	l := &Listener{l: pipe, pending: make([]pipeAccept, 0, pipeBacklog), drained: drained}
 	l.changed = sync.NewCond(&l.mu)
-	go l.queue()
-	return l, nil
+	go l.queue(finish)
+	return l
 }
 
 // Dial connects to a verified local pipe, with a bounded wait if it is busy.
@@ -173,10 +194,7 @@ func Dial(ctx context.Context, stateDir string) (net.Conn, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, pipeDialTimeout)
 	defer cancel()
-	// FILE_GENERIC_READ includes READ_CONTROL for checking the descriptor.
-	// FILE_WRITE_DATA sends frames without requesting pipe-instance creation rights.
-	const access = windows.FILE_GENERIC_READ | windows.FILE_WRITE_DATA
-	conn, err := winio.DialPipeAccess(ctx, name, access)
+	conn, err := winio.DialPipeAccess(ctx, name, pipeAccess)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 			return nil, fmt.Errorf("%w: %w", errEndpointAbsent, err)

@@ -132,12 +132,13 @@ func TestWindowsPipeChecksPeerACL(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A pipe with the right owner and a shared DACL still fails authentication.
-	l, err := winio.ListenPipe(name, &winio.PipeConfig{
+	pipe, err := winio.ListenPipe(name, &winio.PipeConfig{
 		SecurityDescriptor: "O:" + sid.String() + "D:P(A;;GA;;;WD)",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	l := newPipeListener(pipe)
 	t.Cleanup(func() { _ = l.Close() })
 	accepted := acceptConnection(l)
 	if conn, err := dial(Path(state)); !errors.Is(err, ErrPeerRefused) || IsAbsent(err) {
@@ -199,6 +200,29 @@ func TestWindowsPipeRejectsLinkedState(t *testing.T) {
 			_ = conn.Close()
 		}
 		t.Fatalf("Dial with linked state: %v", err)
+	}
+}
+
+func TestWindowsPipeCloseDuringNextAccept(t *testing.T) {
+	// SelfTest closes the listener immediately after its first round trip,
+	// just as the queue issues a new Accept. Exercise this short race often.
+	done := make(chan error, 1)
+	go func() {
+		for range 64 {
+			if err := SelfTest(); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("closing a pipe during the next accept did not finish")
 	}
 }
 
