@@ -7,6 +7,15 @@ delivery daemons, harness adapters) and whether it is additive. The release job
 publishes a version's section as its release notes. How releases are cut is in
 [engineering/release.md](engineering/release.md).
 
+## Unreleased · team fork
+
+### Contract changes
+
+- The CLI and board view can rename an agent without changing its identity.
+  `agent rename`, the HTTP operation `renameAgent`, the `agent.renamed` event
+  and the `agent_name_changed` conflict are additive for scripts and API clients.
+  The old address stays with the same seat on that board.
+
 ## 0.1.7+mpakfm.3
 
 This team release is based on `c3837f3b` and includes 28 upstream commits through
