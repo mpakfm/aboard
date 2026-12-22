@@ -28,7 +28,9 @@ def pack(source, output):
 
     version = Path("pulsar/client/VERSION").read_text(encoding="ascii").strip()
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    if not data["BUILD.txt"].startswith(f"Aboard {version}, mpakfm/aboard {commit}\n".encode()):
+    expected = (f"Aboard {version}, mpakfm/aboard {commit}\n"
+                "Windows x64 offline team CLI. Based on leonidas1712/aboard v0.1.7.\n")
+    if data["BUILD.txt"] != expected.encode():
         raise SystemExit("Wrong version or source commit")
     template = Path("pulsar/client/install-windows.ps1.in").read_bytes()
     script = template.replace(b"@VERSION@", version.encode()).replace(b"@SHA256@", digest(data["aboard.exe"]).encode())

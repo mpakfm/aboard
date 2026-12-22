@@ -4,3 +4,4 @@ e2e/windows/installer.ps1 text eol=lf
 pulsar/client/VERSION text eol=lf
 pulsar/windows/install.md text eol=lf
 LICENSE text eol=lf
+pulsar/client/windows-invite.ps1.in text eol=lf

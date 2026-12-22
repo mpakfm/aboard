@@ -50,6 +50,10 @@ def check(source, work):
     sums.write_bytes(sums.read_bytes().replace(hashlib.sha256(metadata).hexdigest().encode(),
                                                hashlib.sha256(build.read_bytes()).hexdigest().encode()))
     run(bad, work / "stale", False)
+    build.write_bytes(metadata + b"unexpected extra data\n")
+    sums.write_bytes((source / "SHA256SUMS").read_bytes().replace(hashlib.sha256(metadata).hexdigest().encode(),
+                                                              hashlib.sha256(build.read_bytes()).hexdigest().encode()))
+    run(bad, work / "extra-metadata", False)
 
 
 if __name__ == "__main__":

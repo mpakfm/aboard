@@ -14,6 +14,7 @@ import (
 	"github.com/leonidas1712/aboard/server/internal/privatefs"
 
 	"github.com/leonidas1712/aboard/server/internal/api"
+	"github.com/leonidas1712/aboard/server/internal/harness"
 	"github.com/leonidas1712/aboard/server/internal/rules"
 )
 
@@ -172,7 +173,7 @@ func runSetup(ctx context.Context, a *app, args []string) (result error) {
 	if !ok {
 		return emitSetup(a, out)
 	}
-	// Reject an incompatible Windows Claude configuration before using the invite.
+	// Reject an incompatible Windows hook configuration before using the invite.
 	if _, err := a.setupHarnessScope(exe); err != nil {
 		return err
 	}
@@ -494,6 +495,17 @@ func (a *app) setupHarness(ctx context.Context, exe string) (*api.NextStep, erro
 		return nil, err
 	}
 	ready := a.setupRuntimeReady(ctx, key, setups)
+	if runtime.GOOS == "windows" && key.Harness == "codex" {
+		// An invitation authorizes board access. The owner chooses separately
+		// whether and where to install Codex hooks and command rules.
+		if ready && setups[0].Detected {
+			return nil, nil
+		}
+		return &api.NextStep{
+			Command: "aboard init --harness codex --scope " + scope + " --json",
+			Resume:  "Review the plan with your person. Only with approval, replace --json with --yes. Check /hooks, restart Codex, reopen this same chat and run aboard setup --continue.",
+		}, nil
+	}
 	if err := a.applyInit(ctx, setups, nil); err != nil {
 		return nil, err
 	}
@@ -519,12 +531,26 @@ func (a *app) setupHarness(ctx context.Context, exe string) (*api.NextStep, erro
 
 func (a *app) setupHarnessScope(exe string) (string, error) {
 	key, ok := a.sessionKey()
-	if !ok || !windowsClaude(key.Harness) {
+	if !ok || runtime.GOOS != "windows" || (key.Harness != "claude-code" && key.Harness != "codex") {
 		return scopeGlobal, nil
 	}
 	h, ok := a.registry().Get(key.Harness)
 	if !ok {
 		return scopeGlobal, nil
+	}
+	if key.Harness == "codex" {
+		scopes, _, err := a.installedScopes(h, h.Hooks("aboard", harness.Newest))
+		if err != nil {
+			return "", err
+		}
+		switch len(scopes) {
+		case 0:
+			return scopeGlobal, nil
+		case 1:
+			return scopes[0], nil
+		default:
+			return "", newError("invalid_request", "Codex has aboard hooks in both global and project settings.", "Keep one scope, then continue setup in this chat.")
+		}
 	}
 	owner, err := a.claudeHookOwner(exe)
 	if err != nil {
@@ -548,7 +574,7 @@ func (a *app) setupAllowsCommands() bool {
 	key, ok := a.sessionKey()
 	// Installing the Windows hooks does not grant permission to issue
 	// commands. The user can opt in separately with init --allow-commands.
-	return ok && (key.Harness == "codex" || key.Harness == "claude-code" && runtime.GOOS != "windows")
+	return ok && runtime.GOOS != "windows" && (key.Harness == "codex" || key.Harness == "claude-code")
 }
 
 func (a *app) setupInstalled(out *setupOutput) (exe string, installed bool, err error) {

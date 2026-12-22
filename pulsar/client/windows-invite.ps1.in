@@ -1,0 +1,7 @@
+$dir = if ($env:ABOARD_INSTALL_DIR) { $env:ABOARD_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\Aboard\bin' }
+if ($dir -notmatch '^[A-Za-z]:[\\/]') { throw 'Use an absolute local ABOARD_INSTALL_DIR' }
+$exe = Join-Path $dir 'aboard.exe'
+if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Install the verified Windows ZIP first' }
+$v = @(& $exe --version)
+if ($LASTEXITCODE -ne 0 -or $v.Count -ne 1 -or $v[0] -cne 'aboard @VERSION@') { throw 'Check the Windows package version' }
+& $exe setup

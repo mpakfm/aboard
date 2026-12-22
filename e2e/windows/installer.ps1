@@ -129,6 +129,23 @@ try {
     $custom = Join-Path $env:ABOARD_INSTALL_DIR 'aboard.exe'
     $null = Invoke-Installer $NewPackage
     Assert ((Get-FileHash -LiteralPath $custom).Hash -eq $newHash) 'The explicit installation directory was not used.'
+    # Exercise the browser's PowerShell snippet without an invitation or a network request.
+    $invite = Join-Path $PSScriptRoot '..\..\pulsar\client\windows-invite.ps1.in'
+    $template = (Get-Content -LiteralPath $invite) -join '; '
+    Assert ($template.EndsWith('& $exe setup')) 'Unexpected invite template.'
+    $probe = Join-Path $scratch 'invite-path.ps1'
+    $probeBody = $template.Replace('& $exe setup', 'Write-Output $exe')
+    [IO.File]::WriteAllText($probe, $probeBody.Replace('@VERSION@', $newVersion))
+    Assert ((& $probe) -ceq $custom) 'The invite selected a stale default installation.'
+    $wrongVersionRejected = $false
+    $env:ABOARD_INSTALL_DIR = $null
+    try { $null = & $probe } catch {
+        if ($_.Exception.Message -ne 'Check the Windows package version') { throw }
+        $wrongVersionRejected = $true
+    }
+    Assert $wrongVersionRejected 'The invite accepted a stale default version.'
+    [IO.File]::WriteAllText($probe, $probeBody.Replace('@VERSION@', $oldVersion))
+    Assert ((& $probe) -ceq $installed) 'The invite did not find the default installation.'
     $env:ABOARD_INSTALL_DIR = $null
     Assert-Installed $oldVersion $oldHash
 

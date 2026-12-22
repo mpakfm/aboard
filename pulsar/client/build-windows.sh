@@ -47,6 +47,10 @@ printf 'Aboard %s, mpakfm/aboard %s\nWindows x64 offline team CLI. Based on leon
     "$version" "$(git rev-parse HEAD)" > "$tmp/BUILD.txt"
 (
     cd "$tmp"
-    checksum aboard.exe install-windows.ps1 LICENSE BUILD.txt START-HERE.md > SHA256SUMS
+    # Git Bash and Unix differ on the binary marker in sha256sum output.
+    for name in aboard.exe install-windows.ps1 LICENSE BUILD.txt START-HERE.md; do
+        digest=$(checksum < "$name")
+        printf '%s  %s\n' "${digest%% *}" "$name"
+    done > SHA256SUMS
 )
 mv -- "$tmp/"{aboard.exe,install-windows.ps1,LICENSE,BUILD.txt,START-HERE.md,SHA256SUMS} "$out/"
