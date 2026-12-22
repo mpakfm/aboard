@@ -12,10 +12,8 @@ import (
 
 func TestWindowsCodexSetupRequiresExplicitInit(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	e := lifecycleMachine(t, "https://issuer.example", "unused", agentCredential{})
+	e := setupRuntimeMachine(t)
 	e.env["ABOARD_SESSION"] = "codex:setup-current"
-	e.env["USERPROFILE"] = e.home
-	e.env["CODEX_HOME"] = filepath.Join(e.home, ".codex")
 	if err := os.MkdirAll(e.env["CODEX_HOME"], 0o700); err != nil {
 		t.Fatal(err)
 	}

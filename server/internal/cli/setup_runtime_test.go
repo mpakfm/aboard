@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -94,11 +95,26 @@ func TestSetupClearsHarnessActionOnlyForCurrentRuntimeConfirmation(t *testing.T)
 	}
 }
 
+// Let the Windows client create its own private profile. The test runner's
+// temporary directory itself can grant access to more than the current SID.
+func setupRuntimeMachine(t *testing.T) *lifecycleEnv {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return lifecycleMachine(t, "https://issuer.example", "unused", agentCredential{})
+	}
+	home := t.TempDir()
+	return &lifecycleEnv{t: t, home: home, dir: t.TempDir(), env: map[string]string{
+		"ABOARD_HOME": filepath.Join(home, "state"),
+		"USERPROFILE": home,
+		"CODEX_HOME":  filepath.Join(home, ".codex"),
+	}}
+}
+
 func TestSetupAllowsOnlyAboardCommands(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	for _, h := range []string{"codex", "claude-code"} {
 		t.Run(h, func(t *testing.T) {
-			e := lifecycleMachine(t, "https://issuer.example", "unused", agentCredential{})
+			e := setupRuntimeMachine(t)
 			e.env["ABOARD_SESSION"] = h + ":setup-current"
 			configDir := ".codex"
 			if h == "claude-code" {
@@ -108,6 +124,14 @@ func TestSetupAllowsOnlyAboardCommands(t *testing.T) {
 				t.Fatal(err)
 			}
 			a := e.app(&bytes.Buffer{}, &bytes.Buffer{})
+			if runtime.GOOS == "windows" {
+				// Neither Windows adapter may infer command consent from an invite.
+				// The native installation tests also inspect the on-disk files.
+				if a.setupAllowsCommands() {
+					t.Fatal("Windows setup implicitly allowed commands")
+				}
+				return
+			}
 			if _, err := a.setupHarness(context.Background(), filepath.Join(e.home, "aboard")); err != nil {
 				t.Fatal(err)
 			}
@@ -158,7 +182,8 @@ func TestSetupKeepsPendingHarnessAction(t *testing.T) {
 }
 
 func TestCodexSetupNamesGlobalHooksAndKeepsConfirmedRuntime(t *testing.T) {
-	e := lifecycleMachine(t, "https://issuer.example", "unused", agentCredential{})
+	t.Setenv("PATH", t.TempDir())
+	e := setupRuntimeMachine(t)
 	e.env["ABOARD_SESSION"] = "codex:setup-current"
 	e.env["ABOARD_BOOT"] = "current-boot"
 	if err := os.MkdirAll(filepath.Join(e.home, ".codex"), 0o700); err != nil {
@@ -169,8 +194,19 @@ func TestCodexSetupNamesGlobalHooksAndKeepsConfirmedRuntime(t *testing.T) {
 		return delivery.Response{V: delivery.ProtocolVersion, Boot: "current-boot", RuntimeReady: true}
 	})
 	exe := filepath.Join(e.home, "aboard")
+	a.env.Executable = func() (string, error) { return exe, nil }
 	first, err := a.setupHarness(context.Background(), exe)
-	if err != nil || first == nil || !strings.Contains(first.Resume, "global hooks") || strings.Contains(first.Resume, "project hooks") {
+	if runtime.GOOS == "windows" {
+		if err != nil || first == nil || first.Command != "aboard init --harness codex --scope global --json" {
+			t.Fatalf("expected Windows preview before installation: %v %v", first, err)
+		}
+		if err := runInit(t.Context(), a, []string{"--harness", "codex", "--scope", "global", "--yes"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(e.home, ".codex", "rules", "aboard.rules")); !os.IsNotExist(err) {
+			t.Fatalf("explicit hook install also changed permissions: %v", err)
+		}
+	} else if err != nil || first == nil || !strings.Contains(first.Resume, "global hooks") || strings.Contains(first.Resume, "project hooks") {
 		t.Fatalf("wrong hook scope: %v %v", first, err)
 	}
 	next, err := a.setupHarness(context.Background(), exe)
