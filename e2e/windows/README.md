@@ -11,10 +11,12 @@ Cyrillic and shell metacharacters.
 
 [TestNativeCodex](codex_test.go) builds [fakecodex](../fakecodex/main.go)
 as a native executable. Only its temporary directory is on the test client's
-PATH. Two simulated root threads in one project use one real daemon and
+PATH. The test checks the executable lookup and rejects a directory that
+would split PATH into several entries. Two simulated root threads in one project use one real daemon and
 loopback server. The test compares queue attempts with admissions, checks
 the thread and message order, and rejects a different RPC result id, a
-sub-agent and a second profile. After an explicit SessionEnd, the other
+sub-agent and a second profile. Reading status under a different profile
+must leave the original queue destination intact. After an explicit SessionEnd, the other
 thread keeps receiving messages. The closed thread's message waits for
 its next SessionStart. A separate refusal echoes a synthetic message on
 stderr to check the daemon log, diagnostics and unread state.

@@ -566,6 +566,10 @@ the rest wait for the next turn's start, when the prompt hook (`UserPromptSubmit
 them as `additionalContext`, with `additionalContextLimit` set above 9,000 bytes as for
 the tool hook.
 
+Registration, binding and current runtime hooks can set the session's
+`CODEX_HOME`. Reading status from another profile with the same thread id
+must leave that destination unchanged.
+
 **Confirmation.** Exit status 0 means Codex took the bundle into its queue; that confirms
 it. Codex then owns starting the turn.
 
@@ -574,6 +578,7 @@ the bundle. Failure to start the process, including a command line that is
 too long after quoting, leaves the bundle unconfirmed. On every platform the
 queue may echo its input on stderr. Retain the failure category for diagnosis
 without copying that output into an error, a daemon log or a user report.
+Words inside a quoted message cannot identify a missing thread or a sub-agent.
 
 **During a turn.** Codex's pre-tool hook (`PreToolUse`) can return extra context, which
 Codex records as a developer message before the tool runs. Before each tool call in a
