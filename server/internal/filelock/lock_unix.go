@@ -17,6 +17,7 @@ func Lock(f *os.File, nonblocking bool) error {
 	return syscall.Flock(int(f.Fd()), flags) //nolint:gosec // a file descriptor fits an int
 }
 
+// Unlock releases the exclusive lock held by f.
 func Unlock(f *os.File) error {
 	return syscall.Flock(int(f.Fd()), syscall.LOCK_UN) //nolint:gosec // a file descriptor fits an int
 }

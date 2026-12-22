@@ -24,14 +24,14 @@ func TestSQLiteProfileIdentity(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = db.Close() }()
-			if _, err := db.Exec("CREATE TABLE test (name TEXT)"); err != nil {
+			if _, err := db.ExecContext(t.Context(), "CREATE TABLE test (name TEXT)"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := db.Exec("INSERT INTO test VALUES (?)", name); err != nil {
+			if _, err := db.ExecContext(t.Context(), "INSERT INTO test VALUES (?)", name); err != nil {
 				t.Fatal(err)
 			}
 			var actual string
-			if err := db.QueryRow("SELECT file FROM pragma_database_list WHERE name='main'").Scan(&actual); err != nil {
+			if err := db.QueryRowContext(t.Context(), "SELECT file FROM pragma_database_list WHERE name='main'").Scan(&actual); err != nil {
 				t.Fatal(err)
 			}
 			want, err := os.Stat(path)
@@ -48,7 +48,7 @@ func TestSQLiteProfileIdentity(t *testing.T) {
 			}
 			defer func() { _ = reader.Close() }()
 			var value string
-			if err := reader.QueryRow("SELECT name FROM test").Scan(&value); err != nil || value != name {
+			if err := reader.QueryRowContext(t.Context(), "SELECT name FROM test").Scan(&value); err != nil || value != name {
 				t.Fatalf("read different profile: %q, %v", value, err)
 			}
 		})

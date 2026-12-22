@@ -22,6 +22,7 @@ func Owned(path string, _ os.FileInfo) bool {
 	return err == nil && tokenOwns(owner, sid)
 }
 
+// Private checks whether other users are denied access.
 func Private(path string, info os.FileInfo) bool {
 	if info.IsDir() {
 		return CheckDir(path) == nil
@@ -59,7 +60,7 @@ func OpenNoFollow(path string, flags int, _ os.FileMode) (*os.File, error) {
 	return os.NewFile(uintptr(h), path), nil
 }
 
-// Flush the file before publication. MoveFileEx writes the rename through;
+// Replace publishes a flushed file. MoveFileEx writes the rename through,
 // Windows has no equivalent of fsync on an opened directory.
 func Replace(name, path string) error {
 	return move(name, path, windows.MOVEFILE_REPLACE_EXISTING)
@@ -84,5 +85,6 @@ func move(name, path string, flags uint32) error {
 	return nil
 }
 
+// SyncDir flushes metadata for entries in dir on systems with directory sync.
 func SyncDir(string) error       { return nil }
 func SyncOpenDir(*os.File) error { return nil }

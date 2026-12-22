@@ -22,11 +22,7 @@ func checkShells(t *testing.T, p *profile, want cliStatus, version string) {
 		t.Fatal("set ABOARD_TEST_BASH to the absolute path of Git Bash on Windows or Bash on Unix")
 	}
 	bashProfile := *p
-	bashProfile.env = append(append([]string{}, p.env...),
-		"ABOARD_TEST_CLI="+filepath.ToSlash(p.bin), "MSYS2_ARG_CONV_EXCL=*",
-		// MSYS path-list conversion must not rewrite a harness:session ID or
-		// host:port. Use native, absolute profile paths in both shells.
-		"MSYS2_ENV_CONV_EXCL=ABOARD_;CODEX_HOME;CLAUDE_CONFIG_DIR")
+	bashProfile.env = append(append([]string{}, p.env...), "ABOARD_TEST_CLI="+filepath.ToSlash(p.bin))
 	t.Run("Bash", func(t *testing.T) {
 		checkShell(t, &bashProfile, want, version, "Bash", bash, []string{"--noprofile", "--norc", "-c"},
 			`exec "$ABOARD_TEST_CLI" `)

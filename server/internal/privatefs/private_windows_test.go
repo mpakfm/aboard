@@ -82,13 +82,30 @@ func TestWindowsProfileCannotBeReplacedDuringUse(t *testing.T) {
 			release()
 		}
 	}()
+	canDelete := func(path string) error {
+		name, err := windows.UTF16PtrFromString(path)
+		if err != nil {
+			return err
+		}
+		h, err := windows.CreateFile(name, windows.DELETE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+		if err == nil {
+			_ = windows.CloseHandle(h)
+		}
+		return err
+	}
 	for _, p := range []string{parent, root} {
+		if err := canDelete(p); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			t.Fatalf("DELETE access while pinned: %v", err)
+		}
 		if err := os.Rename(p, p+".moved"); err == nil {
 			t.Fatal("renamed an active profile or ancestor")
 		}
 	}
 	release()
 	release = nil
+	if err := canDelete(parent); err != nil {
+		t.Fatalf("DELETE access after release: %v", err)
+	}
 	if err := os.Rename(parent, parent+".moved"); err != nil {
 		t.Fatalf("profile lock leaked: %v", err)
 	}

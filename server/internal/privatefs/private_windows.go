@@ -109,6 +109,7 @@ func EnsureDir(path string) error {
 	return checkPath(path, true)
 }
 
+// CheckDir verifies the directory and the inheritance rules for new children.
 func CheckDir(path string) error {
 	if err := walk(path, false); err != nil {
 		return err
@@ -116,6 +117,7 @@ func CheckDir(path string) error {
 	return checkPath(path, true)
 }
 
+// CheckFile verifies a regular file under a local path without reparse points.
 func CheckFile(path string) error {
 	if err := walk(path, false); err != nil {
 		return err
@@ -142,6 +144,7 @@ func checkPath(path string, dir bool) error {
 // CheckDirHandle checks the same handle used to derive the pipe's identity.
 func CheckDirHandle(h windows.Handle) error { return checkHandle(h, true) }
 
+// CheckOpenFile checks the owner, type and permissions of an open private file.
 func CheckOpenFile(f *os.File, _ os.FileInfo) error {
 	return checkHandle(windows.Handle(f.Fd()), false)
 }
@@ -250,7 +253,7 @@ func pinDirectory(path string) (windows.Handle, error) {
 		return 0, err
 	}
 	open := func() (windows.Handle, error) {
-		return windows.CreateFile(ptr, windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL,
+		return windows.CreateFile(ptr, windows.FILE_LIST_DIRECTORY|windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL,
 			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
 			windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	}

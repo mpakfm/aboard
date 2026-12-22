@@ -119,7 +119,13 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 	eventually(t, "the previous turn to be acknowledged", func() bool { return !reviewer.unread(first) })
 	reviewer.down(true)
 	eventually(t, "the waiting hook to restart the daemon", func() bool {
-		pid := reviewer.terminal().status().Daemon.PID
+		// Do not run a command that might itself start a new daemon or
+		// require an agent's server selection. The outstanding hook must do it.
+		raw, err := os.ReadFile(filepath.Join(reviewer.state, "state", "daemon.pid"))
+		if err != nil {
+			return false
+		}
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
 		return pid != 0 && pid != restarted
 	})
 	const second = "after-reconnect-marker"
@@ -229,7 +235,7 @@ func (r commandResult) failure() string {
 		if code != "" && len(code) < 64 && strings.Trim(code, codeCharacters) == "" {
 			diagnostic += " (" + code + ")"
 			// Only emit a fixed category. Server text and paths stay private.
-			for _, label := range []string{"ABOARD_HOME", "ABOARD_SESSION", "ABOARD_LOCAL_ADDR", "private state", "reparse point", "private profile", "profile", "not valid JSON", "address", "session", "server", "folder", "board", "daemon", "path"} {
+			for _, label := range []string{"ABOARD_HOME", "ABOARD_SESSION", "ABOARD_LOCAL_ADDR", "belongs to another account", "only to the current account", "owner-only access list", "absolute local path", "local drive", "file access control lists", "unexpected file type", "private state", "reparse point", "private profile", "profile", "not valid JSON", "address", "session", "server", "folder", "board", "daemon", "path"} {
 				if strings.Contains(response.Error.Message, label) {
 					diagnostic += " category " + label
 					break

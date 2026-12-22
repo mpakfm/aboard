@@ -31,6 +31,9 @@ For a manual Windows run, provide the full paths of the native executable,
 `ABOARD_TEST_BASH` and `ABOARD_TEST_POWERSHELL` and run the same `go test`
 command. The test removes its own temporary profiles and executable copy.
 
-The [acceptance matrix](../../pulsar/windows/acceptance.md) also calls for
-testing access under a second Windows SID and running real application
-hooks. Those scenarios require their own Windows environment.
+The [acceptance matrix](../../pulsar/windows/acceptance.md) separates
+transport from real application hooks. A dedicated CI-only test provisions
+a temporary standard account on a disposable GitHub-hosted Windows runner
+and checks that its SID cannot access the state file or pipe. The test removes
+the account on cleanup. Manual runs omit that test. Real Claude Code and
+Codex Desktop sessions are separate pilot checks.

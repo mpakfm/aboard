@@ -11,7 +11,7 @@ import (
 func TestExclusiveUntilReleased(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "guard")
 	open := func() *os.File {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+		f, err := os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_RDWR, 0o600)
 		if err != nil {
 			t.Fatal(err)
 		}
