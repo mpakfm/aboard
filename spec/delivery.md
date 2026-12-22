@@ -235,6 +235,9 @@ runs, so the CLI reads the session from there; no flag is needed. The session-st
 registers the session with the daemon and the session-end hook closes it. Before binding, the adapter reads the exact thread
 through Codex's app server and refuses a thread that has a parent or is a sub-agent, so
 messages always go to the root conversation.
+The returned thread id must match the requested id. A missing or different id
+fails validation before the binding can change. Reading stored metadata alone
+does not prove an open Desktop conversation is reachable.
 
 **Binding.** When `aboard pair`, `aboard join` or `aboard resume` runs in a session, the
 CLI binds that agent to the session in the daemon. A session is bound to at most one
@@ -565,6 +568,12 @@ the tool hook.
 
 **Confirmation.** Exit status 0 means Codex took the bundle into its queue; that confirms
 it. Codex then owns starting the turn.
+
+On Windows the adapter uses a native executable. Shell wrappers cannot carry
+the bundle. Failure to start the process, including a command line that is
+too long after quoting, leaves the bundle unconfirmed. On every platform the
+queue may echo its input on stderr. Retain the failure category for diagnosis
+without copying that output into an error, a daemon log or a user report.
 
 **During a turn.** Codex's pre-tool hook (`PreToolUse`) can return extra context, which
 Codex records as a developer message before the tool runs. Before each tool call in a
