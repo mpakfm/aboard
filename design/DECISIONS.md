@@ -1089,3 +1089,11 @@ The installer compares full versions and requires the daemon's atomic
 `stop_if_idle` acknowledgement before replacing a running build. Each native
 swarm launch publishes a private job handle before resuming the process.
 Shared services started by a hook have their own lifetime.
+
+**Team fork — verify the Desktop route before using the Codex queue.**
+Keep [Windows Codex](windows-codex.md) on the shared client. Test a synthetic
+message in each of two open root threads, with the other one in front.
+Reading a stored thread or observing a shared process does not identify a live
+recipient. Require a supported way to check the destination at runtime. If the
+route is unknown, withhold the payload and keep the inbox available. The pilot
+checks the actual reply separately from normal queue acknowledgement.

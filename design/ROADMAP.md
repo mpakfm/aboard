@@ -4,9 +4,10 @@
 
 **Building.** The [native x64 client](windows-connectors.md) passes loopback
 delivery on Windows Server. The [Claude Code pilot](../pulsar/windows/claude-code.md)
-covers the offline package, hooks and native launchers. Prove Claude Code
-on a user machine first, then target
-a specific Codex Desktop thread. Native Windows support has not shipped.
+covers the offline package, hooks and native launchers. The separate
+[Codex Desktop branch](windows-codex.md) starts with hook tests and a
+two-chat experiment. Delivery to an existing Desktop thread is unverified.
+Native Windows support has not shipped.
 
 ### Onboarding approval outcomes (GEN-52)
 

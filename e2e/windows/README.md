@@ -1,11 +1,17 @@
 # Windows client smoke test
 
 The [Windows workflow](../../.github/workflows/windows.yml) runs on
-`windows-2025` when `feat/windows-connectors` receives a push. It builds a
+`windows-2025` on pushes to `feat/windows-connectors` or `feat/windows-codex`. It builds a
 Windows x64 CLI, runs the private filesystem, lock, control, process table and
 delivery tests, and runs the CLI against a real local Aboard server. Git Bash
 and PowerShell invoke the same executable in a path containing spaces,
 Cyrillic and shell metacharacters.
+
+The Codex checks select hooks by version, pass the session's `CODEX_HOME`
+to the daemon request and exercise Stop continuation and acknowledgement.
+They check failed output and the turn and boot identifiers using local
+frames. They do not start Codex or test the Desktop queue. The
+[two-chat pilot](../../pulsar/windows/codex-desktop.md) checks those separately.
 
 The smoke test uses a new owner profile with a loopback-only server and a
 guest profile with its own daemon. It plays the harness by invoking the

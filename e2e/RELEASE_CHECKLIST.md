@@ -15,6 +15,11 @@ afterwards. The sandbox's project is already set up with `aboard init --yes --sc
 project`. Steps about global setup or installing need a fresh machine or account
 instead: global Codex setup writes the skill to `~/.agents/skills`, outside the sandbox.
 
+## Windows Codex Desktop pilot (team fork)
+
+- [ ] Follow the [two-chat protocol](../pulsar/windows/codex-desktop.md) on native Windows. Record both app and CLI versions. Verify the destination before sending any board content. Stop if the supported interface cannot identify the live root thread.
+- [ ] On a checked pilot package, verify the reply in the original board thread, restart, more than an hour idle, and [W1–W12](../pulsar/windows/acceptance.md). Check Claude Code on the same build. Record CLI and ACP separately.
+
 ## Quickstart ([docs/quickstart.mdx](../docs/quickstart.mdx))
 
 The "In two terminals" tab is covered by an e2e test. Check the "In your agents" tab by
