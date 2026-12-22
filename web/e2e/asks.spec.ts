@@ -174,20 +174,29 @@ test("a board owner cannot read an ask between two other people", async ({ page 
   expect((addressed.asks as { id: string }[]).some((m) => m.id === ask.id)).toBe(true);
 });
 
-test("Worth a look derives an old blocker from the real task and ask", async ({ page }) => {
+test("Worth a look links an old visible blocker without naming a private recipient", async ({ page }) => {
   const board = "asks-worth-a-look";
   await openBoard(page, board);
   const invite = await api(ownerToken(), "POST", "/v1/invites", {});
   await api("", "POST", "/v1/connect", { invite: invite.invite, handle: "jacob", key_name: "web-fixture" });
   await api(ownerToken(), "POST", `/v1/boards/${board}/people`, { handle: "jacob" });
-  const task = await api(seatToken(board), "POST", `/v1/boards/${board}/tasks`, { title: "A decision waiting on Jacob", start: true });
-  await api(seatToken(board), "POST", `/v1/boards/${board}/messages`, { body: "Jacob should pick the release", to: ["@jacob"], ask: { options: ["Ship", "Hold"] } });
+  const writer = seatToken(board);
+  const inviteAgent = JSON.parse(aboard("invite", "--board", board, "--json"));
+  aboard("join", inviteAgent.join_line, "--name", "reviewer");
+  const task = await api(writer, "POST", `/v1/boards/${board}/tasks`, { title: "Prepare the next release", start: true });
+  await api(writer, "POST", `/v1/boards/${board}/messages`, { body: "Jacob should pick the release", to: ["@jacob"], ask: { options: ["Ship", "Hold"] } });
+  const visible = await api(writer, "POST", `/v1/boards/${board}/messages`, { body: "Review the build", to: ["@reviewer"], ask: { options: ["Ready", "Retry"] } });
+  const view = await api(ownerToken(), "GET", `/v1/boards/${board}/tasks/${task.ref}`);
+  expect(view.blocked_count).toBe(2);
+  expect(view.blocked_on).toEqual([expect.objectContaining({ ask_id: visible.id })]);
   await page.clock.setFixedTime(new Date(Date.now() + 3 * 3_600_000 + 60_000));
   await page.getByRole("link", { name: /^Inbox/ }).click();
-  const notice = page.getByRole("list", { name: "Worth a look", exact: true }).getByRole("link", { name: new RegExp(`${task.ref} blocked on jacob for 3h`) });
+  const notices = page.getByRole("list", { name: "Worth a look", exact: true });
+  const notice = notices.getByRole("link", { name: new RegExp(`${task.ref} blocked on reviewer for 3h`) });
   await expect(notice).toBeVisible();
+  await expect(notices).not.toContainText(/jacob/i);
   await notice.click();
-  await expect(page.getByRole("heading", { name: "A decision waiting on Jacob", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Prepare the next release", exact: true })).toBeVisible();
 });
 
 test("historical ask links and failed lookups never advance a person's cursor", async ({ page }) => {
