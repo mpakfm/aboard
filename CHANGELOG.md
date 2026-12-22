@@ -11,6 +11,10 @@ publishes a version's section as its release notes. How releases are cut is in
 
 ### Contract changes
 
+- On Windows, Claude Code setup and diagnostics add `claude_bash_missing`
+  and `claude_hooks_conflict` for missing Git Bash and competing hook profiles.
+  The new errors are additive for CLI users.
+
 - CLI users and installers can inspect the local delivery process with
   `aboard daemon status` and stop only an idle instance with
   `aboard daemon stop --if-idle-pid PID`. Both commands are additive.
