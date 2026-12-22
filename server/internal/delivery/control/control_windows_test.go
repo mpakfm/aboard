@@ -55,11 +55,14 @@ func TestWindowsPipeAbsentAndBusy(t *testing.T) {
 		t.Fatalf("Dial missing pipe: %v", err)
 	}
 	l, state := listen(t)
-	// The first instance exists, but an Accept call has not made it available.
+	clients := fillBacklog(t, state)
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	if _, err := Dial(ctx, Path(state)); !errors.Is(err, context.DeadlineExceeded) || IsAbsent(err) {
 		t.Fatalf("Dial busy pipe: %v", err)
+	}
+	for _, conn := range clients {
+		_ = conn.Close()
 	}
 	if err := l.Close(); err != nil {
 		t.Fatal(err)
@@ -67,6 +70,56 @@ func TestWindowsPipeAbsentAndBusy(t *testing.T) {
 	if _, err := dial(Path(state)); !IsAbsent(err) {
 		t.Fatalf("Dial closed pipe: %v", err)
 	}
+}
+
+func TestWindowsPipeConnectsBeforeAccept(t *testing.T) {
+	l, state := listen(t)
+	client, err := dial(state)
+	if err != nil {
+		t.Fatalf("Dial before first Accept: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	server, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = server.Close() })
+}
+
+func TestWindowsPipeCloseClosesFullBacklog(t *testing.T) {
+	l, state := listen(t)
+	clients := fillBacklog(t, state)
+	for range 2 {
+		if err := l.Close(); err != nil {
+			t.Fatalf("Close with a full backlog: %v", err)
+		}
+	}
+	if _, err := l.Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("Accept after Close: %v", err)
+	}
+	for _, conn := range clients {
+		if err := conn.SetReadDeadline(time.Now().Add(pipeDialTimeout)); err != nil {
+			t.Fatal(err)
+		}
+		var timeout net.Error
+		if _, err := conn.Read(make([]byte, 1)); err == nil || (errors.As(err, &timeout) && timeout.Timeout()) {
+			t.Fatalf("queued connection still open after Close: %v", err)
+		}
+	}
+}
+
+func fillBacklog(t *testing.T, path string) []net.Conn {
+	t.Helper()
+	clients := make([]net.Conn, 0, pipeBacklog)
+	for range pipeBacklog {
+		conn, err := dial(path)
+		if err != nil {
+			t.Fatalf("Dial %d into backlog: %v", len(clients)+1, err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		clients = append(clients, conn)
+	}
+	return clients
 }
 
 func TestWindowsPipeChecksPeerACL(t *testing.T) {

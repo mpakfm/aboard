@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -19,7 +20,10 @@ import (
 	"github.com/leonidas1712/aboard/server/internal/privatefs"
 )
 
-const pipeDialTimeout = 2 * time.Second
+const (
+	pipeDialTimeout = 2 * time.Second
+	pipeBacklog     = 16
+)
 
 var errEndpointAbsent = errors.New("control endpoint is absent")
 
@@ -54,13 +58,86 @@ func privateDirError(err error) error {
 
 // Listener accepts local connections only from this Windows user. The kernel
 // checks the client's token against the pipe ACL before admitting a connection.
-type Listener struct{ l net.Listener }
+type Listener struct {
+	l net.Listener
+
+	mu      sync.Mutex
+	changed *sync.Cond
+	pending []pipeAccept
+	closed  bool
+
+	done      chan struct{}
+	closeOnce sync.Once
+	closeErr  error
+}
+
+type pipeAccept struct {
+	conn net.Conn
+	err  error
+}
 
 // Accept waits for a new control connection.
-func (l *Listener) Accept() (net.Conn, error) { return l.l.Accept() }
+func (l *Listener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for len(l.pending) == 0 && !l.closed {
+		l.changed.Wait()
+	}
+	if l.closed {
+		return nil, net.ErrClosed
+	}
+	result := l.pending[0]
+	remaining := copy(l.pending, l.pending[1:])
+	l.pending[remaining] = pipeAccept{}
+	l.pending = l.pending[:remaining]
+	l.changed.Broadcast()
+	return result.conn, result.err
+}
 
-// Close stops listening and unblocks Accept.
-func (l *Listener) Close() error { return l.l.Close() }
+// Close stops listening, unblocks Accept and closes connections still in the queue.
+func (l *Listener) Close() error {
+	l.closeOnce.Do(func() {
+		l.mu.Lock()
+		l.closed = true
+		pending := l.pending
+		l.pending = nil
+		l.changed.Broadcast()
+		l.mu.Unlock()
+		l.closeErr = l.l.Close()
+		<-l.done
+		for _, result := range pending {
+			if result.conn != nil {
+				_ = result.conn.Close()
+			}
+		}
+	})
+	return l.closeErr
+}
+
+// queue accepts before the daemon starts reading requests. go-winio only makes
+// another pipe instance available while Accept is running.
+func (l *Listener) queue() {
+	defer close(l.done)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for !l.closed {
+		if len(l.pending) == pipeBacklog {
+			l.changed.Wait()
+			continue
+		}
+		l.mu.Unlock()
+		conn, err := l.l.Accept()
+		l.mu.Lock()
+		if l.closed {
+			if conn != nil {
+				_ = conn.Close()
+			}
+			return
+		}
+		l.pending = append(l.pending, pipeAccept{conn, err})
+		l.changed.Broadcast()
+	}
+}
 
 // Listen creates a byte-mode named pipe with a protected ACL for the current SID.
 // go-winio reserves the first instance and rejects remote clients.
@@ -75,11 +152,14 @@ func Listen(stateDir string) (*Listener, error) {
 	config := &winio.PipeConfig{
 		SecurityDescriptor: "O:" + sid.String() + "D:P(A;;GA;;;" + sid.String() + ")",
 	}
-	l, err := winio.ListenPipe(name, config)
+	pipe, err := winio.ListenPipe(name, config)
 	if err != nil {
 		return nil, fmt.Errorf("listen on delivery pipe: %w", err)
 	}
-	return &Listener{l: l}, nil
+	l := &Listener{l: pipe, pending: make([]pipeAccept, 0, pipeBacklog), done: make(chan struct{})}
+	l.changed = sync.NewCond(&l.mu)
+	go l.queue()
+	return l, nil
 }
 
 // Dial connects to a verified local pipe, with a bounded wait if it is busy.
@@ -204,28 +284,14 @@ func SelfTest() error {
 		return err
 	}
 	defer func() { _ = l.Close() }()
-	type result struct {
-		conn net.Conn
-		err  error
+	client, err := Dial(context.Background(), Path(stateDir))
+	if err != nil {
+		return err
 	}
-	accepted := make(chan result, 1)
-	go func() {
-		conn, err := l.Accept()
-		accepted <- result{conn, err}
-	}()
-	client, dialErr := Dial(context.Background(), Path(stateDir))
-	if dialErr != nil {
-		// A failed dial can leave Accept waiting for a client.
-		_ = l.Close()
-	} else {
-		defer func() { _ = client.Close() }()
+	defer func() { _ = client.Close() }()
+	server, err := l.Accept()
+	if err != nil {
+		return err
 	}
-	server := <-accepted
-	if server.conn != nil {
-		_ = server.conn.Close()
-	}
-	if dialErr != nil {
-		return dialErr
-	}
-	return server.err
+	return server.Close()
 }

@@ -219,7 +219,8 @@ func (r commandResult) failure() string {
 	diagnostic := "exit status " + strconv.Itoa(r.code)
 	var response struct {
 		Error struct {
-			Code string `json:"code"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(r.stdout, &response); err == nil {
@@ -227,6 +228,13 @@ func (r commandResult) failure() string {
 		const codeCharacters = "abcdefghijklmnopqrstuvwxyz0123456789_"
 		if code != "" && len(code) < 64 && strings.Trim(code, codeCharacters) == "" {
 			diagnostic += " (" + code + ")"
+			// Only emit a fixed category. Server text and paths stay private.
+			for _, label := range []string{"ABOARD_HOME", "ABOARD_SESSION", "ABOARD_LOCAL_ADDR", "private state", "reparse point", "private profile", "profile", "not valid JSON", "address", "session", "server", "folder", "board", "daemon", "path"} {
+				if strings.Contains(response.Error.Message, label) {
+					diagnostic += " category " + label
+					break
+				}
+			}
 		}
 	}
 	return diagnostic

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/leonidas1712/aboard/server/internal/launcher"
 	"github.com/leonidas1712/aboard/server/internal/privatefs"
@@ -64,4 +65,28 @@ func verifiedLocalAddress(path string) (string, error) {
 func readAddr(path string) (string, bool) {
 	addr, err := verifiedLocalAddress(path)
 	return addr, err == nil
+}
+
+// Resolve once on first use. Help and version do not touch the user's state.
+func (a *app) guardProfile() func() {
+	var release func()
+	a.profilePaths = sync.OnceValues(func() (paths, error) {
+		p, err := resolvePaths(a.env.Getenv)
+		if err != nil {
+			return paths{}, err
+		}
+		release, err = privatefs.PinProfile(filepath.Dir(p.state))
+		if err == nil {
+			err = prepareProfile(p)
+		}
+		if err != nil {
+			return paths{}, &Error{Code: "invalid_request", Message: "Cannot use this local aboard profile: " + err.Error(), Hint: "Use a private local folder for ABOARD_HOME.", Err: err}
+		}
+		return p, nil
+	})
+	return func() {
+		if release != nil {
+			release()
+		}
+	}
 }

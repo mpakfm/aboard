@@ -32,6 +32,8 @@ jobs:
           printf 'ABOARD_TEST_BASH=%s\n' "$(cygpath -aw "$(command -v bash)")" >> "$GITHUB_ENV"
       - name: Build and test the native client
         shell: pwsh
+        env:
+          ABOARD_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           $scratch = Join-Path $env:RUNNER_TEMP ("aboard-win-" + [guid]::NewGuid().ToString("N"))
           $null = New-Item -ItemType Directory -Path $scratch
@@ -63,6 +65,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { $failed = $true }
 
             go test -mod=readonly -tags windows_e2e -count=1 -timeout 4m ./e2e/windows
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+            $env:ABOARD_TEST_SECOND_SID = "1"
+            go test -mod=readonly -tags windows_second_sid -count=1 -timeout 2m -run "^TestWindowsSecondSIDCannotOpenPrivateState$" ./server/internal/delivery/control
             if ($LASTEXITCODE -ne 0) { $failed = $true }
             if ($failed) { exit 1 }
           } finally {

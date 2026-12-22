@@ -112,6 +112,9 @@ func homeError(err error) *Error {
 
 // paths returns this machine's aboard directories.
 func (a *app) paths() (paths, error) {
+	if a.profilePaths != nil {
+		return a.profilePaths()
+	}
 	p, err := resolvePaths(a.env.Getenv)
 	if err != nil {
 		return paths{}, err

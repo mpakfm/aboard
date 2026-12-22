@@ -74,6 +74,7 @@ func isTerminal(f *os.File) bool {
 
 // app is one invocation of the aboard command.
 type app struct {
+	profilePaths    func() (paths, error)
 	env             Env
 	serverSelection *serverSelection
 	json            bool
@@ -191,6 +192,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 	ctx, stop := exitWith(ctx, env.Getenv(exitWithVar))
 	defer stop()
 	a := &app{env: env, json: wantsJSON(args), started: time.Now()}
+	defer a.guardProfile()()
 	flagEnd := len(args)
 	if separator := slices.Index(args, "--"); separator >= 0 {
 		flagEnd = separator

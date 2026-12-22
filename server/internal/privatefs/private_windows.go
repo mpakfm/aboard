@@ -146,7 +146,7 @@ func CheckOpenFile(f *os.File, _ os.FileInfo) error {
 	return checkHandle(windows.Handle(f.Fd()), false)
 }
 
-// An elevated token can assign BUILTIN\\Administrators as the default owner
+// An elevated token can assign BUILTIN\Administrators as the default owner
 // of newly created files. Allow that owner only for this exact token default.
 // In either case every access rule must still name the individual user SID.
 func tokenOwns(owner, user *windows.SID) bool {
@@ -211,4 +211,71 @@ func checkHandle(h windows.Handle, dir bool) error {
 		return errors.New("private directory must protect child files and directories")
 	}
 	return nil
+}
+
+// PinProfile keeps every directory in the path open without FILE_SHARE_DELETE.
+// A writable ancestor must not let another user rename a checked directory
+// and replace it with a junction between validation and a credential write.
+func PinProfile(root string) (func(), error) {
+	root, err := localPath(root)
+	if err != nil {
+		return nil, err
+	}
+	var handles []windows.Handle
+	release := func() {
+		for i := len(handles) - 1; i >= 0; i-- {
+			_ = windows.CloseHandle(handles[i])
+		}
+	}
+	current := root[:3]
+	for _, part := range strings.Split(root[3:], "\\") {
+		current = filepath.Join(current, part)
+		h, err := pinDirectory(current)
+		if err != nil {
+			release()
+			return nil, &os.PathError{Op: "pin private profile", Path: current, Err: err}
+		}
+		handles = append(handles, h)
+	}
+	if err := CheckDirHandle(handles[len(handles)-1]); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+func pinDirectory(path string) (windows.Handle, error) {
+	ptr, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	open := func() (windows.Handle, error) {
+		return windows.CreateFile(ptr, windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL,
+			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
+			windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	}
+	h, err := open()
+	if errors.Is(err, os.ErrNotExist) {
+		sa, e := privateAttrs()
+		if e != nil {
+			return 0, e
+		}
+		if e = windows.CreateDirectory(ptr, sa); e != nil && !errors.Is(e, os.ErrExist) {
+			return 0, e
+		}
+		h, err = open()
+	}
+	if err != nil {
+		return 0, err
+	}
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		_ = windows.CloseHandle(h)
+		return 0, err
+	}
+	if info.FileAttributes&(windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DIRECTORY) != windows.FILE_ATTRIBUTE_DIRECTORY {
+		_ = windows.CloseHandle(h)
+		return 0, errors.New("expected a local directory without reparse points")
+	}
+	return h, nil
 }

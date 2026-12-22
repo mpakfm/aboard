@@ -69,3 +69,27 @@ func TestRejectSharedAccessAndLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsProfileCannotBeReplacedDuringUse(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "parent")
+	root := filepath.Join(parent, "private")
+	release, err := PinProfile(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	for _, p := range []string{parent, root} {
+		if err := os.Rename(p, p+".moved"); err == nil {
+			t.Fatal("renamed an active profile or ancestor")
+		}
+	}
+	release()
+	release = nil
+	if err := os.Rename(parent, parent+".moved"); err != nil {
+		t.Fatalf("profile lock leaked: %v", err)
+	}
+}

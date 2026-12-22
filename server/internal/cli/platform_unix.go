@@ -37,3 +37,5 @@ func readAddr(path string) (string, bool) {
 	}
 	return addr, true
 }
+
+func (*app) guardProfile() func() { return func() {} }
