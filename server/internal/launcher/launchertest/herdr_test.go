@@ -1,3 +1,5 @@
+//go:build !windows
+
 package launchertest_test
 
 import (

@@ -86,5 +86,7 @@ func move(name, path string, flags uint32) error {
 }
 
 // SyncDir flushes metadata for entries in dir on systems with directory sync.
-func SyncDir(string) error       { return nil }
+func SyncDir(string) error { return nil }
+
+// SyncOpenDir is unnecessary after a write-through rename on Windows.
 func SyncOpenDir(*os.File) error { return nil }

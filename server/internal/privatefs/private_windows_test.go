@@ -110,3 +110,33 @@ func TestWindowsProfileCannotBeReplacedDuringUse(t *testing.T) {
 		t.Fatalf("profile lock leaked: %v", err)
 	}
 }
+
+func TestWindowsSharedFileUnderPrivateRootIsRejected(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "profile")
+	if err := EnsureDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "credentials.json")
+	if err := os.WriteFile(file, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	user, err := userSID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An extra grant cannot become valid just because the owner is eligible.
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;" + user.String() + ")(A;;FR;;;BA)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(file, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckFile(file); err == nil {
+		t.Fatal("accepted a grant to the entire administrators group")
+	}
+}

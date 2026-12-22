@@ -60,7 +60,7 @@ func TestWindowsManagedProcess(t *testing.T) {
 	defer cancel()
 	start := func(role string) *exec.Cmd {
 		t.Helper()
-		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWindowsManagedProcess$")
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWindowsManagedProcess$") //nolint:gosec // Re-exec this test binary with a fixed test selection.
 		cmd.Env = append(os.Environ(), lifecycleTestRole+"="+role)
 		cmd.SysProcAttr = detachedProcessAttrs()
 		cmd.Stderr = os.Stderr
@@ -184,7 +184,7 @@ func TestWindowsExitWithTracksExitCode259(t *testing.T) {
 		_, _ = os.Stdin.Read(make([]byte, 1))
 		os.Exit(259)
 	}
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWindowsExitWithTracksExitCode259$")
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWindowsExitWithTracksExitCode259$") //nolint:gosec // Re-exec this test binary with a fixed test selection.
 	cmd.Env = append(os.Environ(), waitParent+"=1")
 	input, err := cmd.StdinPipe()
 	if err != nil {
@@ -234,5 +234,17 @@ func TestWindowsUnsafeDaemonEndpointDoesNotStart(t *testing.T) {
 	}
 	if err == nil || asError(err).Code != "socket_unsafe" {
 		t.Fatalf("want socket_unsafe, got %v", err)
+	}
+}
+
+func TestWindowsWatchRejectsTruncatedPID(t *testing.T) {
+	alias := int64(os.Getpid()) + 1<<32
+	if int64(int(alias)) != alias {
+		t.Skip("requires a 64-bit int")
+	}
+	running, closeWatch := watchProcess(int(alias))
+	defer closeWatch()
+	if running() {
+		t.Fatal("an out-of-range PID selected the test process")
 	}
 }

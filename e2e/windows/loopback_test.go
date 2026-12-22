@@ -34,11 +34,11 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	raw, err := os.ReadFile(source)
+	raw, err := os.ReadFile(filepath.Clean(source)) //nolint:gosec // The explicit test input is the executable being tested.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(bin, raw, 0o700); err != nil {
+	if err := os.WriteFile(bin, raw, 0o700); err != nil { //nolint:gosec // Only the owner may run the CLI copy.
 		t.Fatal(err)
 	}
 	addr := loopbackAddress(t)
@@ -195,9 +195,9 @@ func newProfile(t *testing.T, root, bin, name, addr string) *profile {
 }
 
 func (p *profile) terminal() *profile {
-	copy := *p
-	copy.session = nil
-	return &copy
+	terminal := *p
+	terminal.session = nil
+	return &terminal
 }
 
 func loopbackAddress(t *testing.T) string {
@@ -235,7 +235,7 @@ func (r commandResult) failure() string {
 		if code != "" && len(code) < 64 && strings.Trim(code, codeCharacters) == "" {
 			diagnostic += " (" + code + ")"
 			// Only emit a fixed category. Server text and paths stay private.
-			for _, label := range []string{"ABOARD_HOME", "ABOARD_SESSION", "ABOARD_LOCAL_ADDR", "belongs to another account", "only to the current account", "owner-only access list", "absolute local path", "local drive", "file access control lists", "unexpected file type", "private state", "reparse point", "private profile", "profile", "not valid JSON", "address", "session", "server", "folder", "board", "daemon", "path"} {
+			for _, label := range []string{"ABOARD_HOME", "ABOARD_SESSION", "ABOARD_LOCAL_ADDR", "private directory belongs", "private file belongs", "no verified owner", "only to the current account", "owner-only access list", "absolute local path", "local drive", "file access control lists", "unexpected file type", "private state", "reparse point", "private profile", "profile", "not valid JSON", "address", "session", "server", "folder", "board", "daemon", "path"} {
 				if strings.Contains(response.Error.Message, label) {
 					diagnostic += " category " + label
 					break
@@ -249,7 +249,7 @@ func (r commandResult) failure() string {
 func (p *profile) invoke(ctx context.Context, exe, input string, args ...string) commandResult {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd := exec.CommandContext(ctx, exe, args...) //nolint:gosec // Test-owned CLI or an explicit absolute shell, with fixed test commands.
 	cmd.Dir = p.dir
 	cmd.Env = append(append([]string{}, p.env...), p.session...)
 	cmd.Stdin = strings.NewReader(input)
@@ -337,7 +337,7 @@ func (p *profile) startSession(id, source string) {
 	if r.code != 0 {
 		p.t.Fatalf("session-start hook: %s", r.failure())
 	}
-	raw, err := os.ReadFile(envFile)
+	raw, err := os.ReadFile(filepath.Clean(envFile))
 	if err != nil {
 		p.t.Fatal("session-start hook did not write the harness environment")
 	}

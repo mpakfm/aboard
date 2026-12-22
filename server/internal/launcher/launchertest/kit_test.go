@@ -1,4 +1,4 @@
-//go:build launcherkit
+//go:build launcherkit && !windows
 
 package launchertest_test
 

@@ -117,8 +117,10 @@ func TestWindowsSecondSIDCannotOpenPrivateState(t *testing.T) {
 			return errors.New("the second account must have a standard user token")
 		}
 		for _, check := range checks {
-			if err := openAndClose(t.Context(), check.target, check.access); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-				return fmt.Errorf("second SID open of the test %s returned %v, want access denied", check.kind, err)
+			if err := openAndClose(t.Context(), check.target, check.access); err == nil {
+				return fmt.Errorf("second SID opened the test %s", check.kind)
+			} else if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+				return fmt.Errorf("second SID open of the test %s returned %w, want access denied", check.kind, err)
 			}
 		}
 		return nil
@@ -200,13 +202,13 @@ func temporaryTestAccount(t *testing.T) windows.Token {
 	clear(encoded[:])
 	defer clear(password[:])
 	info := userInfo1{name: name, password: &password[0], privilege: userPrivilege, flags: normalAccount | scriptFlag}
-	rc, _, _ := add.Call(0, userInfoLevel, uintptr(unsafe.Pointer(&info)), 0)
+	rc, _, _ := add.Call(0, userInfoLevel, uintptr(unsafe.Pointer(&info)), 0) //nolint:gosec // NetUserAdd reads the level 1 structure during the call.
 	runtime.KeepAlive(info)
 	if rc != 0 {
 		t.Fatalf("create the temporary test account: Windows status %d", rc)
 	}
 	t.Cleanup(func() {
-		rc, _, _ := del.Call(0, uintptr(unsafe.Pointer(name)))
+		rc, _, _ := del.Call(0, uintptr(unsafe.Pointer(name))) //nolint:gosec // NetUserDel accepts a UTF-16 pointer.
 		if rc != 0 {
 			t.Errorf("remove the temporary test account: Windows status %d", rc)
 		}
@@ -216,6 +218,7 @@ func temporaryTestAccount(t *testing.T) windows.Token {
 	// or pass credentials to another process.
 	domain, _ := windows.UTF16PtrFromString(".")
 	var token windows.Token
+	//nolint:gosec // LogonUserW takes three UTF-16 pointers and writes the local token.
 	ok, _, err := logon.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(domain)),
 		uintptr(unsafe.Pointer(&password[0])), logonInteractive, logonProviderDefault, uintptr(unsafe.Pointer(&token)))
 	if ok == 0 {

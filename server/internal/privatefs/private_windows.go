@@ -165,8 +165,41 @@ func tokenOwns(owner, user *windows.SID) bool {
 		Data  [128]byte
 	}
 	var size uint32
-	err := windows.GetTokenInformation(token, windows.TokenOwner, (*byte)(unsafe.Pointer(&buf)), uint32(unsafe.Sizeof(buf)), &size)
+	err := windows.GetTokenInformation(token, windows.TokenOwner, (*byte)(unsafe.Pointer(&buf)), uint32(unsafe.Sizeof(buf)), &size) //nolint:gosec // TokenOwner writes a SID pointer into this sized buffer.
 	return err == nil && buf.Owner != nil && owner.Equals(buf.Owner)
+}
+
+// Shells can choose different default owners for the same elevated user.
+// A file created by the native daemon may therefore have an administrator
+// owner even when Git Bash chooses the user's own SID. For state files only,
+// also recognize that group when the current token can set it as an owner.
+// The DACL must still grant access exclusively to this user's SID.
+func eligibleFileOwner(owner *windows.SID) bool {
+	token := windows.GetCurrentProcessToken()
+	if !owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) || !token.IsElevated() {
+		return false
+	}
+	groups, err := token.GetTokenGroups()
+	if err != nil {
+		return false
+	}
+	for _, group := range groups.AllGroups() {
+		if group.Sid.Equals(owner) {
+			const required = windows.SE_GROUP_ENABLED | windows.SE_GROUP_OWNER
+			return group.Attributes&(required|windows.SE_GROUP_USE_FOR_DENY_ONLY) == required
+		}
+	}
+	return false
+}
+
+// AllowsSID identifies a plain allow entry for the specified Windows user.
+// Other entry types can have different layouts, so check the type first.
+func AllowsSID(ace *windows.ACCESS_ALLOWED_ACE, sid *windows.SID) bool {
+	if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
+		return false
+	}
+	grantee := (*windows.SID)(unsafe.Pointer(&ace.SidStart)) //nolint:gosec // GetAce embeds the variable-length SID at SidStart.
+	return grantee.Equals(sid)
 }
 
 func checkHandle(h windows.Handle, dir bool) error {
@@ -186,8 +219,14 @@ func checkHandle(h windows.Handle, dir bool) error {
 		return err
 	}
 	owner, _, err := sd.Owner()
-	if err != nil || owner == nil || !tokenOwns(owner, sid) {
-		return errors.New("private state belongs to another account")
+	if err != nil || owner == nil {
+		return errors.New("private state has no verified owner")
+	}
+	if !tokenOwns(owner, sid) && (dir || !eligibleFileOwner(owner)) {
+		if dir {
+			return errors.New("private directory belongs to another account")
+		}
+		return errors.New("private file belongs to another account")
 	}
 	acl, _, err := sd.DACL()
 	if err != nil || acl == nil || acl.AceCount == 0 {
@@ -202,7 +241,7 @@ func checkHandle(h windows.Handle, dir bool) error {
 		if err := windows.GetAce(acl, i, &ace); err != nil {
 			return err
 		}
-		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || !(*windows.SID)(unsafe.Pointer(&ace.SidStart)).Equals(sid) {
+		if !AllowsSID(ace, sid) {
 			return errors.New("private state must grant access only to the current account")
 		}
 		flags := ace.Header.AceFlags

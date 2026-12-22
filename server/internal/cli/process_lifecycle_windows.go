@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -74,7 +75,7 @@ func manageProcess(ctx context.Context, target processTarget) (context.Context, 
 		return ctx, nil, err
 	}
 	lockPath := target.lock
-	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := privatefs.OpenNoFollow(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -185,7 +186,7 @@ func (snapshot processSnapshot) stop(ctx context.Context, pid int, _ func() bool
 		return fmt.Errorf("read the private shutdown record: %w", snapshot.err)
 	}
 	id := snapshot.identity
-	if pid <= 0 || id.PID != pid || id.Created == 0 || id.Address != snapshot.target.address {
+	if pid <= 0 || uint64(pid) > math.MaxUint32 || id.PID != pid || id.Created == 0 || id.Address != snapshot.target.address {
 		return fmt.Errorf("no matching shutdown record for process %d", pid)
 	}
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, uint32(pid))
@@ -272,14 +273,16 @@ func checkStopEvent(event windows.Handle, sid *windows.SID) error {
 	if err := windows.GetAce(dacl, 0, &ace); err != nil {
 		return fmt.Errorf("read the shutdown event permissions: %w", err)
 	}
-	if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Header.AceFlags != 0 ||
-		ace.Mask != windows.EVENT_ALL_ACCESS || !(*windows.SID)(unsafe.Pointer(&ace.SidStart)).Equals(sid) {
+	if ace.Header.AceFlags != 0 || ace.Mask != windows.EVENT_ALL_ACCESS || !privatefs.AllowsSID(ace, sid) {
 		return fmt.Errorf("the shutdown event permissions do not match the current user")
 	}
 	return nil
 }
 
 func watchProcess(pid int) (runs func() bool, closeWatch func()) {
+	if pid <= 0 || uint64(pid) > math.MaxUint32 {
+		return func() bool { return false }, func() {}
+	}
 	h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
 	if err != nil {
 		return func() bool { return errors.Is(err, windows.ERROR_ACCESS_DENIED) }, func() {}

@@ -1,3 +1,5 @@
+//go:build !windows
+
 // Package launchertest is the launcher kit: one suite every launcher passes, built in or
 // external, so "does my launcher work?" has an answer that doesn't depend on reading
 // Aboard's code. It starts a stand-in for a harness (a shell script that records its

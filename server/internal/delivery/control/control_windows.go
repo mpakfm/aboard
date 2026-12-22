@@ -261,11 +261,7 @@ func checkPipe(conn net.Conn, sid *windows.SID) error {
 	if err := windows.GetAce(dacl, 0, &ace); err != nil {
 		return fmt.Errorf("read the pipe ACL entry: %w", err)
 	}
-	if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
-		return errors.New("the pipe ACL entry must grant access to its owner")
-	}
-	grantee := (*windows.SID)(unsafe.Pointer(&ace.SidStart)) //nolint:gosec // GetAce embeds the SID at SidStart.
-	if !grantee.Equals(sid) {
+	if !privatefs.AllowsSID(ace, sid) {
 		return errors.New("the pipe ACL must grant access only to its owner")
 	}
 	return nil

@@ -45,7 +45,7 @@ func lookup(pid int) (info, error) {
 	start := int64(creation.HighDateTime)<<32 | int64(creation.LowDateTime)
 
 	var basic windows.PROCESS_BASIC_INFORMATION
-	if err := windows.NtQueryInformationProcess(handle, windows.ProcessBasicInformation, unsafe.Pointer(&basic), uint32(unsafe.Sizeof(basic)), nil); err != nil {
+	if err := windows.NtQueryInformationProcess(handle, windows.ProcessBasicInformation, unsafe.Pointer(&basic), uint32(unsafe.Sizeof(basic)), nil); err != nil { //nolint:gosec // Provide the native structure and its exact buffer size.
 		return info{}, fmt.Errorf("read process %d parent: %w", pid, err)
 	}
 	name, err := imageName(handle)
@@ -58,11 +58,11 @@ func lookup(pid int) (info, error) {
 func imageName(handle windows.Handle) (string, error) {
 	var short [windows.MAX_PATH]uint16
 	path := short[:]
-	size := uint32(len(path))
+	size := uint32(windows.MAX_PATH)
 	err := windows.QueryFullProcessImageName(handle, 0, &path[0], &size)
 	if errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) {
 		path = make([]uint16, windows.MAX_LONG_PATH)
-		size = uint32(len(path))
+		size = windows.MAX_LONG_PATH
 		err = windows.QueryFullProcessImageName(handle, 0, &path[0], &size)
 	}
 	if err != nil {
