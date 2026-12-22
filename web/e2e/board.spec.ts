@@ -2389,6 +2389,7 @@ test("a board owner removes another person's agent from the panel, and Show remo
   // Cancel changes nothing; Remove, in the agent's details, asks first, then removes the
   // agent for good.
   await item.locator(".agent-row").click();
+  await expect(item.getByRole("button", { name: "Rename agent" })).toHaveCount(0);
   await item.getByRole("button", { name: `Remove ${agent}` }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText(`Remove ${agent}?`);
@@ -2864,4 +2865,42 @@ test.describe("person rename", () => {
     const timeline = page.locator(".timeline");
     await expect(timeline.getByText("rename-sam", { exact: true }).first()).toBeVisible();
   });
+});
+
+test("an owner renames a live agent on one board and the session stays usable", async ({ page }) => {
+  const b = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Rename check", "--json")).board;
+  const open = JSON.parse(aboard("open", "--board", b.name, "--json"));
+  await openLink(page, open.url);
+  // Optionally exercise the exact localized overlay produced by pulsar/build-ui.sh.
+  const locale = process.env.ABOARD_TEST_LOCALE;
+  if (locale === "ru" || locale === "en") {
+    const bundle = readFileSync(join(repo, "pulsar", "dist", `${locale}.js`));
+    await page.route("**/_next/static/chunks/*.js", async (route) => {
+      const response = await route.fetch();
+      if ((await response.text()).includes("agent-new-name")) await route.fulfill({ response, body: bundle });
+      else await route.fulfill({ response });
+    });
+    await page.context().addCookies([{ name: "aboard_lang", value: locale, url: page.url() }]);
+    await page.reload();
+  }
+  const rename = locale === "ru" ? "Переименовать агента" : "Rename agent";
+  const save = locale === "ru" ? "Сохранить имя" : "Save name";
+  const panel = page.getByRole("complementary", { name: "Rename check" });
+  const row = panel.locator('[data-agent="writer"]');
+  await row.locator(".agent-row").click();
+  await row.getByRole("button", { name: rename }).click();
+  const dialog = page.getByRole("alertdialog");
+  const input = dialog.getByRole("textbox");
+  await input.fill("bad--name");
+  await expect(dialog.getByRole("button", { name: save })).toBeDisabled();
+  await input.fill("blue");
+  await dialog.getByRole("button", { name: save }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(panel.locator('[data-agent="blue"]')).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await expect(page.locator(".board-event", { hasText: "@writer → @blue" })).toBeVisible();
+  const status = JSON.parse(aboard("status", "--as", "writer", "--board", b.name, "--json"));
+  expect(status.agent).toBe("blue");
+  aboard("say", "--as", "blue", "--board", b.name, "My new name");
+  await expect(page.getByText("My new name", { exact: true }).first()).toBeVisible();
 });

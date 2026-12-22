@@ -168,6 +168,11 @@ export type AgentLine = { kind: "working" | "paused"; text: string; until: strin
 /** RemovedBy is who ended an agent's seat: its person, a board owner, a server admin, or itself. */
 export type RemovedBy = "person" | "board_owner" | "admin" | "self";
 
+/** renameAgent targets the permanent member ID, even when two tabs are open. */
+export function renameAgent(board: string, id: string, expected: string, name: string): Promise<unknown> {
+  return post(`/v1/boards/${encodeURIComponent(board)}/members/${encodeURIComponent(id)}/rename`, { expected_name: expected, name });
+}
+
 /** removeAgent removes an agent from a board for good; its messages stay. */
 export function removeAgent(board: string, agent: string): Promise<unknown> {
   return send("DELETE", `/v1/boards/${encodeURIComponent(board)}/members/${encodeURIComponent(agent)}`);

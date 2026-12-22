@@ -256,6 +256,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
     const remembered = rememberedHead(b.id);
     const reacted = new Set<string>();
     const renamed = new Set<string>();
+    const renamedAgents = new Set<string>();
     for (;;) {
       const page = await get<EventPage>(`${path}/events`, { after: chain.current.lastSeq, limit: EVENT_PAGE });
       if (!live.current) return;
@@ -272,6 +273,10 @@ export function useBoard(name: string, filter: Filter): BoardState {
       const shown = page.events.filter((e) => e.type !== "message.posted" && !e.type.startsWith("joincode.") && !isReaction(e));
       if (shown.length > 0) setEvents((es) => [...es, ...shown]);
       for (const e of page.events) {
+        if (e.type === "agent.renamed") {
+          const before = (e.data as { before?: string } | undefined)?.before;
+          if (before) renamedAgents.add(before);
+        }
         if (e.type === "person.renamed") {
           const before = (e.data as { before?: string } | undefined)?.before;
           if (before) renamed.add(before);
@@ -296,6 +301,8 @@ export function useBoard(name: string, filter: Filter): BoardState {
     // Rename events refresh author projections of loaded messages from the API; bodies
     // and hashed event actors remain exactly as recorded.
     for (const m of knownRef.current) {
+      if ((m.from.kind === "agent" && renamedAgents.has(m.from.name)) ||
+          m.to.some((to) => to.startsWith("@") && renamedAgents.has(to.slice(1)))) reacted.add(m.id);
       if ((m.from.kind === "human" && renamed.size > 0) || (m.from.owner && renamed.has(m.from.owner))) reacted.add(m.id);
     }
     // A changed loaded message is read again, keeping the API authoritative.
