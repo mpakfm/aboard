@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -248,49 +249,58 @@ func (e *env) kitStart(p support.Profile, id, source string, base []string) *kit
 	return s
 }
 
-// kitStartIn starts a session whose session-start hook runs under a harness process of
-// its own (e2e/fakeharness), and returns that process, which a test can kill as a crash
-// would.
-func (e *env) kitStartIn(p support.Profile, id string) (*kitSession, *exec.Cmd) {
-	e.t.Helper()
-	h, _ := p.Hook("session-start")
-	s := &kitSession{session: &session{e: e, harness: p.Harness, id: id}, p: p}
-	extra := []string{}
-	envFile := filepath.Join(e.home, "env-file-"+id)
-	switch p.Identity.Kind {
-	case "env":
-		s.vars = []string{p.Identity.Env + "=" + id}
-		if p.Identity.RootEnv != "" {
-			s.vars = append(s.vars, p.Identity.RootEnv+"="+id)
-		}
-		extra = s.vars
-	case "hook":
-		extra = []string{p.Identity.EnvFile + "=" + envFile}
-	default:
-		e.t.Fatalf("the kit has no driver for identity kind %q yet", p.Identity.Kind)
+const killedSessionVar = "ABOARD_E2E_KILLED_SESSION"
+
+// TestHelperRunsKitSession runs both the registration and the waiting hook
+// under one killable parent. Running the wait under the outer test instead
+// makes it look like a late hook from a different harness process.
+func TestHelperRunsKitSession(t *testing.T) {
+	id := os.Getenv(killedSessionVar)
+	if id == "" {
+		t.Skip("only run as the KilledSession harness")
 	}
-	cmd := exec.Command(fakeHarness, e.bin, "hook", p.Harness, h.Run)
-	cmd.Dir = e.dir
-	cmd.Env = append(slices.Clone(e.vars), extra...)
-	cmd.Stdin = strings.NewReader(hookInput(id, h.Event, `"source":"startup"`))
+	p := kitProfiles(t)[0]
+	e := &env{t: t, bin: binary, home: os.Getenv("HOME"), dir: os.Getenv("ABOARD_E2E_PROJECT"), vars: os.Environ()}
+	s := e.kitStart(p, id, "startup", nil)
+	var w *proc
+	if p.WaitsForIdle() {
+		// If the outer test aborts before sending the message, its cleanup
+		// kills this process. The waiting hook must stop with us too.
+		s.vars = append(s.vars, exitWithVar+"="+strconv.Itoa(os.Getpid()))
+		w = s.idle()
+	}
+	fmt.Println("ready")
+	if p.WaitsForIdle() {
+		fmt.Printf("bundle %q\n", s.nextBundle(w, 10*time.Second))
+	}
+	// The outer test kills this process without giving the session an end hook.
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+// kitStartIn starts the crash-test harness and returns a reader for its first bundle.
+func (e *env) kitStartIn(p support.Profile, id string) (*exec.Cmd, *bufio.Reader) {
+	e.t.Helper()
+	cmd := exec.CommandContext(e.t.Context(), os.Args[0], "-test.run=^TestHelperRunsKitSession$", "-test.timeout=1m") //nolint:gosec // this test binary
+	cmd.Env = append(slices.Clone(e.vars), builtVar+"="+filepath.Dir(e.bin),
+		"HARNESS="+p.Harness, killedSessionVar+"="+id, "ABOARD_E2E_PROJECT="+e.dir)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		e.t.Fatal(err)
+	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		e.t.Fatal(err)
 	}
-	e.t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	line, err := bufio.NewReader(out).ReadString('\n')
-	if err != nil || strings.TrimSpace(line) != "exit 0" {
-		e.t.Fatalf("session-start hook under the harness: %q %v\n%s", line, err, stderr.String())
+	e.t.Cleanup(func() { _ = in.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	reader := bufio.NewReader(out)
+	if line, err := reader.ReadString('\n'); err != nil || line != "ready\n" {
+		e.t.Fatalf("starting the harness process: %q, %v", line, err)
 	}
-	if p.Identity.Kind == "hook" {
-		s.vars = applyEnvFile(e.t, envFile, nil)
-	}
-	return s, cmd
+	return cmd, reader
 }
 
 // applyEnvFile applies the export and unset lines of a session's environment file to
@@ -1310,12 +1320,18 @@ func kitKilledSession(t *testing.T, p support.Profile) {
 	// The harness process starts the session again, so it is the process the daemon
 	// watches: a command run in the session (aboard join) registers the session with the
 	// process it runs under, which here is the test.
-	s, harnessProc := e.kitStartIn(p, first.id)
+	harnessProc, reader := e.kitStartIn(p, first.id)
 	var seq int
 	if p.WaitsForIdle() {
-		w := s.idle()
 		seq = writerSays(t, e, "please review")
-		s.nextBundle(w, 10*time.Second)
+		line, err := reader.ReadString('\n')
+		if err != nil || !strings.HasPrefix(line, "bundle ") {
+			t.Fatalf("waiting hook under the harness: %q, %v", line, err)
+		}
+		body, err := strconv.Unquote(strings.TrimSpace(strings.TrimPrefix(line, "bundle ")))
+		if err != nil || !strings.Contains(body, "please review") || !strings.Contains(body, `seq="`+strconv.Itoa(seq)+`"`) {
+			t.Fatalf("the harness did not receive the original bundle: %q, %v", line, err)
+		}
 	}
 	if err := harnessProc.Process.Kill(); err != nil {
 		t.Fatal(err)
