@@ -18,6 +18,8 @@ instead: global Codex setup writes the skill to `~/.agents/skills`, outside the 
 ## Windows Codex Desktop pilot (team fork)
 
 - [ ] Follow the [two-chat protocol](../pulsar/windows/codex-desktop.md) on native Windows. Record both app and CLI versions. Verify the destination before sending any board content. Stop if the supported interface cannot identify the live root thread.
+- [ ] In a disposable account, check project-scoped `setup` and repeated `setup --continue`. Declining permissions must leave global skills, hooks and rules unchanged. Reopen A even when B was last active.
+- [ ] Start the shared app-server from the first CLI inside a Windows job. Attach B outside the group. Verify B still responds after A exits and, in a separate run, after `swarm down` for A.
 - [ ] On a checked pilot package, verify the reply in the original board thread, restart, more than an hour idle, and [W1–W12](../pulsar/windows/acceptance.md). Check Claude Code on the same build. Record CLI and ACP separately.
 
 ## Quickstart ([docs/quickstart.mdx](../docs/quickstart.mdx))
