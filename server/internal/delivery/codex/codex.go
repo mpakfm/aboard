@@ -150,14 +150,14 @@ func (a *Adapter) validate(ctx context.Context, threadID, home string) error {
 		return err
 	}
 	if thread.ParentThreadID != nil && *thread.ParentThreadID != "" {
-		return fmt.Errorf("%w: parent thread %s", delivery.ErrSubAgent, *thread.ParentThreadID)
+		return fmt.Errorf("%w: parent thread present", delivery.ErrSubAgent)
 	}
 	// A spawned thread read from disk can have no parentThreadId; its source says
 	// {"subAgent": {...}}.
 	var source map[string]json.RawMessage
 	if json.Unmarshal(thread.Source, &source) == nil {
 		if _, ok := source["subAgent"]; ok {
-			return fmt.Errorf("%w: source %s", delivery.ErrSubAgent, thread.Source)
+			return fmt.Errorf("%w: sub-agent source", delivery.ErrSubAgent)
 		}
 	}
 	if thread.ThreadSource != nil && *thread.ThreadSource == "subagent" {
@@ -201,15 +201,15 @@ func (a *Adapter) readThread(ctx context.Context, threadID, home string) (*threa
 	if resp.Error != nil {
 		msg := strings.ToLower(resp.Error.Message)
 		if strings.Contains(msg, "thread not loaded") || strings.Contains(msg, "not found") || strings.Contains(msg, "invalid thread id") {
-			return nil, fmt.Errorf("%w: %s", delivery.ErrTargetAbsent, resp.Error.Message)
+			return nil, fmt.Errorf("codex app-server thread/read: %w (code %d)", delivery.ErrTargetAbsent, resp.Error.Code)
 		}
-		return nil, fmt.Errorf("codex app-server thread/read: %s (code %d)", resp.Error.Message, resp.Error.Code)
+		return nil, fmt.Errorf("codex app-server thread/read failed (code %d)", resp.Error.Code)
 	}
 	var result struct {
 		Thread *thread `json:"thread"`
 	}
 	if err := json.Unmarshal(resp.Result, &result); err != nil || result.Thread == nil {
-		return nil, fmt.Errorf("codex app-server thread/read: unexpected answer %.200s", resp.Result)
+		return nil, errors.New("codex app-server thread/read: unexpected answer")
 	}
 	if result.Thread.ID == "" || result.Thread.ID != threadID {
 		return nil, errors.New("codex app-server thread/read: response thread ID does not match the request")
@@ -237,8 +237,7 @@ func (a *Adapter) callAppServer(ctx context.Context, home, dir, method string, p
 	if err != nil {
 		return nil, fmt.Errorf("codex app-server: %w", err)
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &limited{buf: &stderr, max: 4096}
+	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start codex app-server: %w", err)
 	}
@@ -268,7 +267,7 @@ func (a *Adapter) callAppServer(ctx context.Context, home, dir, method string, p
 		if err := lines.Err(); err != nil {
 			return nil, fmt.Errorf("codex app-server %s: %w", method, err)
 		}
-		return nil, fmt.Errorf("codex app-server ended before answering %s: %s", method, firstLine(stderr.String()))
+		return nil, fmt.Errorf("codex app-server ended before answering %s", method)
 	}
 
 	version := a.ClientVersion
@@ -282,7 +281,7 @@ func (a *Adapter) callAppServer(ctx context.Context, home, dir, method string, p
 		return nil, err
 	}
 	if init.Error != nil {
-		return nil, fmt.Errorf("codex app-server initialize: %s (code %d)", init.Error.Message, init.Error.Code)
+		return nil, fmt.Errorf("codex app-server initialize failed (code %d)", init.Error.Code)
 	}
 	if err := enc.Encode(rpcRequest{Method: "initialized"}); err != nil {
 		return nil, fmt.Errorf("codex app-server initialized: %w", err)

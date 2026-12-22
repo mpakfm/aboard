@@ -286,6 +286,32 @@ func TestCodexAcceptsSavedRootThreadForCLI(t *testing.T) {
 	}
 }
 
+func TestCodexValidationOmitsAppServerOutput(t *testing.T) {
+	home := t.TempDir()
+	for _, tt := range []struct {
+		name, marker string
+	}{
+		{"early exit", "thread not found in CODEX_HOME"},
+		{"rpc error", "invalid thread entry in FAKE_CODEX_THREADS"},
+		{"source", "synthetic-parent-thread"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			switch tt.name {
+			case "early exit":
+				t.Setenv("FAKE_CODEX_EXPECT_HOME", t.TempDir())
+			case "rpc error":
+				strictFixture(t, map[string]any{chatA: nil})
+			case "source":
+				strictFixture(t, map[string]any{chatA: map[string]string{"parent": tt.marker}})
+			}
+			err := (&Adapter{}).validate(t.Context(), chatA, home)
+			if err == nil || strings.Contains(err.Error(), tt.marker) {
+				t.Fatal("expected a validation error without the app-server output")
+			}
+		})
+	}
+}
+
 func TestCodexQueueDoesNotDiscloseMessageFromStderr(t *testing.T) {
 	home := t.TempDir()
 	strictFixture(t, map[string]any{chatA: map[string]string{"home": home}})
