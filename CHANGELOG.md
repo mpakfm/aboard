@@ -18,8 +18,7 @@ delivery daemons, harness adapters) and whether it is additive.
 
 ### Release notes
 
-The release job
-publishes a version's section as its release notes. How releases are cut is in
+The release job publishes a version's section as its release notes. How releases are cut is in
 [engineering/release.md](engineering/release.md).
 
 ## 0.1.7+mpakfm.3
