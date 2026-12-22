@@ -135,8 +135,11 @@ func (l *Listener) finishClose(pending []pipeAccept) {
 	// still reserves the name. This anonymous local client sends no data
 	// and the closed queue discards the connection. Keep the client open
 	// until the accept loop exits, or Windows can report ERROR_NO_DATA.
+	retry := 100 * time.Millisecond
 	for l.drained.Err() == nil {
-		wake, err := winio.DialPipeAccess(l.drained, l.l.Addr().String(), pipeAccess)
+		ctx, cancel := context.WithTimeout(l.drained, pipeDialTimeout)
+		wake, err := winio.DialPipeAccess(ctx, l.l.Addr().String(), pipeAccess)
+		cancel() // Only bound the dial. The open client stays until Accept exits.
 		if err == nil {
 			<-l.drained.Done()
 			_ = wake.Close()
@@ -145,7 +148,8 @@ func (l *Listener) finishClose(pending []pipeAccept) {
 		// Dial errors do not establish that the pending Accept finished.
 		select {
 		case <-l.drained.Done():
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(retry):
+			retry = min(2*retry, 5*time.Second)
 		}
 	}
 	l.closeErr = l.l.Close()
