@@ -1066,6 +1066,14 @@ minutes after the message it should have answered. Checked while finding it: pee
 messages announced mid-turn that seemed hours late had all been shown to the agent by
 `aboard read` as they arrived, which is why they woke nothing; that is unchanged.
 
+**D226. An agent's address belongs to one board membership (team fork).**
+A rename applies to the member ID and checks the expected current name.
+The person who owns that seat or the seat itself can act. Keep old names
+reserved for that ID, including after removal. Continue to route addressed
+mail to that same seat while active. New joins, including generated names,
+must skip these reservations. The event records both names without rewriting
+the chain. See [the design and acceptance cases](agent-rename.md).
+
 **Team fork: an ask to a person is private on every board (refines D208).**
 Bind the entire thread to the immutable addressee and the requesting seat. The
 requester gets status and the decision needed to continue. Only the person asked

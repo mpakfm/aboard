@@ -333,8 +333,11 @@ func (d *Daemon) resolveJournal(ctx context.Context) (map[AgentKey]string, []Bin
 			blocked[b.Agent.Key()] = reason
 			d.log.Warn("resolve journal seat", "server", b.Agent.Server, "board", b.Agent.Board, "agent", b.Agent.Name, "error", err)
 		} else if b.Agent.MemberID != "" && resolved != b.Agent {
+			// Updating an existing seat's display name must not replace the
+			// session's other boards or advance this credential generation.
 			b.Agent = resolved
-			if err := d.cfg.Journal.Bind(ctx, b); err != nil {
+			b.RetainSiblings = multiSeatEnabled
+			if _, err := d.cfg.Journal.BindGeneration(ctx, b, false); err != nil {
 				return nil, nil, fmt.Errorf("refresh restored seat metadata: %w", err)
 			}
 		}

@@ -742,7 +742,11 @@ func (t *tx) RenameHuman(id, name string) error {
 	if err := t.queryRow("SELECT count(*) FROM members x WHERE x.name = ? AND x.kind != 'human' AND x.board_id IN (SELECT board_id FROM members WHERE human_id = ? AND kind = 'human')", name, id).Scan(&ownAgents); err != nil {
 		return err
 	}
-	if collisions+ownAgents > 0 {
+	var aliases int
+	if err := t.queryRow("SELECT count(*) FROM agent_names WHERE name = ? AND board_id IN (SELECT board_id FROM members WHERE human_id = ? AND kind = 'human')", name, id).Scan(&aliases); err != nil {
+		return err
+	}
+	if collisions+ownAgents+aliases > 0 {
 		return board.HandleTaken(name)
 	}
 	for _, handle := range []string{h.Name, name} {

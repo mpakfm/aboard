@@ -5,6 +5,7 @@
 > This fork of [leonidas1712/aboard v0.1.7](https://github.com/leonidas1712/aboard/tree/v0.1.7)
 > adds a Russian and English UI, optional [passkeys and Web Push](pulsar/browser-api.md),
 > and [private asks to people](pulsar/private-asks.md) on every board.
+> The development branch adds [agent renaming on a single board](design/agent-rename.md) in the board view and CLI.
 > It also fixes a busy loop in the local delivery daemon (`58091294`).
 >
 > **Windows 10 and 11 x64** now run [Claude Code and Codex Desktop](pulsar/windows/README.md)

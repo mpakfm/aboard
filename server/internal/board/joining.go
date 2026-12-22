@@ -391,7 +391,7 @@ func (s *Service) Join(ctx context.Context, p Principal, in JoinInput) (Joined, 
 
 // seat makes a new agent of owner's person on b, in role, and records it.
 func (s *Service) seat(tx Tx, b *Board, owner Member, ownerName string, in JoinInput, role string, keyID, codeID *string, now time.Time, extra map[string]any) (Joined, error) {
-	taken := func(n string) bool { _, err := tx.MemberByName(b.ID, n); return err == nil }
+	taken := func(n string) bool { _, err := tx.MemberByAddress(b.ID, n); return err == nil }
 	name := in.Name
 	switch {
 	case name != "" && taken(name):
@@ -580,7 +580,7 @@ func (s *Service) guestOnBoard(tx Tx, b *Board, guest Human, codeID *string, now
 	}
 	m = Member{
 		BoardID: b.ID, Kind: "human", HumanID: guest.ID, Access: rules.AccessMember, Status: StatusActive, JoinedAt: stamp(now),
-		Name:       rules.AllocateName(guest.Name, func(n string) bool { _, err := tx.MemberByName(b.ID, n); return err == nil }),
+		Name:       rules.AllocateName(guest.Name, func(n string) bool { _, err := tx.MemberByAddress(b.ID, n); return err == nil }),
 		PersonRole: ServerGuest,
 	}
 	if m.ID, err = s.gen.ID("mem", now); err != nil {

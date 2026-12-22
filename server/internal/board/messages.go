@@ -203,12 +203,14 @@ func checkTargets(tx ReadTx, b Board, to []string) ([]string, error) {
 			return nil, apierr.New(http.StatusUnprocessableEntity, "invalid_target",
 				"all already includes everyone, so it can't be combined with other targets.", "Use --to all on its own.")
 		case kind == rules.TargetName:
-			if _, err := tx.MemberByName(b.ID, v); errors.Is(err, ErrNotFound) {
+			m, err := tx.MemberByAddress(b.ID, v)
+			if errors.Is(err, ErrNotFound) || (err == nil && m.Name != v && m.Status != StatusActive) {
 				return nil, apierr.New(http.StatusUnprocessableEntity, "unknown_recipient",
 					fmt.Sprintf("No one on this board is called %q.", v), "Run aboard read to see who is posting here.")
 			} else if err != nil {
 				return nil, err
 			}
+			t = "@" + m.Name
 		case kind == rules.TargetOwner:
 			owner, err := tx.MemberByName(b.ID, v)
 			if errors.Is(err, ErrNotFound) || (err == nil && (owner.Kind != "human" || owner.Status != StatusActive)) {

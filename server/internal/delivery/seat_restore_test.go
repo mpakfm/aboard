@@ -230,3 +230,27 @@ func TestBindRejectsAMemberIDThatDoesNotMatchItsToken(t *testing.T) {
 		t.Fatalf("mismatch bound a seat: %+v", seats)
 	}
 }
+
+func TestAgentRenameRestartPreservesOtherBoard(t *testing.T) {
+	r := newRig(t)
+	a, b := reviewer, reviewer
+	b.Board, b.MemberID = "other", "mem_other"
+	r.bind("codex", "rename", a)
+	r.bind("codex", "rename", b)
+	r.stop()
+	r.resolve = func(_ context.Context, ref delivery.AgentRef) (delivery.AgentRef, error) {
+		if ref.Key() == a.Key() {
+			ref.Name = "blue"
+		}
+		return ref, nil
+	}
+	r.start()
+	refs := r.ok(delivery.Request{Op: delivery.OpAgents, Harness: "codex", Session: "rename"}).Agents
+	got := map[delivery.AgentKey]string{}
+	for _, ref := range refs {
+		got[ref.Key()] = ref.Name
+	}
+	if len(got) != 2 || got[a.Key()] != "blue" || got[b.Key()] != b.Name {
+		t.Fatalf("restart lost a seat: %+v", refs)
+	}
+}

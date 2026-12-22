@@ -3168,6 +3168,17 @@ $defs:
       board: { type: string }
       person: { $ref: openapi.yaml#/components/schemas/BoardPerson }
 
+  # ---------- aboard agent rename @old new --board B ----------
+  AgentRenameOutput:
+    description: |
+      Change the address of one agent on one active board. A person uses their
+      own key for an agent they own. An agent session uses its own credential
+      only for itself. The command resolves the current name to an immutable
+      member ID and submits the expected name. A changed name, taken name
+      or missing authority is an error. Repeating the current name succeeds
+      with changed=false. Exit 0 on success, 1 on refusal, 2 for usage.
+    $ref: openapi.yaml#/components/schemas/AgentRenameResult
+
   # ---------- aboard agent remove <name> [--board B] [--server URL] ----------
   AgentRemoveOutput:
     description: |

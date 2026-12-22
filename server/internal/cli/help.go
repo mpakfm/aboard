@@ -774,12 +774,15 @@ func helpText(templates string) []commandHelp {
 		},
 		{
 			Name: "agent", Group: groupBoard,
-			Summary: "Remove agents, one at a time or those disconnected for a while",
+			Summary: "Rename an agent or remove agents from a board",
 			Usage: []string{
+				"aboard agent rename @old new --board NAME [--server URL] [--json]",
 				"aboard agent remove <name> [--board NAME [--server URL]] [--json]",
 				"aboard agent prune [--disconnected-for 7d] [--all] [--dry-run] [--yes] [--server URL] [--json]",
 			},
-			Description: "remove takes one agent off a board for good, like leaving a group chat: its token stops working at once, " +
+			Description: "rename changes one of your agents on one board. In a session it uses the agent's own token and can rename only that agent. " +
+				"Use up to 40 lowercase letters, digits and single dashes. The old address stays reserved and still receives messages. History and access stay with the agent.\n\n" +
+				"remove takes one agent off a board for good, like leaving a group chat: its token stops working at once, " +
 				"so its sessions can't read or post there any more, and its messages stay on the board. A removed agent never comes back, " +
 				"even if its person is added to the board again; a new agent of theirs is a new seat with another name. " +
 				"You remove your own agents on any board; a board's owners remove anyone's agents on it; a server admin removes any agent, " +
@@ -790,7 +793,7 @@ func helpText(templates string) []commandHelp {
 				"with --all, a server admin covers every agent on the server. Nothing is removed for being away without someone asking.\n\n" +
 				"Other people management commands remain person-only inside an agent session. An agent leaves its own seat with aboard leave.",
 			Flags: []helpFlag{
-				{"--board", "NAME", "remove: the board, by name, or by id for a private board a server admin isn't on. Default: the sole readable active board on the selected server."},
+				{"--board", "NAME", "Required for rename. For remove, the board, by name, or by id for a private board a server admin isn't on. Default: the sole readable active board on the selected server."},
 				{"--server", "URL", "The issuer by name or URL; with remove, name --board as well."},
 				{"--disconnected-for", "TIME", "prune: how long an agent must have been disconnected, such as 7d, 2w or 36h; at least 1h. Default: 7d."},
 				{"--all", "", "prune: every agent on the server, not only yours. For server admins."},
@@ -799,6 +802,7 @@ func helpText(templates string) []commandHelp {
 				flagJSON,
 			},
 			Examples: []helpExample{
+				{"aboard agent rename @claude-3 reviewer --board qa-round", "Rename your agent on one board"},
 				{"aboard agent remove claude-3 --board qa-round", "Remove one agent from a board"},
 				{"aboard agent prune", "Remove your agents disconnected for a week, after a yes"},
 				{"aboard agent prune --disconnected-for 2w --dry-run", "List your agents disconnected for two weeks"},

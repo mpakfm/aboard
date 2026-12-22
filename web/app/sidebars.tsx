@@ -19,6 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { ApiError, type Board, type DeliveryWarning, type MidturnPolicy, type Member, type MemberRef, type Message, type Task, addedBy, isArchived, setDelivery } from "./api";
 import { AgentMark } from "./agent-mark";
+import { RenameAgent } from "./agent-rename";
 import { RemoveAgent, RemovedAgents } from "./agent-removal";
 import { attentionCount } from "./asks";
 import { useRepliesWaitingCount } from "./inbox-replies";
@@ -433,6 +434,7 @@ function WhosHere({ board, members, me, meId, from, onPick, onRemoved, identity,
               agent={a}
               board={board?.name}
               mine={meId !== null && a.owner_id === meId}
+              archived={isArchived(board)}
               roleCharter={board?.roles[a.role ?? ""]?.charter}
               showOwner={showOwner}
               picked={from === a.name}
@@ -496,6 +498,7 @@ function AgentItem({
   agent,
   board,
   mine,
+  archived,
   roleCharter,
   showOwner,
   picked,
@@ -514,6 +517,7 @@ function AgentItem({
   board?: string;
   /** mine is true for the person's own agent, whose delivery mode they may change. */
   mine: boolean;
+  archived: boolean;
   roleCharter?: string;
   showOwner: boolean;
   picked: boolean;
@@ -597,6 +601,7 @@ function AgentItem({
             <span>{status.sentence}</span>
           </p>
           <AgentDetails agent={agent} board={board} mine={mine} roleCharter={roleCharter} showOwner={showOwner} />
+          {mine && !archived && board && <RenameAgent board={board} agent={agent} refresh={onRemoved} />}
           {agent.can_remove === true && board && <RemoveAgent board={board} agent={agent} onRemoved={onRemoved} />}
           <div className="flex flex-col gap-1 border-t border-rule pt-2 text-meta">
             {latest ? (

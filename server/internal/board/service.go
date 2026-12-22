@@ -198,8 +198,8 @@ func seatOf(tx ReadTx, agent Member) (Board, Member, error) {
 	if lifecycleOf(b) == LifecycleDeleted {
 		return Board{}, Member{}, apierr.BoardNotFound(b.Name)
 	}
-	me, err := tx.MemberByName(b.ID, agent.Name)
-	if errors.Is(err, ErrNotFound) || (err == nil && (me.ID != agent.ID || me.Status != StatusActive)) {
+	me, err := tx.MemberByID(agent.ID)
+	if errors.Is(err, ErrNotFound) || (err == nil && (me.BoardID != b.ID || me.Kind != "agent" || me.HumanID != agent.HumanID || me.Status != StatusActive)) {
 		return Board{}, Member{}, apierr.BoardNotFound(b.Name)
 	}
 	if err != nil {

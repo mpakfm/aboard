@@ -197,9 +197,11 @@ const (
 // set (the mode is then focused); it only grows, so of two reads the one with the higher
 // revision is the newer.
 type HeldMode struct {
-	BoardID  string
-	Mode     Mode
-	Revision int64
+	// AgentName is display metadata from the same inbox, verified by member ID.
+	AgentName string
+	BoardID   string
+	Mode      Mode
+	Revision  int64
 	// MidturnPolicy is authoritative only for the fresh inbox read that carried it.
 	MidturnPolicy string
 }

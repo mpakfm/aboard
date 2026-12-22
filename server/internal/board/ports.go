@@ -133,6 +133,10 @@ type ReadTx interface {
 	HumanMember(boardID, humanID string) (Member, error)
 	// MemberByName finds a member of a board by name.
 	MemberByName(boardID, name string) (Member, error)
+	// MemberByAddress also checks reserved addresses for delivery and name allocation.
+	MemberByAddress(boardID, name string) (Member, error)
+	// AgentAliases resolves old names in a message in one read.
+	AgentAliases(boardID string, names []string) (map[string]string, error)
 	// Members lists a board's members in the order they joined.
 	Members(boardID string) ([]Member, error)
 	// StreamMembers returns identity, owner, status, cursor and presence only. It
@@ -243,6 +247,7 @@ type Tx interface {
 	// SetHumanRole sets a person's server role.
 	SetHumanRole(id, role string) error
 	RenameHuman(id, name string) error
+	RenameAgent(m Member, name string) error
 	// RemoveHuman marks a person removed from the server at a time, by an admin.
 	RemoveHuman(id, at, by string) error
 	// InsertAccessKey adds an access key.

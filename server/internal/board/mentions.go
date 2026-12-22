@@ -46,12 +46,37 @@ func resolveMentions(tx ReadTx, b Board, sender Member, to []string, body string
 		}
 		out = append(out, mn)
 	}
+	byName := make(map[string]Member, len(members))
+	for _, m := range members {
+		byName[m.Name] = m
+	}
+	var missing []string
 	for _, r := range refs {
+		if _, ok := byName[r.Name]; r.Name != "" && !ok {
+			missing = append(missing, r.Name)
+		}
+	}
+	if len(missing) > 0 {
+		aliases, err := tx.AgentAliases(b.ID, missing)
+		if err != nil {
+			return nil, err
+		}
+		for alias, name := range aliases {
+			byName[alias] = byName[name]
+		}
+	}
+	for _, r := range refs {
+		if r.Name != "" {
+			if m, ok := byName[r.Name]; ok {
+				add(m, r.Text)
+			}
+			continue
+		}
 		if _, ok := b.Roles[r.Role]; r.Role != "" && !ok {
 			continue
 		}
 		for _, m := range members {
-			if r.Name != "" && m.Name == r.Name || r.Role != "" && m.Role != nil && *m.Role == r.Role {
+			if r.Role != "" && m.Role != nil && *m.Role == r.Role {
 				add(m, r.Text)
 			}
 		}
