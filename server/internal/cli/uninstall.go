@@ -360,14 +360,10 @@ func (a *app) ownedData(name, scope, kind string) []byte {
 	return nil
 }
 
-// removeAboardEntries takes Aboard's hook entries for harness out of a hook settings
-// file, and the allow rule when one is given, keeping everything else as it was.
+// removeHookEntries takes the identified Aboard hooks out of a settings file,
+// and the allow rule when one is given, keeping everything else as it was.
 // Objects and lists left empty by that go too. empty is true when nothing is left in
 // the file.
-func removeAboardEntries(data []byte, name, allow string) (out []byte, changed, empty bool, err error) {
-	return removeHookEntries(data, allow, hookSelector(name, nil))
-}
-
 func removeHookEntries(data []byte, allow string, identify hookIdentity) (out []byte, changed, empty bool, err error) {
 	root, err := parseJSONObject(data)
 	if err != nil {

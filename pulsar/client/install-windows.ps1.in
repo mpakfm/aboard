@@ -28,6 +28,37 @@ function Get-PlainItem([string]$Path) {
     $item
 }
 
+function Assert-TrustedAcl([string]$Path, [bool]$InstallationDirectory) {
+    $descriptor = (Get-Acl -LiteralPath $Path).GetSecurityDescriptorBinaryForm()
+    $security = [Security.AccessControl.RawSecurityDescriptor]::new($descriptor, 0)
+    if ($null -eq $security.Owner -or $security.Owner.Value -notin $trustedOwners -or
+        $null -eq $security.DiscretionaryAcl) {
+        throw "Choose a private installation directory. The owner or permissions are unsafe at $Path."
+    }
+
+    # Ancestors must not allow strangers to rename children, change ownership,
+    # set reparse points or alter the ACL. Ordinary creation rights on ancestors
+    # are harmless once each chosen child is pinned and checked.
+    $unsafe = 0x500D0150
+    if ($InstallationDirectory) {
+        $unsafe = $unsafe -bor 0x6 # FILE_WRITE_DATA and FILE_APPEND_DATA
+    }
+    foreach ($entry in $security.DiscretionaryAcl) {
+        if ($entry -isnot [Security.AccessControl.QualifiedAce]) {
+            throw "Choose a private installation directory. Unrecognized permissions at $Path."
+        }
+        if ($entry.AceQualifier -ne [Security.AccessControl.AceQualifier]::AccessAllowed) {
+            continue
+        }
+        $inheritOnly = $entry.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly
+        if (($entry.AccessMask -band $unsafe) -and
+            ($InstallationDirectory -or !$inheritOnly) -and
+            $entry.SecurityIdentifier.Value -notin $trustedWriters) {
+            throw "Choose a private installation directory. Another account can write to or replace $Path."
+        }
+    }
+}
+
 function Get-AboardProcess([string]$Executable) {
     foreach ($client in @(Get-Process -Name 'aboard' -ErrorAction SilentlyContinue)) {
         if ($client.Path -eq $Executable) {
@@ -99,18 +130,6 @@ if ($directory -eq $PSScriptRoot.TrimEnd('\')) {
     throw 'Unpack the offline package in a directory separate from the installation.'
 }
 
-# Verify the whole existing path before creating directories. Do not follow links
-# in per-user or custom destinations.
-$components = $directory.Substring($root.Length).Split('\')
-$parent = $root
-foreach ($component in $components) {
-    $parent = Join-Path $parent $component
-    $item = Get-PlainItem $parent
-    if ($null -ne $item -and !$item.PSIsContainer) {
-        throw "The installation path contains a file at $parent."
-    }
-}
-
 $profiles = @($env:ABOARD_HOME, $env:CLAUDE_CONFIG_DIR, $env:CODEX_HOME)
 if ($env:LOCALAPPDATA) {
     $profiles += Join-Path $env:LOCALAPPDATA 'aboard'
@@ -130,19 +149,42 @@ foreach ($profileDirectory in $profiles) {
     }
 }
 
-$null = [IO.Directory]::CreateDirectory($directory)
-$destination = Join-Path $directory 'aboard.exe'
-$lockPath = Join-Path $directory '.aboard-install.lock'
-$null = Get-PlainItem $lockPath
-try {
-    $lock = [IO.FileStream]::new($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write,
-        [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
-} catch [IO.IOException] {
-    throw 'Cannot lock the installation directory. Wait for any other installer to finish and retry.'
+# SYSTEM, administrators and TrustedInstaller control Windows itself. The owner
+# and creator-owner entries only resolve to trusted owners in this directory tree.
+$currentSID = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$trustedOwners = @($currentSID, 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+$trustedWriters = $trustedOwners + @('S-1-3-0', 'S-1-3-4')
+
+if (!('AboardInstaller.Native' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace AboardInstaller {
+    public static class Native {
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool MoveFileEx(string source, string destination, uint flags);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeFileHandle CreateFile(string path, uint access, uint share,
+            System.IntPtr security, uint creation, uint flags, System.IntPtr template);
+
+        public static SafeFileHandle PinDirectory(string path) {
+            // Metadata access alone does not participate in delete sharing.
+            return CreateFile(path, 0x20081, 3, System.IntPtr.Zero, 3, 0x02200000, System.IntPtr.Zero);
+        }
+    }
+}
+'@
 }
 
+$destination = Join-Path $directory 'aboard.exe'
+$lockPath = Join-Path $directory '.aboard-install.lock'
 $staging = Join-Path $directory ('.aboard-stage-' + [guid]::NewGuid().ToString('N') + '.exe')
 $backup = Join-Path $directory ('.aboard-backup-' + [guid]::NewGuid().ToString('N') + '.exe')
+$pins = @()
+$lock = $null
+$locationPushed = $false
 $stagedFile = $null
 $installedFile = $null
 $previousDaemon = $null
@@ -150,9 +192,46 @@ $newDaemon = $null
 $activated = $false
 $keepBackup = $false
 try {
+    # Pin each checked directory open without delete sharing before descending
+    # into it, starting with the fixed drive. Never open through a junction.
+    $components = $directory.Substring($root.Length).Split('\')
+    $parent = $root
+    foreach ($component in (@('') + $components)) {
+        if ($component) {
+            $parent = Join-Path $parent $component
+            if ($null -eq (Get-PlainItem $parent)) {
+                $null = [IO.Directory]::CreateDirectory($parent)
+            }
+        }
+        $pin = [AboardInstaller.Native]::PinDirectory($parent)
+        $pins += $pin
+        $item = Get-PlainItem $parent
+        if ($pin.IsInvalid -or $null -eq $item -or !$item.PSIsContainer) {
+            throw "Cannot secure the installation path at $parent."
+        }
+        Assert-TrustedAcl $parent ($parent -eq $directory)
+    }
+    if ((Get-ChildItem -LiteralPath $directory -Force -Filter '*.dll') -or
+        (Get-PlainItem (Join-Path $directory 'aboard.exe.local')) -or
+        (Get-PlainItem (Join-Path $directory 'aboard.exe.manifest'))) {
+        throw 'Choose a dedicated Aboard installation directory without DLL files or loader overrides.'
+    }
+    Push-Location -LiteralPath $directory
+    $locationPushed = $true
+    $existingLock = Get-PlainItem $lockPath
+    if ($null -ne $existingLock) {
+        Assert-TrustedAcl $lockPath $true
+    }
+    try {
+        $lock = [IO.FileStream]::new($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write,
+            [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+    } catch [IO.IOException] {
+        throw 'Cannot lock the installation directory. Wait for any other installer to finish and retry.'
+    }
+
     [IO.File]::Copy($source, $staging)
-    $stagingShare = [IO.FileShare]::Read -bor [IO.FileShare]::Delete
-    $stagedFile = [IO.File]::Open($staging, [IO.FileMode]::Open, [IO.FileAccess]::Read, $stagingShare)
+    Assert-TrustedAcl $staging $true
+    $stagedFile = [IO.File]::Open($staging, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
     if ((Get-FileHash -InputStream $stagedFile -Algorithm SHA256).Hash -ne $expectedHash) {
         throw 'Package SHA-256 mismatch. Extract a fresh copy of the trusted package.'
     }
@@ -161,25 +240,12 @@ try {
         throw "Package version mismatch. Expected aboard $version."
     }
 
-    # Compile before locking the executable or stopping any daemon.
-    if (!('AboardInstaller.Native' -as [type])) {
-        Add-Type -TypeDefinition @'
-using System.Runtime.InteropServices;
-namespace AboardInstaller {
-    public static class Native {
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool MoveFileEx(string source, string destination, uint flags);
-    }
-}
-'@
-    }
-
     $existing = Get-PlainItem $destination
     if ($null -ne $existing) {
         if ($existing.PSIsContainer) {
             throw "Cannot replace a directory at $destination."
         }
+        Assert-TrustedAcl $destination $true
         try {
             # Deny new readers and writers while deciding whether the daemon can
             # stop. An image mapping can outlive its file handle, so also look for
@@ -220,6 +286,8 @@ namespace AboardInstaller {
         $installedFile.Dispose()
         $installedFile = $null
     }
+    $stagedFile.Dispose()
+    $stagedFile = $null
     # Windows refuses a normal replacement if a client starts mapping the
     # existing image between releasing the handle and the rename.
     Move-AboardFile $staging $destination ($null -ne $existing)
@@ -234,8 +302,6 @@ namespace AboardInstaller {
     if ($null -ne $previousDaemon) {
         try {
             if ($activated) {
-                $stagedFile.Dispose()
-                $stagedFile = $null
                 $clients = @(Get-AboardProcess $destination)
                 if ($clients.Count -ne 0) {
                     if ($clients.Count -ne 1 -or $null -eq $newDaemon -or !$newDaemon.started -or
@@ -277,11 +343,22 @@ namespace AboardInstaller {
         $stagedFile.Dispose()
     }
     try {
-        [IO.File]::Delete($staging)
-        if (!$keepBackup) {
-            [IO.File]::Delete($backup)
+        if ($null -ne $lock) {
+            try {
+                [IO.File]::Delete($staging)
+                if (!$keepBackup) {
+                    [IO.File]::Delete($backup)
+                }
+            } finally {
+                $lock.Dispose()
+            }
         }
     } finally {
-        $lock.Dispose()
+        if ($locationPushed) {
+            Pop-Location
+        }
+        foreach ($pin in $pins) {
+            $pin.Dispose()
+        }
     }
 }

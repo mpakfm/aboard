@@ -211,7 +211,7 @@ func (a *app) claudeSettingsConflict(h harness.Harness, owner claudeHookOwner, t
 		}
 		if conflict || (own && !sameClaudePath(path, target)) {
 			return newError("claude_hooks_conflict", "Conflicting Claude Code hooks in "+path+".",
-				"Use the aboard.exe and ABOARD_HOME that installed the existing hooks to uninstall them, or choose another Claude Code settings profile.")
+				"Review the existing hooks. Remove them with the profile that installed them or edit the conflicting entries, then run aboard init again.")
 		}
 	}
 	return nil

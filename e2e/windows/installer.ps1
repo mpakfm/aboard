@@ -198,6 +198,20 @@ try {
     Assert ((Get-FileHash -LiteralPath $settings).Hash -eq $settingsHash) 'Agent settings changed.'
     Assert ($env:PATH -ceq $originalPath) 'Installation changed PATH.'
 
+    $shared = Join-Path $scratch 'shared'
+    $null = New-Item -ItemType Directory -Path $shared
+    $acl = Get-Acl -LiteralPath $shared
+    $everyone = [Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+    $modify = [Security.AccessControl.FileSystemAccessRule]::new($everyone, 'Modify',
+        'ContainerInherit, ObjectInherit', 'None', 'Allow')
+    $acl.AddAccessRule($modify)
+    Set-Acl -LiteralPath $shared -AclObject $acl
+    $env:ABOARD_INSTALL_DIR = $shared
+    Expect-Rejection $NewPackage 'private installation directory'
+    $env:ABOARD_INSTALL_DIR = Join-Path $shared 'unsafe-ancestor'
+    Expect-Rejection $NewPackage 'private installation directory'
+    Assert (!(Test-Path -LiteralPath $env:ABOARD_INSTALL_DIR)) 'The installer created a directory under an unsafe ancestor.'
+
     $env:ABOARD_INSTALL_DIR = Join-Path $scratch ("custom & [" + [char]0x0416 + ']')
     $null = Invoke-Installer $NewPackage
     $custom = Join-Path $env:ABOARD_INSTALL_DIR 'aboard.exe'
