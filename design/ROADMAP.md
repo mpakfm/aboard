@@ -20,6 +20,8 @@ listed at the end, with the pull request that merged it.
 
 ## Now
 
+- **Building (team fork):** [Rename one agent on a board](agent-rename.md) without replacing its seat or losing pending work.
+
 - **Review (D225):** a resumed Claude Code session wakes before anyone types (a
   `resume-wait` session-start hook, from 2.1.312); the daemon reports `not_waiting` for
   an idle session with nothing waiting to wake it. `scripts/install-source` installs
