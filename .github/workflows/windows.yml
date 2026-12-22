@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 20
     env:
       CGO_ENABLED: "0"
-      ABOARD_TEST_VERSION: 0.1.7+mpakfm.3.win.1
+      ABOARD_TEST_VERSION: 0.1.7+mpakfm.3.win.2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,7 +39,7 @@ jobs:
           export HOME="$scratch/home" USERPROFILE="$(cygpath -aw "$scratch/home")"
           export ABOARD_HOME="$USERPROFILE/state" CODEX_HOME="$USERPROFILE/codex" CLAUDE_CONFIG_DIR="$USERPROFILE/claude"
           bash pulsar/client/build-windows.sh "$scratch/old"
-          bash pulsar/client/build-windows.sh "$scratch/new" 0.1.7+mpakfm.3.win.2
+          bash pulsar/client/build-windows.sh "$scratch/new" 0.1.7+mpakfm.3.win.3
       - name: Test the packaged native client
         shell: pwsh
         env:
@@ -72,6 +72,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { $failed = $true }
 
             go test -mod=readonly -count=1 -timeout 4m -run '^(TestCodexStop|TestStopTracksExactTurnCompletionAndContinuation$|TestCodexHookRequestUsesRuntimeHome$|TestOnlyHookRequestsDeclareRuntimeObservation$)' ./server/internal/cli ./server/internal/harness/codex
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+
+            go test -mod=readonly -count=1 -timeout 3m ./e2e/fakecodex ./server/internal/delivery/codex
             if ($LASTEXITCODE -ne 0) { $failed = $true }
 
             go test -mod=readonly -tags windows_e2e -count=1 -timeout 4m ./e2e/windows

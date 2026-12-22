@@ -7,11 +7,27 @@ delivery tests, and runs the CLI against a real local Aboard server. Git Bash
 and PowerShell invoke the same executable in a path containing spaces,
 Cyrillic and shell metacharacters.
 
-The Codex checks select hooks by version, pass the session's `CODEX_HOME`
-to the daemon request and exercise Stop continuation and acknowledgement.
-They check failed output and the turn and boot identifiers using local
-frames. They do not start Codex or test the Desktop queue. The
-[two-chat pilot](../../pulsar/windows/codex-desktop.md) checks those separately.
+## Codex
+
+[TestNativeCodex](codex_test.go) builds [fakecodex](../fakecodex/main.go)
+as a native executable. Only its temporary directory is on the test client's
+PATH. Two simulated root threads in one project use one real daemon and
+loopback server. The test compares queue attempts with admissions, checks
+the thread and message order, and rejects a different RPC result id, a
+sub-agent and a second profile. After an explicit SessionEnd, the other
+thread keeps receiving messages. The closed thread's message waits for
+its next SessionStart. A separate refusal echoes a synthetic message on
+stderr to check the daemon log, diagnostics and unread state.
+
+The [adapter suite](../../server/internal/delivery/codex/codex_test.go)
+checks executable selection, arguments, command length, a missing fixture and
+queue failure. The [fixture tests](../fakecodex/main_test.go) distinguish a
+saved thread from a loaded thread in the selected profile. Hook tests cover
+version selection, `CODEX_HOME`, Stop continuation and failed output.
+These checks use synthetic Codex events. A real Desktop session and
+unloading without a hook still need the [two-chat pilot](../../pulsar/windows/codex-desktop.md).
+
+## Claude Code
 
 The smoke test uses a new owner profile with a loopback-only server and a
 guest profile with its own daemon. It plays the harness by invoking the

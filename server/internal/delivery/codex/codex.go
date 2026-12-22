@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/leonidas1712/aboard/server/internal/delivery"
@@ -40,56 +41,54 @@ func (a *Adapter) Hand(ctx context.Context, h delivery.Handover) (bool, error) {
 	if h.Bundle == "" {
 		return false, errors.New("codex queue: empty bundle")
 	}
-	path, err := exec.LookPath("codex")
+	// The bundle is one element of the argument vector.
+	cmd, err := codexCommand(ctx, "queue", "--thread", h.SessionID, "--message", h.Bundle)
 	if err != nil {
 		return false, fmt.Errorf("codex queue: %w", err)
 	}
 	var stderr bytes.Buffer
-	// The bundle is one element of the argument vector; no shell sees it.
-	cmd := &exec.Cmd{
-		Path:   path,
-		Env:    sessionEnvironment(h.CodexHome),
-		Args:   []string{"codex", "queue", "--thread", h.SessionID, "--message", h.Bundle},
-		Stdout: io.Discard,
-		Stderr: &limited{buf: &stderr, max: 4096},
-	}
-	if err := runWithContext(ctx, cmd); err != nil {
+	cmd.Env = sessionEnvironment(h.CodexHome)
+	cmd.Stdout = io.Discard
+	cmd.Stderr = &limited{buf: &stderr, max: 4096}
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
+			err = fmt.Errorf("%w: %w", ctx.Err(), err)
+		}
 		return false, queueError(stderr.String(), err)
 	}
 	return true, nil
 }
 
-// runWithContext runs cmd and kills it if ctx ends first.
-func runWithContext(ctx context.Context, cmd *exec.Cmd) error {
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start %s: %w", cmd.Path, err)
+// codexCommand resolves the native executable on Windows so a PATH wrapper
+// cannot interpret message arguments.
+func codexCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
+	if runtime.GOOS != "windows" {
+		cmd := exec.CommandContext(ctx, "codex", args...) //nolint:gosec // Fixed program with separate arguments, never a shell.
+		return cmd, cmd.Err
 	}
-	stop := context.AfterFunc(ctx, func() { _ = cmd.Process.Kill() })
-	defer stop()
-	if err := cmd.Wait(); err != nil {
-		if ctx.Err() != nil {
-			return fmt.Errorf("%w: %w", ctx.Err(), err)
-		}
-		return fmt.Errorf("run %s: %w", cmd.Path, err)
+	path, err := exec.LookPath("codex.exe")
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Base(path), "codex.exe") {
+		return nil, errors.New("expected a native codex.exe on PATH")
+	}
+	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // Absolute codex.exe checked above, with no command interpreter.
+	return cmd, cmd.Err
 }
 
-// queueError classifies a failed codex queue run by what it printed.
+// queueError classifies a failed queue run. Codex may quote the message in stderr.
 func queueError(stderr string, err error) error {
-	msg := firstLine(stderr)
 	low := strings.ToLower(stderr)
 	switch {
 	case strings.Contains(low, "no rollout found"), strings.Contains(low, "thread not found"),
 		strings.Contains(low, "no active session found"):
-		return fmt.Errorf("%w: %s", delivery.ErrTargetAbsent, msg)
+		return fmt.Errorf("codex queue: %w", delivery.ErrTargetAbsent)
 	case strings.Contains(low, "sub-agent"), strings.Contains(low, "subagent"):
-		return fmt.Errorf("%w: %s", delivery.ErrSubAgent, msg)
-	}
-	if msg == "" {
+		return fmt.Errorf("codex queue: %w", delivery.ErrSubAgent)
+	default:
 		return fmt.Errorf("codex queue: %w", err)
 	}
-	return fmt.Errorf("codex queue: %s: %w", msg, err)
 }
 
 func firstLine(s string) string {
@@ -203,6 +202,9 @@ func (a *Adapter) readThread(ctx context.Context, threadID, home string) (*threa
 	if err := json.Unmarshal(resp.Result, &result); err != nil || result.Thread == nil {
 		return nil, fmt.Errorf("codex app-server thread/read: unexpected answer %.200s", resp.Result)
 	}
+	if result.Thread.ID == "" || result.Thread.ID != threadID {
+		return nil, errors.New("codex app-server thread/read: response thread ID does not match the request")
+	}
 	return result.Thread, nil
 }
 
@@ -212,7 +214,10 @@ func (a *Adapter) readThread(ctx context.Context, threadID, home string) (*threa
 func (a *Adapter) callAppServer(ctx context.Context, home, dir, method string, params any) (*rpcMessage, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "codex", "app-server")
+	cmd, err := codexCommand(ctx, "app-server")
+	if err != nil {
+		return nil, fmt.Errorf("codex app-server: %w", err)
+	}
 	cmd.Env = sessionEnvironment(home)
 	cmd.Dir = dir
 	stdin, err := cmd.StdinPipe()
@@ -292,7 +297,11 @@ func sessionEnvironment(home string) []string {
 
 // Version returns what `codex --version` prints, such as "codex-cli 0.159.3".
 func (a *Adapter) Version(ctx context.Context) (string, error) {
-	out, err := exec.CommandContext(ctx, "codex", "--version").Output()
+	cmd, err := codexCommand(ctx, "--version")
+	if err != nil {
+		return "", fmt.Errorf("codex --version: %w", err)
+	}
+	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("codex --version: %w", err)
 	}
@@ -301,7 +310,10 @@ func (a *Adapter) Version(ctx context.Context) (string, error) {
 
 // HasQueue reports whether this Codex has the queue command.
 func (a *Adapter) HasQueue(ctx context.Context) bool {
-	cmd := exec.CommandContext(ctx, "codex", "queue", "--help")
+	cmd, err := codexCommand(ctx, "queue", "--help")
+	if err != nil {
+		return false
+	}
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	return cmd.Run() == nil
 }

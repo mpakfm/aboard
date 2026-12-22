@@ -414,13 +414,17 @@ func (p *profile) down(wantDaemon bool) {
 }
 
 func (p *profile) unread(marker string) bool {
+	return p.unreadBy("reviewer", marker)
+}
+
+func (p *profile) unreadBy(agent, marker string) bool {
 	p.t.Helper()
 	var inbox struct {
 		Messages []struct {
 			Body string `json:"body"`
 		} `json:"messages"`
 	}
-	readJSON(p.t, "inbox --peek", p.terminal().run("inbox", "--as", "reviewer", "--peek", "--json"), &inbox)
+	readJSON(p.t, "inbox --peek", p.terminal().run("inbox", "--as", agent, "--peek", "--json"), &inbox)
 	for _, msg := range inbox.Messages {
 		if msg.Body == marker {
 			return true

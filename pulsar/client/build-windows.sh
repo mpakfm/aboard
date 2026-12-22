@@ -6,9 +6,9 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
     printf 'Usage: %s OUTPUT_DIR [VERSION]\n' "$0" >&2
     exit 2
 fi
-version=${2-0.1.7+mpakfm.3.win.1}
+version=${2-0.1.7+mpakfm.3.win.2}
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?(\+[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?$ ]]; then
-    printf 'Use a semantic version such as 0.1.7+mpakfm.3.win.1.\n' >&2
+    printf 'Use a semantic version such as 0.1.7+mpakfm.3.win.2.\n' >&2
     exit 2
 fi
 if [[ -z $1 || -L $1 ]]; then

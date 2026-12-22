@@ -15,20 +15,27 @@
 //
 // Environment:
 //
-//	FAKE_CODEX_LOG         file that receives one JSON line {"thread","message"} per queue call
-//	FAKE_CODEX_THREADS     JSON file mapping thread id to {"parent": "<id>"} for sub-agent
-//	                       threads, or {"missing": true} for threads that don't exist; a
-//	                       thread missing from it is a root thread
+//	FAKE_CODEX_LOG         file for successful deliveries as {"thread","message"} lines
+//	FAKE_CODEX_CALLS       file for all queue attempts except help as {"thread"} lines
+//	FAKE_CODEX_THREADS     JSON object mapping thread ids to entries. Optional fields:
+//	                       parent (sub-agent), missing (absent), unloaded (saved only),
+//	                       home (profile path), reply_id (override thread/read's id)
+//	FAKE_CODEX_STRICT      1 requires a valid thread file, rejects unlisted or foreign
+//	                       threads, and restricts queueing to loaded root threads
 //	FAKE_CODEX_QUEUE_FAIL  when set, queue calls fail with exit status 1
+//	FAKE_CODEX_QUEUE_ECHO  1 simulates a refusal that quotes the message on stderr
 package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 )
 
@@ -39,11 +46,6 @@ func main() {
 }
 
 func run(args []string) int {
-	if want := os.Getenv("FAKE_CODEX_EXPECT_HOME"); want != "" && len(args) > 0 &&
-		(args[0] == "app-server" || args[0] == "queue") && os.Getenv("CODEX_HOME") != want {
-		fmt.Fprintln(os.Stderr, "Error: thread not found in CODEX_HOME")
-		return 1
-	}
 	switch {
 	case len(args) == 1 && args[0] == "--version":
 		fmt.Println(version)
@@ -51,24 +53,66 @@ func run(args []string) int {
 	case len(args) >= 1 && args[0] == "queue":
 		return queue(args[1:])
 	case len(args) >= 1 && args[0] == "app-server":
+		if !inExpectedHome() {
+			fmt.Fprintln(os.Stderr, "Error: thread not found in CODEX_HOME")
+			return 1
+		}
 		return appServer()
 	}
-	fmt.Fprintln(os.Stderr, "fakecodex: unsupported arguments", args)
+	fmt.Fprintln(os.Stderr, "fakecodex: unsupported arguments")
 	return 2
 }
 
 // threadInfo is one entry of FAKE_CODEX_THREADS.
 type threadInfo struct {
-	Parent  string `json:"parent"`
-	Missing bool   `json:"missing"`
+	Parent   string  `json:"parent"`
+	Missing  bool    `json:"missing"`
+	Unloaded bool    `json:"unloaded"`
+	Home     string  `json:"home"`
+	ReplyID  *string `json:"reply_id"`
 }
 
-func threads() map[string]threadInfo {
-	m := map[string]threadInfo{}
-	if raw, err := readInRoot(os.Getenv("FAKE_CODEX_THREADS")); err == nil {
+func threads(strict bool) (map[string]*threadInfo, error) {
+	raw, err := readInRoot(os.Getenv("FAKE_CODEX_THREADS"))
+	var m map[string]*threadInfo
+	if !strict {
 		_ = json.Unmarshal(raw, &m)
+		return m, nil
 	}
-	return m
+	if err != nil {
+		return nil, errors.New("cannot read FAKE_CODEX_THREADS")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if !json.Valid(raw) || dec.Decode(&m) != nil || m == nil {
+		return nil, errors.New("invalid FAKE_CODEX_THREADS")
+	}
+	for id, info := range m {
+		if !uuidPattern.MatchString(id) || info == nil {
+			return nil, errors.New("invalid thread entry in FAKE_CODEX_THREADS")
+		}
+	}
+	return m, nil
+}
+
+func codexHome() string {
+	if home := os.Getenv("CODEX_HOME"); home != "" {
+		return home
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".codex")
+}
+
+func inExpectedHome() bool {
+	want := os.Getenv("FAKE_CODEX_EXPECT_HOME")
+	return want == "" || os.Getenv("CODEX_HOME") == want
+}
+
+func (info *threadInfo) visibleIn(home string) bool {
+	return info != nil && !info.Missing && (info.Home == "" || info.Home == home)
 }
 
 var uuidPattern = regexp.MustCompile(`^(urn:uuid:)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -95,18 +139,18 @@ func appendInRoot(path string) (*os.File, error) {
 }
 
 func queue(args []string) int {
-	if slices.Contains(args, "--help") {
-		fmt.Println("Queue a message for an existing session\n\nUsage: codex queue [OPTIONS] --thread <THREAD> --message <TEXT>")
-		return 0
-	}
 	var thread, message string
 	var haveThread, haveMessage bool
+	var parseError string
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--help":
+			fmt.Println("Queue a message for an existing session\n\nUsage: codex queue [OPTIONS] --thread <THREAD> --message <TEXT>")
+			return 0
 		case "--thread", "--message":
 			if i+1 >= len(args) {
-				fmt.Fprintf(os.Stderr, "error: a value is required for '%s <VALUE>' but none was supplied\n", args[i])
-				return 2
+				parseError = fmt.Sprintf("a value is required for '%s <VALUE>' but none was supplied", args[i])
+				continue
 			}
 			if args[i] == "--thread" {
 				thread, haveThread = args[i+1], true
@@ -115,9 +159,22 @@ func queue(args []string) int {
 			}
 			i++
 		default:
-			fmt.Fprintf(os.Stderr, "error: unexpected argument '%s' found\n", args[i])
-			return 2
+			parseError = "unexpected argument"
 		}
+	}
+	if path := os.Getenv("FAKE_CODEX_CALLS"); path != "" {
+		if err := appendRecord(path, map[string]string{"thread": thread}); err != nil {
+			fmt.Fprintln(os.Stderr, "Error: cannot record queue attempt:", err)
+			return 1
+		}
+	}
+	if parseError != "" {
+		fmt.Fprintln(os.Stderr, "error:", parseError)
+		return 2
+	}
+	if !inExpectedHome() {
+		fmt.Fprintln(os.Stderr, "Error: thread not found in CODEX_HOME")
+		return 1
 	}
 	if !haveThread || !haveMessage {
 		fmt.Fprintln(os.Stderr, "error: the following required arguments were not provided:\n  --thread <THREAD>\n  --message <TEXT>")
@@ -132,27 +189,51 @@ func queue(args []string) int {
 		return 1
 	}
 	if !uuidPattern.MatchString(thread) {
-		fmt.Fprintf(os.Stderr, "Error: No active session found matching '%s'.\n", thread)
+		fmt.Fprintln(os.Stderr, "Error: No active session found matching the supplied ID.")
 		return 1
 	}
-	if threads()[thread].Missing {
-		fmt.Fprintf(os.Stderr, "Error: failed to queue session message: thread/queue/add failed: failed to read thread: "+
-			"invalid thread-store request: no rollout found for thread id %s (code -32603)\n", thread)
-		return 1
-	}
-	line, _ := json.Marshal(map[string]string{"thread": thread, "message": message})
-	f, err := appendInRoot(os.Getenv("FAKE_CODEX_LOG"))
+	strict := os.Getenv("FAKE_CODEX_STRICT") == "1"
+	known, err := threads(strict)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		return 1
 	}
-	defer func() { _ = f.Close() }()
-	if _, err := f.Write(append(line, '\n')); err != nil {
-		fmt.Fprintln(os.Stderr, "Error:", err)
+	info := known[thread]
+	if info != nil && info.Missing || strict && !info.visibleIn(codexHome()) {
+		fmt.Fprintf(os.Stderr, "Error: failed to queue session message: thread/queue/add failed: failed to read thread: "+
+			"invalid thread-store request: no rollout found for thread id %s (code -32603)\n", thread)
 		return 1
+	}
+	if strict && info.Parent != "" {
+		fmt.Fprintln(os.Stderr, "Error: direct app-server input is not allowed for spawned sub-agents")
+		return 1
+	}
+	if strict && info.Unloaded {
+		fmt.Fprintln(os.Stderr, "Error: No active session found matching the supplied ID.")
+		return 1
+	}
+	if os.Getenv("FAKE_CODEX_QUEUE_ECHO") == "1" {
+		fmt.Fprintf(os.Stderr, "Error: queue refused message %q\n", message)
+		return 1
+	}
+	if path := os.Getenv("FAKE_CODEX_LOG"); path != "" || !strict {
+		if err := appendRecord(path, map[string]string{"thread": thread, "message": message}); err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			return 1
+		}
 	}
 	fmt.Printf("Queued message 019a0000-0000-7000-8000-0000000000ff for thread %s.\n", thread)
 	return 0
+}
+
+func appendRecord(path string, record map[string]string) error {
+	line, _ := json.Marshal(record)
+	f, err := appendInRoot(path)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(line, '\n'))
+	return errors.Join(err, f.Close())
 }
 
 // appServer answers requests, one JSON message per line, on standard input.
@@ -160,6 +241,8 @@ func appServer() int {
 	in := bufio.NewScanner(os.Stdin)
 	out := json.NewEncoder(os.Stdout)
 	initialized := false
+	strict := os.Getenv("FAKE_CODEX_STRICT") == "1"
+	home := codexHome()
 	reply := func(id, result any) { _ = out.Encode(map[string]any{"id": id, "result": result}) }
 	fail := func(id any, code int, msg string) {
 		_ = out.Encode(map[string]any{"error": map[string]any{"code": code, "message": msg}, "id": id})
@@ -194,9 +277,16 @@ func appServer() int {
 				continue
 			}
 			initialized = true
+			family, platform := "unix", runtime.GOOS
+			switch platform {
+			case "darwin":
+				platform = "macos"
+			case "windows":
+				family = "windows"
+			}
 			reply(req.ID, map[string]any{
-				"userAgent": p.ClientInfo.Name + "/0.159.3", "codexHome": os.Getenv("HOME") + "/.codex",
-				"platformFamily": "unix", "platformOs": "macos",
+				"userAgent": p.ClientInfo.Name + "/0.159.3", "codexHome": home,
+				"platformFamily": family, "platformOs": platform,
 			})
 			_ = out.Encode(map[string]any{"method": "remoteControl/status/changed", "params": map[string]any{"status": "disabled"}})
 		case "thread/read":
@@ -204,27 +294,57 @@ func appServer() int {
 				ThreadID string `json:"threadId"`
 			}
 			_ = json.Unmarshal(req.Params, &p)
-			info := threads()[p.ThreadID]
-			switch {
-			case !uuidPattern.MatchString(p.ThreadID):
+			if !uuidPattern.MatchString(p.ThreadID) {
 				fail(req.ID, -32600, "invalid thread id: invalid character: expected an optional prefix of `urn:uuid:` followed by [0-9a-fA-F-]")
 				continue
-			case info.Missing:
+			}
+			known, err := threads(strict)
+			if err != nil {
+				fail(req.ID, -32600, err.Error())
+				continue
+			}
+			info := known[p.ThreadID]
+			if info != nil && info.Missing || strict && !info.visibleIn(home) {
 				fail(req.ID, -32600, "thread not loaded: "+p.ThreadID)
 				continue
 			}
-			thread := map[string]any{
-				"id": p.ThreadID, "sessionId": p.ThreadID, "parentThreadId": nil, "forkedFromId": nil,
-				"source": "cli", "threadSource": nil, "agentNickname": nil, "agentRole": nil,
-				"status": map[string]any{"type": "notLoaded"}, "cliVersion": "0.159.3", "turns": []any{},
+			id, status := p.ThreadID, "notLoaded"
+			if info != nil && info.ReplyID != nil {
+				id = *info.ReplyID
 			}
-			if info.Parent != "" {
+			if strict && !info.Unloaded {
+				status = "idle"
+			}
+			thread := map[string]any{
+				"id": id, "sessionId": p.ThreadID, "parentThreadId": nil, "forkedFromId": nil,
+				"source": "cli", "threadSource": nil, "agentNickname": nil, "agentRole": nil,
+				"status": map[string]any{"type": status}, "cliVersion": "0.159.3", "turns": []any{},
+			}
+			if info != nil && info.Parent != "" {
 				thread["source"] = map[string]any{"subAgent": map[string]any{"thread_spawn": map[string]any{
 					"parent_thread_id": info.Parent, "depth": 1, "agent_path": nil, "agent_nickname": "Aquinas", "agent_role": "explorer",
 				}}}
 				thread["agentNickname"], thread["agentRole"] = "Aquinas", "explorer"
 			}
 			reply(req.ID, map[string]any{"thread": thread})
+		case "thread/loaded/list":
+			if !strict {
+				fail(req.ID, -32601, "method not found: "+req.Method)
+				continue
+			}
+			known, err := threads(strict)
+			if err != nil {
+				fail(req.ID, -32600, err.Error())
+				continue
+			}
+			ids := []string{}
+			for id, info := range known {
+				if info.visibleIn(home) && !info.Unloaded {
+					ids = append(ids, id)
+				}
+			}
+			slices.Sort(ids)
+			reply(req.ID, map[string]any{"data": ids, "nextCursor": nil})
 		case "hooks/list":
 			var params struct {
 				Cwds []string `json:"cwds"`
