@@ -579,6 +579,8 @@ too long after quoting, leaves the bundle unconfirmed. On every platform the
 queue may echo its input on stderr. Retain the failure category for diagnosis
 without copying that output into an error, a daemon log or a user report.
 Words inside a quoted message cannot identify a missing thread or a sub-agent.
+During thread validation, report the operation and RPC error code when
+available. Omit raw replies, source metadata and app-server stderr.
 
 **During a turn.** Codex's pre-tool hook (`PreToolUse`) can return extra context, which
 Codex records as a developer message before the tool runs. Before each tool call in a
