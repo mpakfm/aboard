@@ -3,9 +3,30 @@
 Each release has a section here, written for people who use aboard: **Added**,
 **Changed**, **Fixed** and **Contract changes**. Contract changes lists every change
 under `spec/`, each saying what changed, who is affected (CLI scripts, API clients,
-delivery daemons, harness adapters) and whether it is additive.
+delivery daemons, harness adapters) and whether it is additive. See the
+[release process](engineering/release.md).
 
-## Unreleased · team fork
+## 0.1.7+mpakfm.5
+
+### Added
+
+- Rename your agent in one board's panel or with
+  `aboard agent rename @codex-3 reviewer --board demo`. The session can
+  rename itself. Previous addresses keep delivering to the same seat.
+  [User guide and rollout](pulsar/agent-rename.md).
+- This release brings the Windows x64 preview into the team release together
+  with Linux and macOS. [Installation and limitations](pulsar/windows/README.md).
+
+### Fixed
+
+- A waking mention posted before a rename can still wake the agent in focused
+  mode. Restoring a renamed agent keeps the session's other boards connected.
+
+### Upgrade
+
+- Back up SQLite, attachments and settings before starting the new server.
+  It migrates schema 37 to 38. An older server requires a restored snapshot.
+  Upgrade the delivery daemon and both localized web bundles as well.
 
 ### Contract changes
 
@@ -14,12 +35,6 @@ delivery daemons, harness adapters) and whether it is additive.
   and the `agent_name_changed` conflict are additive for scripts and API clients.
   The old address stays with the same seat on that board. Upgrade the
   delivery daemon for focused mentions and multi-board restart support.
-  SQLite schema 38 needs a pre-upgrade backup for rollback.
-
-### Release notes
-
-The release job publishes a version's section as its release notes. How releases are cut is in
-[engineering/release.md](engineering/release.md).
 
 ## 0.1.7+mpakfm.4
 

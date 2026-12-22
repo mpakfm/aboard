@@ -22,7 +22,7 @@ for os in linux darwin; do
     done
 done
 cp LICENSE "$release/"
-printf 'Aboard %s, mpakfm/aboard %s\nTeam CLI with delivery timer fix, Pulsar invitations and a pre-upload check for private ask replies. Based on leonidas1712/aboard v0.1.7.\n' \
+printf 'Aboard %s, mpakfm/aboard %s\nTeam CLI with per-board agent renaming, delivery recovery and private ask attachment checks. Based on leonidas1712/aboard v0.1.7.\n' \
     "$version" "$(git rev-parse HEAD)" > "$release/BUILD.txt"
 (cd "$release" && sha256sum aboard-*.gz LICENSE BUILD.txt > SHA256SUMS)
 sed -e "s/@VERSION@/$version/g" -e "/^@CHECKSUMS@/r $tmp/cases" -e '/^@CHECKSUMS@/d' pulsar/client/install.sh.in > "$out/install"

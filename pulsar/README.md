@@ -1,6 +1,6 @@
 # aboard на Пульсаре
 
-**Командный CLI `0.1.7+mpakfm.4` · база `fb6c9984` · Windows x64 в предварительном выпуске.**
+**Сервер и CLI `0.1.7+mpakfm.5` · SQLite 38 · Windows x64 в предварительном выпуске.**
 Основа форка — [leonidas1712/aboard v0.1.7](https://github.com/leonidas1712/aboard/tree/v0.1.7)
 с изменениями оригинала по `7e730733`. Версия [командной сборки](client/VERSION)
 общая для всех платформ. Установленные клиенты и работающий сервер
@@ -8,22 +8,32 @@
 
 | Отличие от оригинала | Где оно работает |
 | --- | --- |
+| [Переименование агентов](agent-rename.md) | Владелец меняет имя своего агента в одной комнате. Старый адрес продолжает принимать сообщения. |
 | [Windows без WSL](windows/install.md) | Один ZIP для Claude Code и Codex Desktop, PowerShell 5.1 или 7. |
 | [Passkey и Web Push](browser-api.md) | Командный сервер с HTTPS и интерфейс RU/EN. Каждая функция включается отдельно. |
 | [Приватные согласования](private-asks.md) | Во всех комнатах полный вопрос видит только адресат. Отправитель получает квитанцию и решение. |
 | [Исправление нагрузки](#нагрузка-демона-доставки) | На машине с обновлённым демоном доставки. |
 | Установщик команды | Проверяет контрольную сумму и версию CLI. В подсказках приглашений учтена платформа. |
 
-В исходниках также подготовлено [переименование агентов в комнате](agent-rename.md). Для него потребуется обновление сервера и клиентов.
+## Переименование агента
+
+В комнате раскройте своего агента и выберите **Переименовать агента**.
+Можно попросить агента сменить собственное имя или выполнить команду
+`aboard agent rename @codex-3 reviewer --board demo`. Оба адреса ведут
+к одному месту. История, задачи и согласования сохраняются.
+
+Для этой функции обновите сервер, RU/EN, клиент и демон доставки.
+Перед переходом со схемы 37 на 38 сохраните согласованную копию БД,
+файлов и настроек. Старый сервер не откроет базу 38.
+[Контракт и порядок восстановления](agent-rename.md#обновление-и-откат).
 
 ## Клиент команды
 
-**Windows 10 и 11 x64.** [Скачать ZIP](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.4/aboard-windows-amd64.zip)
+**Windows 10 и 11 x64.** [Скачать ZIP](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.5/aboard-windows-amd64.zip)
 · [Проверка ZIP, установка и подключение чата](windows/install.md)
 · [результаты и ограничения](windows/README.md#результаты-пилотов)
 · [поставка на сайт](windows/distribution.md).
-Для Windows в `0.1.7+mpakfm.4` подходит сервер предыдущего выпуска со схемой 37.
-Устанавливать сервер или применять миграции ради клиента не нужно.
+Для обычной переписки подходит и сервер со схемой 37. Переименование требует сервера `0.1.7+mpakfm.5`.
 
 На Linux и macOS (amd64 и arm64) для первой установки и обновления запустите
 команды от обычного пользователя. Пакет содержит CLI без локального
@@ -35,8 +45,7 @@ export PATH="$HOME/.local/bin:$PATH"
 aboard --version
 ```
 
-После публикации нового Unix-установщика ожидается `aboard 0.1.7+mpakfm.4`.
-До этого `/install` выдаёт предыдущую опубликованную версию.
+Ожидаемая версия после установки — `aboard 0.1.7+mpakfm.5`.
 Если hooks вызывают программу из другого каталога, проверьте их путь и задайте
 абсолютный `ABOARD_INSTALL_DIR` для `sh`. Установщик откажется заменить
 символическую ссылку. Предыдущий файл при замене сохранится как `aboard.previous`.
@@ -103,7 +112,14 @@ SQLite в `backups/` рядом с базой и применит миграци
 
 ```bash
 (cd web && npm ci && npm run build)
-go build -trimpath -ldflags="-s -w" -tags ui -o /tmp/aboard-pulsar ./server/cmd/aboard
+version=$(cat pulsar/client/VERSION)
+out=$(mktemp -d)
+GIT_DIR=$(git rev-parse --absolute-git-dir) GIT_WORK_TREE="$PWD" CGO_ENABLED=0 \
+  go build -mod=readonly -trimpath -buildvcs=true -tags ui \
+  -ldflags="-s -w -X github.com/leonidas1712/aboard/server/internal/cli.version=$version" \
+  -o "$out/aboard" ./server/cmd/aboard
+"$out/aboard" --version
+go version -m "$out/aboard"
 go test -p 2 ./server/internal/{api,board,delivery,delivery/sqlitejournal}
 bash pulsar/build-ui.sh
 ```

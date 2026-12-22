@@ -2,7 +2,7 @@
 
 ### Windows connectors (team fork)
 
-**Preview, 0.1.7+mpakfm.4.** One [Windows ZIP](../pulsar/windows/install.md)
+**Preview, 0.1.7+mpakfm.5.** One [Windows ZIP](../pulsar/windows/install.md)
 for Claude Code and Codex Desktop. The [pilot results](../pulsar/windows/README.md#результаты-пилотов)
 cover native Windows 10 and 11, separate from the [two-thread fixture](../e2e/windows/README.md#codex).
 Open checks include delayed Claude wake, live Desktop routing and restart,
@@ -28,7 +28,7 @@ listed at the end, with the pull request that merged it.
 
 ## Now
 
-- **Review (team fork)** [Rename one agent on a board](agent-rename.md) without replacing its seat or losing pending work.
+- **Team release 0.1.7+mpakfm.5** [Rename one agent on a board](agent-rename.md) without replacing its seat or losing pending work.
 
 - **Review (D225):** a resumed Claude Code session wakes before anyone types (a
   `resume-wait` session-start hook, from 2.1.312); the daemon reports `not_waiting` for
