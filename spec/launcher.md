@@ -10,7 +10,15 @@ builds the harness's command line from its profile, and puts the agent's identit
 the session's environment. The launcher never talks to the Aboard server and never
 holds a token.
 
-Two launchers are built into `aboard`: `tmux` and `headless`. Any other name `N` runs
+On Unix the built-ins are `tmux` and `headless`. On Windows x64 the team fork
+defaults to `windows` for an interactive session in a new console. Select
+`headless` for a background session without a console. An explicit `tmux`
+requires Unix. A Windows launcher starts the requested executable directly
+and controls only its own process tree. A saved handle remains usable by a
+later CLI invocation. A reused PID gives no authority to stop a process.
+These launchers use the same v1 requests and responses.
+
+Any other name `N` runs
 the command `aboard-launcher-N` from the `PATH` (for example `aboard-launcher-herdr`,
 in [launchers/herdr](../launchers/herdr)). Built-in and external launchers answer the
 same three operations, and pass the same kit (below).

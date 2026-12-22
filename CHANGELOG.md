@@ -11,6 +11,10 @@ publishes a version's section as its release notes. How releases are cut is in
 
 ### Contract changes
 
+- On Windows x64 the team CLI adds a native `windows` interactive launcher
+  and a Windows implementation of `headless` for swarm users. This is additive.
+  Launcher protocol v1 and the Unix defaults are unchanged.
+
 - Add a local named-pipe transport for Windows clients and delivery daemons,
   with the same control v1 messages as Unix. Document how Windows hooks identify
   their parent process. Both changes are additive. Existing clients, hooks and
