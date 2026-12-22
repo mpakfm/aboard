@@ -2,7 +2,8 @@
 # Run from a clean checkout. Output goes outside the Git tree.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-version=0.1.7+mpakfm.3
+version=$(cat pulsar/client/VERSION)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+\+mpakfm\.[0-9]+$ ]]
 out=${1:?pass an empty absolute output directory}
 [[ $out == /* && ! -e "$out/install" && ! -e "$out/client/$version" ]]
 release=$out/client/$version

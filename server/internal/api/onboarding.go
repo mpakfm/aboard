@@ -64,8 +64,9 @@ func PulsarInvitation(link, handle string) string {
 	if handle == "" {
 		handle = "<name you'd like teammates to see>"
 	}
-	return "Install or update the team client even if aboard is installed. Run curl -fsS https://aboard.mpakfm.ru/install | sh. " +
-		"Use $HOME/.local/bin first in PATH and check aboard --version for +mpakfm. Stop if installation failed. " +
+	return "On Windows x64, use the team's verified offline ZIP and install-windows.ps1 in PowerShell. Use %LOCALAPPDATA%\\Programs\\Aboard\\bin by default. " +
+		"On Linux and macOS, run curl -fsS https://aboard.mpakfm.ru/install | sh and put $HOME/.local/bin first in PATH. " +
+		"Check aboard --version for +mpakfm. Stop if installation failed. " +
 		"Run aboard skill, then run aboard setup " + link + " --handle " + handle + ". " +
 		"Run Aboard outside your agent's sandbox with approval. If blocked, ask your person to run the commands in their terminal."
 }

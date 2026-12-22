@@ -148,16 +148,17 @@ func queue(args []string) int {
 			fmt.Println("Queue a message for an existing session\n\nUsage: codex queue [OPTIONS] --thread <THREAD> --message <TEXT>")
 			return 0
 		case "--thread", "--message":
-			if i+1 >= len(args) {
-				parseError = fmt.Sprintf("a value is required for '%s <VALUE>' but none was supplied", args[i])
+			flag := args[i]
+			i++
+			if i >= len(args) {
+				parseError = fmt.Sprintf("a value is required for '%s <VALUE>' but none was supplied", flag)
 				continue
 			}
-			if args[i] == "--thread" {
-				thread, haveThread = args[i+1], true
+			if flag == "--thread" {
+				thread, haveThread = args[i], true
 			} else {
-				message, haveMessage = args[i+1], true
+				message, haveMessage = args[i], true
 			}
-			i++
 		default:
 			parseError = "unexpected argument"
 		}

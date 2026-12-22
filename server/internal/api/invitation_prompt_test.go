@@ -32,3 +32,16 @@ func TestPulsarInvitationInstallsTeamClient(t *testing.T) {
 		t.Fatal(prompt)
 	}
 }
+
+func TestPulsarInvitationSelectsInstallerByPlatform(t *testing.T) {
+	link := "https://aboard.mpakfm.ru/join#example"
+	prompt := invitationPrompt(link, "maya", false)
+	for _, hint := range []string{"Windows x64", "install-windows.ps1", "Linux and macOS", "aboard skill", "aboard setup " + link + " --handle maya"} {
+		if !strings.Contains(prompt, hint) {
+			t.Errorf("missing %q in team invitation", hint)
+		}
+	}
+	if strings.Count(prompt, link) != 1 || strings.Contains(invitationPrompt("https://team.example/join#example", "maya", false), "install-windows.ps1") {
+		t.Error("team setup must preserve one link and stay on its issuer")
+	}
+}

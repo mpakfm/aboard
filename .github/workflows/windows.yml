@@ -2,7 +2,7 @@ name: Windows client
 
 on:
   push:
-    branches: [feat/windows-connectors, feat/windows-codex]
+    branches: [feat/windows-connectors, feat/windows-codex, 'release/windows-*', main]
 
 permissions:
   contents: read
@@ -17,7 +17,6 @@ jobs:
     timeout-minutes: 20
     env:
       CGO_ENABLED: "0"
-      ABOARD_TEST_VERSION: 0.1.7+mpakfm.3.win.2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,7 +38,9 @@ jobs:
           export HOME="$scratch/home" USERPROFILE="$(cygpath -aw "$scratch/home")"
           export ABOARD_HOME="$USERPROFILE/state" CODEX_HOME="$USERPROFILE/codex" CLAUDE_CONFIG_DIR="$USERPROFILE/claude"
           bash pulsar/client/build-windows.sh "$scratch/old"
-          bash pulsar/client/build-windows.sh "$scratch/new" 0.1.7+mpakfm.3.win.3
+          version=$(cat pulsar/client/VERSION)
+          echo "ABOARD_TEST_VERSION=$version" >> "$GITHUB_ENV"
+          bash pulsar/client/build-windows.sh "$scratch/new" "$version.ci.1"
       - name: Test the packaged native client
         shell: pwsh
         env:
@@ -96,3 +97,27 @@ jobs:
         shell: powershell
         run: |
           ./e2e/windows/installer.ps1 -OldPackage "$env:RUNNER_TEMP/aboard-packages/old" -NewPackage "$env:RUNNER_TEMP/aboard-packages/new"
+
+      - name: Verify the tested package and build the public ZIP
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'aboard-packages/old'
+          $output = Join-Path $env:RUNNER_TEMP 'windows-public'
+          python e2e/windows/package_test.py $package
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python pulsar/client/pack-windows.py $package $output
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $hash = (Get-FileHash -LiteralPath "$output/aboard-windows-amd64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "Windows x64 $env:ABOARD_TEST_VERSION · $env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY
+          "ZIP SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload the tested ZIP and its checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aboard-windows-amd64-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/windows-public/aboard-windows-amd64.zip
+            ${{ runner.temp }}/windows-public/aboard-windows-amd64.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

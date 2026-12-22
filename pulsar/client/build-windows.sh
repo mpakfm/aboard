@@ -6,9 +6,9 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
     printf 'Usage: %s OUTPUT_DIR [VERSION]\n' "$0" >&2
     exit 2
 fi
-version=${2-0.1.7+mpakfm.3.win.2}
+version=${2-$(cat "$(dirname "$0")/VERSION")}
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?(\+[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?$ ]]; then
-    printf 'Use a semantic version such as 0.1.7+mpakfm.3.win.2.\n' >&2
+    printf 'Use a semantic version such as 0.1.7+mpakfm.4.\n' >&2
     exit 2
 fi
 if [[ -z $1 || -L $1 ]]; then
@@ -42,10 +42,11 @@ hash=$(checksum < "$tmp/aboard.exe")
 sed -e "s/@VERSION@/$version/g" -e "s/@SHA256@/${hash%% *}/g" \
     pulsar/client/install-windows.ps1.in > "$tmp/install-windows.ps1"
 cp LICENSE "$tmp/"
+cp pulsar/windows/install.md "$tmp/START-HERE.md"
 printf 'Aboard %s, mpakfm/aboard %s\nWindows x64 offline team CLI. Based on leonidas1712/aboard v0.1.7.\n' \
     "$version" "$(git rev-parse HEAD)" > "$tmp/BUILD.txt"
 (
     cd "$tmp"
-    checksum aboard.exe install-windows.ps1 LICENSE BUILD.txt > SHA256SUMS
+    checksum aboard.exe install-windows.ps1 LICENSE BUILD.txt START-HERE.md > SHA256SUMS
 )
-mv -- "$tmp/"{aboard.exe,install-windows.ps1,LICENSE,BUILD.txt,SHA256SUMS} "$out/"
+mv -- "$tmp/"{aboard.exe,install-windows.ps1,LICENSE,BUILD.txt,START-HERE.md,SHA256SUMS} "$out/"
