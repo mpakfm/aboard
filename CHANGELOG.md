@@ -6,6 +6,15 @@ under `spec/`, each saying what changed, who is affected (CLI scripts, API clien
 delivery daemons, harness adapters) and whether it is additive. See the
 [release process](engineering/release.md).
 
+## Unreleased · mpakfm
+
+### Fixed
+
+- When a launcher reports that Claude Code has stopped, the delivery daemon
+  checks the registered process immediately. A quick `swarm up` can now start a
+  new conversation if the saved one is missing. A late stop from an older
+  process still leaves a live replacement alone.
+
 ## 0.1.7+mpakfm.5
 
 ### Added

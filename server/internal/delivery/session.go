@@ -373,6 +373,12 @@ func (s *session) handle(ctx context.Context, m sessionMsg) {
 
 func (s *session) onRequest(ctx context.Context, req Request) Response {
 	if s.staleClaudeHook(req) {
+		if req.Op == OpEnd {
+			// A swarm launcher reports the stop from its own process. Verify
+			// the registered harness before a quick restart can reuse its seat.
+			// A late end from another boot cannot close a live replacement.
+			s.checkAlive(ctx)
+		}
 		return Response{V: ProtocolVersion}
 	}
 	runtimeHook := s.currentRuntimeHook(req)

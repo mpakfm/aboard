@@ -61,6 +61,23 @@ func TestClaudeResumedBootIgnoresOldHooks(t *testing.T) {
 	}
 }
 
+func TestClaudeSwarmEndChecksTheRegisteredProcess(t *testing.T) {
+	r := newRig(t)
+	current := delivery.Process{PID: 7104, Start: 200}
+	launcher := delivery.Process{PID: 8200, Start: 300}
+	r.ok(delivery.Request{Op: delivery.OpRegister, Harness: "claude-code", Session: "s1", Boot: "b2", Process: &current})
+	end := delivery.Request{Op: delivery.OpEnd, Harness: "claude-code", Session: "s1", Process: &launcher}
+	r.ok(end)
+	if r.status().OpenSessions != 1 {
+		t.Fatal("a different process closed the live session")
+	}
+	r.procs.Kill(current)
+	r.ok(end)
+	if r.status().OpenSessions != 0 {
+		t.Fatal("the exited harness still appears seated before the next swarm up")
+	}
+}
+
 func TestClaudeResumeWaitRetriesUntilItsProcessRegisters(t *testing.T) {
 	for _, oldClosed := range []bool{true, false} {
 		name := "old-registration-still-open"
