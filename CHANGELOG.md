@@ -3,9 +3,7 @@
 Each release has a section here, written for people who use aboard: **Added**,
 **Changed**, **Fixed** and **Contract changes**. Contract changes lists every change
 under `spec/`, each saying what changed, who is affected (CLI scripts, API clients,
-delivery daemons, harness adapters) and whether it is additive. The release job
-publishes a version's section as its release notes. How releases are cut is in
-[engineering/release.md](engineering/release.md).
+delivery daemons, harness adapters) and whether it is additive.
 
 ## Unreleased · team fork
 
@@ -14,7 +12,15 @@ publishes a version's section as its release notes. How releases are cut is in
 - The CLI and board view can rename an agent without changing its identity.
   `agent rename`, the HTTP operation `renameAgent`, the `agent.renamed` event
   and the `agent_name_changed` conflict are additive for scripts and API clients.
-  The old address stays with the same seat on that board.
+  The old address stays with the same seat on that board. Upgrade the
+  delivery daemon for focused mentions and multi-board restart support.
+  SQLite schema 38 needs a pre-upgrade backup for rollback.
+
+### Release notes
+
+The release job
+publishes a version's section as its release notes. How releases are cut is in
+[engineering/release.md](engineering/release.md).
 
 ## 0.1.7+mpakfm.3
 
