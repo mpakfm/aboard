@@ -19,6 +19,8 @@ instead: global Codex setup writes the skill to `~/.agents/skills`, outside the 
 
 - [ ] Verify the [publication checklist](../pulsar/windows/distribution.md) on the exact Git commit. Compare both SHA-256 files, the workflow summary and the archive from the public host.
 - [ ] Follow [START-HERE](../pulsar/windows/install.md) on native Windows. Check `Get-FileHash`, `Expand-Archive`, both PowerShell versions, default and custom paths, version, daemon status and `doctor`. Leave execution policy intact.
+- [ ] With a clean Windows profile, decline Codex configuration and verify no automatic skill, rule or hook changes. Check the `init --json` preview and approved `init --yes` for one scope. Repeat `setup --continue` in the original chat. Verify the browser command uses `ABOARD_INSTALL_DIR` over a stale default, refuses a version mismatch and never hands the other copy an invitation.
+- [ ] In a new Claude project with an existing account, verify hook setup, trust, restart and session detection before joining an agent to a board.
 - [ ] Follow a test invitation in each app. Check `skill`, `setup`, `setup --continue`, existing-account `join`, `status` and `codex.exe queue --help`. Verify an idle reply and repeat after an upgrade and rollback with both applications closed. Record a late wake separately from network failure.
 
 ## Windows Codex Desktop pilot (team fork)

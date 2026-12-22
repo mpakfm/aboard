@@ -4445,6 +4445,11 @@ $defs:
       issuer URLs and runnable continuation commands. None returns
       setup_not_found. SETUP_ID is the opaque local state identifier, not a token.
       --continue cannot be combined with an invite link or pairing request id.
+      On native Windows, Codex setup and --continue inspect hooks without
+      writing skills, hooks or permission rules. A pending harness step offers
+      an explicit init preview for the installed scope, defaulting to global
+      when none exists. Ambiguous scopes report invalid_request. Trust and
+      resume the same chat. Command permission remains a separate opt-in.
       Inside an agent session, connect with an invite link uses this same safe
       setup path and SetupOutput, including uncertain recovery. Existing person
       connect output and D188 no-invite approval behavior are unchanged.

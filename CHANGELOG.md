@@ -36,6 +36,10 @@ Team CLI based on `fb6c9984`. The Windows package is a preview.
 
 ### Contract changes
 
+- Windows Codex users can review `init` before changing their configuration.
+  `setup` and `setup --continue` leave skills, hooks and command rules untouched.
+  They report conflicting hook scopes with `invalid_request`. This Windows-only
+  clarification adds no new fields or error codes.
 - The [team contract index](spec/README.md#team-fork) maps the Windows additions.
   There are no new HTTP routes, event types or database migrations.
 - The local control v1 operation `stop_if_idle` is additive for daemon
