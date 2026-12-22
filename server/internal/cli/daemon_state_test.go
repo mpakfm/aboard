@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ func TestStrictDaemonInspectionReportsLostResponse(t *testing.T) {
 			name = "timeout"
 		}
 		t.Run(name, func(t *testing.T) {
-			a := inboxApp(t)
+			a := maintenanceApp(t)
 			p, err := a.paths()
 			if err != nil {
 				t.Fatal(err)
@@ -69,7 +70,7 @@ func TestStrictDaemonInspectionReportsLostResponse(t *testing.T) {
 }
 
 func TestConditionalStopRequiresExplicitAcknowledgement(t *testing.T) {
-	a := inboxApp(t)
+	a := maintenanceApp(t)
 	p, err := a.paths()
 	if err != nil {
 		t.Fatal(err)
@@ -107,4 +108,18 @@ func TestConditionalStopRequiresExplicitAcknowledgement(t *testing.T) {
 	default:
 		t.Fatal("the daemon never received a stop request")
 	}
+}
+
+func maintenanceApp(t *testing.T) *app {
+	t.Helper()
+	a := inboxApp(t)
+	home := filepath.Join(t.TempDir(), "state")
+	getenv := a.env.Getenv
+	a.env.Getenv = func(name string) string {
+		if name == "ABOARD_HOME" {
+			return home
+		}
+		return getenv(name)
+	}
+	return a
 }

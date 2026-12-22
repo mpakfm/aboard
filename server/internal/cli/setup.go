@@ -172,6 +172,10 @@ func runSetup(ctx context.Context, a *app, args []string) (result error) {
 	if !ok {
 		return emitSetup(a, out)
 	}
+	// Reject an incompatible Windows Claude configuration before using the invite.
+	if _, err := a.setupHarnessScope(exe); err != nil {
+		return err
+	}
 	if h == "" {
 		h, err = a.suggestedSetupHandle(ctx, srv, invite)
 		if err != nil {
@@ -480,7 +484,11 @@ func (a *app) setupHarness(ctx context.Context, exe string) (*api.NextStep, erro
 	if !ok {
 		return &api.NextStep{Command: "aboard init", Resume: "Set up this harness and restart it, then Continue Aboard setup."}, nil
 	}
-	c := initChoices{scope: scopeGlobal, harnesses: []string{key.Harness}, allow: a.setupAllowsCommands()}
+	scope, err := a.setupHarnessScope(exe)
+	if err != nil {
+		return nil, err
+	}
+	c := initChoices{scope: scope, harnesses: []string{key.Harness}, allow: a.setupAllowsCommands()}
 	setups, err := a.planInit(ctx, c, []harnessSetup{{Name: key.Harness, Detected: h.Detected(a.henv())}}, exe)
 	if err != nil {
 		return nil, err
@@ -502,7 +510,38 @@ func (a *app) setupHarness(ctx context.Context, exe string) (*api.NextStep, erro
 	if key.Harness == "codex" {
 		trust = "Run /hooks, approve Aboard's global hooks, then restart Codex (codex resume --last)."
 	}
-	return &api.NextStep{Command: "aboard init --harness " + commandWord(key.Harness), Resume: "Run aboard skill now; it loads automatically in your next session. " + trust + " Continue Aboard setup."}, nil
+	command := "aboard init --harness " + commandWord(key.Harness)
+	if scope == scopeProject {
+		command += " --scope project"
+	}
+	return &api.NextStep{Command: command, Resume: "Run aboard skill now; it loads automatically in your next session. " + trust + " Continue Aboard setup."}, nil
+}
+
+func (a *app) setupHarnessScope(exe string) (string, error) {
+	key, ok := a.sessionKey()
+	if !ok || !windowsClaude(key.Harness) {
+		return scopeGlobal, nil
+	}
+	h, ok := a.registry().Get(key.Harness)
+	if !ok {
+		return scopeGlobal, nil
+	}
+	owner, err := a.claudeHookOwner(exe)
+	if err != nil {
+		return "", err
+	}
+	installed, err := a.claudeSettingsTarget(h, owner)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case installed == "" || sameClaudePath(installed, a.hooksFile(h, scopeGlobal)):
+		return scopeGlobal, nil
+	case sameClaudePath(installed, a.hooksFile(h, scopeProject)):
+		return scopeProject, nil
+	default:
+		return "", claudeSettingsConflictError(installed)
+	}
 }
 
 func (a *app) setupAllowsCommands() bool {

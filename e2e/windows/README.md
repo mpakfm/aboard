@@ -15,10 +15,33 @@ unconfirmed message, absence of the acknowledged message on the next wake,
 and a reply reaching the original agent. The run uses no model account and
 prints no commands containing an invite, credentials, or message content.
 
+On Windows the test executable doubles as a native Claude fixture. The suite
+runs the commands written by `init` in Git Bash, checks PowerShell and Bash
+tool identity, and tests the project-scoped person invitation with
+`setup --continue` as well as a guest join. It starts a console and a headless
+runner with `swarm up`, races two resumes, checks the selected model, saved seat
+and presence, then verifies shutdown. The local daemon and server are real.
+
+The workflow builds two packages with the same base version and different
+suffixes. It uses the first package's executable for the smoke test and
+sets `ABOARD_TEST_PACKAGES` to the parent of the `old` and `new` directories.
+This enables an upgrade and rollback with an unconfirmed delivery, and a
+refusal to replace the executable during a live Stop wait. Separate installer
+tests run in Windows PowerShell 5.1 and PowerShell 7. To build a package
+from a clean checkout, use an empty output directory.
+
+```bash
+scratch=$(mktemp -d)
+bash pulsar/client/build-windows.sh "$scratch/package"
+```
+
 To repeat the smoke test on Linux, run these commands from the repository root.
 
 ```bash
 scratch=$(mktemp -d)
+export HOME="$scratch/home" ABOARD_HOME="$scratch/state"
+export CODEX_HOME="$scratch/codex" CLAUDE_CONFIG_DIR="$scratch/claude"
+mkdir -p "$HOME"
 export ABOARD_TEST_BINARY="$scratch/aboard"
 export ABOARD_TEST_VERSION=0.1.7+windows-ci
 go build -mod=readonly -trimpath -buildvcs=false \

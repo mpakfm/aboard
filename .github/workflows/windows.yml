@@ -68,7 +68,7 @@ jobs:
               ./server/internal/launcher/winlaunch
             if ($LASTEXITCODE -ne 0) { $failed = $true }
 
-            go test -mod=readonly -count=1 -timeout 4m -run "^(TestWindows|TestDiskContract)" ./server/internal/cli ./server/internal/harness ./server/internal/blobs/disk
+            go test -mod=readonly -count=1 -timeout 4m -run "^(TestWindows|TestDiskContract|TestStrictDaemonInspection|TestConditionalStop)" ./server/internal/cli ./server/internal/harness ./server/internal/blobs/disk
             if ($LASTEXITCODE -ne 0) { $failed = $true }
 
             go test -mod=readonly -tags windows_e2e -count=1 -timeout 4m ./e2e/windows

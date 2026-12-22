@@ -3,8 +3,9 @@
 ### Windows connectors (team fork)
 
 **Building.** The [native x64 client](windows-connectors.md) passes loopback
-delivery on Windows Server. Build the installer, Claude Code hooks and native
-launchers. Prove Claude Code on a user machine first, then target
+delivery on Windows Server. The [Claude Code pilot](../pulsar/windows/claude-code.md)
+covers the offline package, hooks and native launchers. Prove Claude Code
+on a user machine first, then target
 a specific Codex Desktop thread. Native Windows support has not shipped.
 
 ### Onboarding approval outcomes (GEN-52)

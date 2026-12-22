@@ -527,7 +527,11 @@ ones included. Everything else waits for idle.
 **Windows x64 (team fork).** Claude Code runs the installed hooks in Git Bash.
 SessionStart writes plain assignments so a PowerShell tool can also read the
 session and boot. An inherited thread ID is cleared with an empty assignment.
-The profile of a command must match that of its hook. The Windows PreToolUse
+The profile of a command must match that of its hook. The hook pins a profile
+marker and verifies the inherited home before registering the session. A
+resume wait that beats registration of a newer Claude process retries without
+claiming the previous wait. A delayed hook from the old process cannot end
+the new session. The Windows PreToolUse
 hook matches Bash and PowerShell. Inside a subagent it marks shell calls,
 including scripts, with `ABOARD_SUBAGENT` in the tool's own shell syntax.
 It preserves the other tool inputs and gives no permission to run a command.

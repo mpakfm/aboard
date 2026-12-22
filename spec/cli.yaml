@@ -2293,7 +2293,8 @@ $defs:
       or newer and Git Bash. An unreadable or older version reports
       claude_hooks_unsupported. Missing Git Bash reports claude_bash_missing.
       Competing profiles or ambiguous hook ownership report claude_hooks_conflict.
-      Resolve these before writing settings. Setup does not grant command
+      Resolve conflicts before writing settings. For this harness, setup and
+      setup --continue preserve a single installed project scope. Setup does not grant command
       permission automatically. Opt in from a terminal outside Claude Code.
       --allow-commands adds an allow rule for the aboard command only: "Bash(aboard *)" in
       permissions.allow of the Claude Code settings file that holds the hooks, and the

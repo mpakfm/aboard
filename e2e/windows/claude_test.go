@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -41,7 +42,7 @@ func (p *profile) claudeSettings() string {
 	return filepath.Join(filepath.Dir(p.state), "home", "claude", "settings.json")
 }
 
-func (p *profile) installClaude() {
+func (p *profile) installClaude(scope string) {
 	t := p.t
 	t.Helper()
 	bin := filepath.Join(filepath.Dir(p.state), "empty-path")
@@ -61,6 +62,9 @@ func (p *profile) installClaude() {
 	}
 	p.env = append(p.env, "ABOARD_TEST_CLAUDE=1", "CLAUDE_CODE_GIT_BASH_PATH="+os.Getenv("ABOARD_TEST_BASH"))
 	settings := p.claudeSettings()
+	if scope == "project" {
+		settings = filepath.Join(p.dir, ".claude", "settings.local.json")
+	}
 	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +74,7 @@ func (p *profile) installClaude() {
 	}
 	var first []byte
 	for i := range 2 {
-		p.run("init", "--harness", "claude-code", "--scope", "global", "--yes", "--json")
+		p.run("init", "--harness", "claude-code", "--scope", scope, "--yes", "--json")
 		raw, err := os.ReadFile(filepath.Clean(settings))
 		if err != nil {
 			t.Fatal(err)
@@ -207,5 +211,55 @@ func (p *profile) removeClaude() {
 	data, err := os.ReadFile(filepath.Clean(p.claudeSettings()))
 	if err != nil || !bytes.Contains(data, []byte("preserve-me")) || !bytes.Contains(data, []byte("echo aboard hook")) || bytes.Contains(data, []byte("ABOARD_CLAUDE_PROFILE=")) {
 		t.Fatal("uninstall did not preserve unrelated settings")
+	}
+}
+
+// Exercise the person invitation and a secret-free continuation independently
+// of guest join. Only the application boundary is synthetic.
+func TestClaudeInviteContinuation(t *testing.T) {
+	bin := os.Getenv("ABOARD_TEST_BINARY")
+	if !filepath.IsAbs(bin) {
+		t.Fatal("ABOARD_TEST_BINARY must be an absolute path")
+	}
+	root := t.TempDir()
+	owner := newProfile(t, root, bin, "issuer", loopbackAddress(t))
+	guest := newProfile(t, root, copyNativeClient(t, root, bin), "invitee", "127.0.0.1:0")
+	owner.run("up", "--json")
+	owner.startSession("owner-session", "startup")
+	owner.run("pair", "writer-reviewer", "--board", "pilot-intro", "--name", "writer", "--json")
+	var invite struct{ Link string }
+	readJSON(t, "person invitation", owner.terminal().run("invite", "--person", "--server", "local", "--board", "pilot-intro", "--json"), &invite)
+	if !strings.HasPrefix(invite.Link, "http://127.0.0.1:") && !strings.HasPrefix(invite.Link, "http://localhost:") {
+		t.Fatal("expected a loopback invitation")
+	}
+	if runtime.GOOS == "windows" {
+		guest.installClaude("project")
+	}
+	guest.startSession("invitee-session", "startup")
+	var result struct {
+		Steps  []struct{ State string }
+		Person *struct{ Handle string }
+	}
+	readJSON(t, "setup", guest.run("setup", invite.Link, "--json"), &result)
+	if result.Person != nil || len(result.Steps) != 6 || result.Steps[1].State != "pending" {
+		t.Fatal("invitation consumed before name selection")
+	}
+	for i := range 2 {
+		raw := guest.run("setup", "--continue", "--handle", "pilot-user", "--json")
+		if bytes.Contains(raw, []byte(invite.Link)) {
+			t.Fatal("setup repeated the invitation")
+		}
+		readJSON(t, "setup continuation", raw, &result)
+		if result.Person == nil || result.Person.Handle != "pilot-user" || len(result.Steps) != 6 || result.Steps[1].State != "complete" || result.Steps[2].State != "complete" {
+			t.Fatalf("missing account or membership on continuation %d", i+1)
+		}
+		if runtime.GOOS == "windows" {
+			if _, err := os.Stat(guest.claudeSettings()); !os.IsNotExist(err) {
+				t.Fatal("setup wrote global settings after project init")
+			}
+			if result.Steps[3].State != "complete" {
+				t.Fatal("the current project hook did not confirm the runtime")
+			}
+		}
 	}
 }

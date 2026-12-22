@@ -30,17 +30,7 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(root, "aboard")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	raw, err := os.ReadFile(filepath.Clean(source)) //nolint:gosec // The explicit test input is the executable being tested.
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(bin, raw, 0o700); err != nil { //nolint:gosec // Only the owner may run the CLI copy.
-		t.Fatal(err)
-	}
+	bin := copyNativeClient(t, root, source)
 	addr := loopbackAddress(t)
 	_, port, _ := net.SplitHostPort(addr)
 	inviteHost := net.JoinHostPort("localhost", port)
@@ -67,7 +57,7 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 		t.Fatal("up did not start an isolated local server")
 	}
 	if runtime.GOOS == "windows" {
-		reviewer.installClaude()
+		reviewer.installClaude("global")
 	}
 	reviewerPID := startConcurrentClients(t, reviewer)
 	writer.startSession("writer-session", "startup")
@@ -460,4 +450,21 @@ func samePath(a, b string) bool {
 		return strings.EqualFold(a, b)
 	}
 	return a == b
+}
+
+func copyNativeClient(t *testing.T, root, source string) string {
+	t.Helper()
+	bin := filepath.Join(root, "aboard")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	raw, err := os.ReadFile(filepath.Clean(source)) //nolint:gosec // The explicit test input is the executable being tested.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, raw, 0o700); err != nil { //nolint:gosec // Only the owner may run the CLI copy.
+		t.Fatal(err)
+	}
+
+	return bin
 }

@@ -792,6 +792,16 @@ func (s *session) setState(ctx context.Context, dl *Delivery, st State) {
 }
 
 func (s *session) onWait(ctx context.Context, req Request, w *waiter) {
+	if req.Source != "" && !req.Resumed {
+		// The two session-start hooks run in parallel. Even a recent registration
+		// can belong to the previous Claude process while the new one registers.
+		newClaudeProcess := req.Harness == "claude-code" && s.proc != nil && s.proc.Start > 0 &&
+			req.Process != nil && req.Process.Start > s.proc.Start
+		if newClaudeProcess || !s.registeredSince(req.Started) {
+			_ = w.write(errorResponse(CodeSessionStarting, "The session is still starting.", "Wait again in a moment."))
+			return
+		}
+	}
 	if s.staleClaudeHook(req) {
 		w.Release()
 		return
@@ -805,13 +815,6 @@ func (s *session) onWait(ctx context.Context, req Request, w *waiter) {
 		// late. The session is busy, so the hook is released at once.
 		w.accepted()
 		w.Release()
-		return
-	}
-	if req.Source != "" && !req.Resumed && !s.registeredSince(req.Started) {
-		// A wait from a session-start hook, which the harness runs beside the hook that
-		// registers the session. Until that register arrives, the session may still hold
-		// its last process's bundles, so the hook is told to ask again.
-		_ = w.write(errorResponse(CodeSessionStarting, "The session is still starting.", "Wait again in a moment."))
 		return
 	}
 	switch {

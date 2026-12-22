@@ -208,27 +208,48 @@ func (o claudeHookOwner) sharedSkill(config string) (bool, error) {
 }
 
 func (a *app) claudeSettingsConflict(h harness.Harness, owner claudeHookOwner, target string) error {
+	installed, err := a.claudeSettingsTarget(h, owner)
+	if err != nil {
+		return err
+	}
+	if installed != "" && !sameClaudePath(installed, target) {
+		return claudeSettingsConflictError(installed)
+	}
+	return nil
+}
+
+// claudeSettingsTarget finds the one effective file owned by this profile. A
+// sibling profile, unsafe file or second installation remains a conflict.
+func (a *app) claudeSettingsTarget(h harness.Harness, owner claudeHookOwner) (string, error) {
 	paths := []string{a.hooksFile(h, scopeGlobal)}
 	project := filepath.Join(a.env.Dir, ".claude")
 	paths = append(paths, filepath.Join(project, "settings.json"), filepath.Join(project, "settings.local.json"))
+	var installed string
 	for _, path := range paths {
 		data, err := readClaudeSettings(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("read %s: %w", path, err)
+			return "", fmt.Errorf("read %s: %w", path, err)
 		}
 		own, conflict, err := owner.inspectSettings(data)
 		if err != nil {
-			return fmt.Errorf("read %s: %w", path, err)
+			return "", fmt.Errorf("read %s: %w", path, err)
 		}
-		if conflict || (own && !sameClaudePath(path, target)) {
-			return newError("claude_hooks_conflict", "Conflicting Claude Code hooks in "+path+".",
-				"Review the existing hooks. Remove them with the profile that installed them or edit the conflicting entries, then run aboard init again.")
+		if conflict || (own && installed != "" && !sameClaudePath(path, installed)) {
+			return "", claudeSettingsConflictError(path)
+		}
+		if own {
+			installed = path
 		}
 	}
-	return nil
+	return installed, nil
+}
+
+func claudeSettingsConflictError(path string) error {
+	return newError("claude_hooks_conflict", "Conflicting Claude Code hooks in "+path+".",
+		"Review the existing hooks. Remove them with the profile that installed them or edit the conflicting entries, then run aboard init again.")
 }
 
 func (a *app) checkWindowsClaudeSetup(version string) error {

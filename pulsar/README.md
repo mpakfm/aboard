@@ -18,8 +18,10 @@
 ## Клиент команды
 
 В [ветке Windows x64](windows/README.md) есть экспериментальный нативный
-клиент и [стенд для проверки доставки](../e2e/windows/README.md). Пилоты
-Claude Code и Codex Desktop впереди. Установщик текущего выпуска
+клиент, [стенд для проверки доставки](../e2e/windows/README.md)
+и [офлайн-пакет для пилота Claude Code](windows/claude-code.md)
+версии `0.1.7+mpakfm.3.win.1`. Пилоты Claude Code и Codex Desktop
+впереди. Установщик текущего выпуска
 предназначен для Linux и macOS.
 
 На Linux и macOS (amd64 и arm64) для первой установки и обновления запустите

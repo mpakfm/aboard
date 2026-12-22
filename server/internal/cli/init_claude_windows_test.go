@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/leonidas1712/aboard/server/internal/delivery"
 	"github.com/leonidas1712/aboard/server/internal/harness"
 )
 
@@ -165,6 +166,53 @@ func TestWindowsClaudeInitChecksVersionBeforeWriting(t *testing.T) {
 		if _, err := os.Stat(a.hooksFile(h, scopeGlobal)); !os.IsNotExist(err) {
 			t.Fatalf("version %q: init changed settings: %v", version, err)
 		}
+	}
+}
+
+func TestWindowsClaudeSetupKeepsInstalledProjectScope(t *testing.T) {
+	a, env, h := windowsClaudeInitApp(t, "2.1.312")
+	ctx := t.Context()
+	if err := runInit(ctx, a, []string{"--yes", "--harness", "claude-code", "--scope", "project"}); err != nil {
+		t.Fatal(err)
+	}
+	project := a.hooksFile(h, scopeProject)
+	global := a.hooksFile(h, scopeGlobal)
+	before := readClaudeTestFile(t, project)
+	env["ABOARD_SESSION"] = "claude-code:project-setup"
+	fakeDaemonAnswering(t, a, func(req delivery.Request) delivery.Response {
+		if req.Op != delivery.OpAgents || req.Harness != "claude-code" || req.Session != "project-setup" {
+			t.Errorf("unexpected setup request: %+v", req)
+		}
+		return delivery.Response{V: delivery.ProtocolVersion}
+	})
+	exe := a.hookExe()
+	for range 2 {
+		next, err := a.setupHarness(ctx, exe)
+		if err != nil || next == nil || next.Command != "aboard init --harness claude-code --scope project" {
+			t.Fatalf("setup did not keep project scope: next=%+v err=%v", next, err)
+		}
+		if _, err := os.Stat(filepath.Dir(global)); !os.IsNotExist(err) {
+			t.Fatalf("setup wrote global files: %v", err)
+		}
+		if got := readClaudeTestFile(t, project); got != before {
+			t.Fatal("setup changed existing project settings")
+		}
+	}
+	putClaudeTestFile(t, global, before)
+	if _, err := a.setupHarness(ctx, exe); err == nil || asError(err).Code != "claude_hooks_conflict" {
+		t.Fatalf("setup accepted hooks in both scopes: %v", err)
+	}
+}
+
+func TestWindowsClaudeSetupAcceptsUserOwnedInstallerACL(t *testing.T) {
+	a, _, _ := windowsClaudeInitApp(t, "2.1.312")
+	exe := a.hookExe()
+	putClaudeTestFile(t, exe, "fixture")
+	setClaudeTestDACL(t, exe, `(A;;FA;;;SY)(A;;FA;;;BA)`)
+	out := newSetupOutput(serverRef{})
+	path, ok, err := a.setupInstalled(&out)
+	if err != nil || !ok || path != exe || out.Steps[0].State != "complete" {
+		t.Fatalf("setup refused the installed executable: path=%q ok=%v err=%v", path, ok, err)
 	}
 }
 

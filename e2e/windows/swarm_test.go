@@ -106,7 +106,7 @@ func testClaudeSwarm(t *testing.T, bin string, headless bool) {
 			// The runner publishes idle only after saving the first turn's session.
 			return live.Presence == "idle"
 		}
-		return live.Session == "claude-code:"+swarmSession
+		return live.Session == "claude-code:"+swarmSession && live.Presence == "working"
 	})
 	if !live.Seated || live.State != "running" || live.SeatCredential != "works" || live.Handle == "" {
 		t.Fatal("swarm ps did not report a live session with a valid seat")
@@ -315,8 +315,13 @@ func playConsoleHooks(cli, proof, stage, source, prompt string) bool {
 		return false
 	}
 	for _, line := range strings.Split(string(raw), "\n") {
-		if kv, ok := strings.CutPrefix(strings.TrimSpace(line), "export ABOARD_"); ok {
-			env = append(env, "ABOARD_"+kv)
+		// Only the shell-neutral markers are literal assignments. Keep the
+		// native profile path inherited by this fixture.
+		kv := strings.TrimPrefix(strings.TrimSpace(line), "export ")
+		name, _, _ := strings.Cut(kv, "=")
+		switch name {
+		case "ABOARD_SESSION", "ABOARD_BOOT", "ABOARD_CLAUDE_PROFILE":
+			env = append(env, kv)
 		}
 	}
 	return run("prompt", "UserPromptSubmit")

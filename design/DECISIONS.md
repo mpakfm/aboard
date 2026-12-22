@@ -1081,5 +1081,11 @@ local transport operations behind the existing boundaries. The harness profile
 decides how to reach a session. A successful CLI queue command alone cannot
 establish that a particular open Desktop thread received the message. Require a
 real round trip to the intended chat for each harness, starting with Claude Code.
-The [Windows design](../pulsar/windows/README.md) describes the proposed transport
-and tests. Specify any control protocol additions before implementing them.
+The [Windows design](../pulsar/windows/README.md) describes the transport
+and tests. The [pilot](../pulsar/windows/claude-code.md) uses a native executable,
+Git Bash hooks and one verified Aboard profile per effective Claude settings
+file. Keep the scope of an existing project installation when continuing setup.
+The installer compares full versions and requires the daemon's atomic
+`stop_if_idle` acknowledgement before replacing a running build. Each native
+swarm launch publishes a private job handle before resuming the process.
+Shared services started by a hook have their own lifetime.
