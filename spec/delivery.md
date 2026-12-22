@@ -524,6 +524,16 @@ notice, and adds them to the turn's context next to the tool results. Claude Cod
 hook on `PostToolUse` and `PostToolUseFailure`, which fire after each tool call, failed
 ones included. Everything else waits for idle.
 
+**Windows x64 (team fork).** Claude Code runs the installed hooks in Git Bash.
+SessionStart writes plain assignments so a PowerShell tool can also read the
+session and boot. An inherited thread ID is cleared with an empty assignment.
+The profile of a command must match that of its hook. The Windows PreToolUse
+hook matches Bash and PowerShell. Inside a subagent it marks shell calls,
+including scripts, with `ABOARD_SUBAGENT` in the tool's own shell syntax.
+It preserves the other tool inputs and gives no permission to run a command.
+An unreadable shell request fails closed. These hooks convey identity to
+cooperating clients. They do not sandbox a user who controls the environment.
+
 **Subagents.** Hooks fire inside a subagent too, with `agent_id` in their input. The
 tool-batch hook ignores them: messages belong to the main conversation. Before each Bash
 command a subagent runs, the pre-tool hook checks whether the command runs `aboard` as a command (a path that only names it, such as a folder called aboard, doesn't count);

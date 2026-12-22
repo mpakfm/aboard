@@ -11,6 +11,10 @@ publishes a version's section as its release notes. How releases are cut is in
 
 ### Contract changes
 
+- CLI users and installers can inspect the local delivery process with
+  `aboard daemon status` and stop only an idle instance with
+  `aboard daemon stop --if-idle-pid PID`. Both commands are additive.
+
 - On Windows x64 the team CLI adds a native `windows` interactive launcher
   and a Windows implementation of `headless` for swarm users. This is additive.
   Launcher protocol v1 and the Unix defaults are unchanged.

@@ -2471,6 +2471,23 @@ $defs:
       pid: { type: integer }
       started: { type: boolean, description: "False when it was already running." }
 
+  # ---------- aboard daemon status / stop --if-idle-pid PID ----------
+  DaemonStateOutput:
+    description: |
+      Reads the delivery daemon of this profile over its local control endpoint.
+      Neither command starts a daemon or contacts a board. Status returns zero
+      counts and an empty version if no daemon is listening. Stop requires the
+      observed positive PID, no open sessions and a matching local process.
+      It leaves the local server running. A successful stop returns running
+      false and the PID and version of the process that stopped.
+    type: object
+    required: [running, pid, version, open_sessions]
+    properties:
+      running: { type: boolean }
+      pid: { type: integer, minimum: 0 }
+      version: { type: string, description: "Full daemon build version, including any team suffix." }
+      open_sessions: { type: integer, minimum: 0 }
+
   # ---------- aboard delivery [focused|all|humans|off] [--as AGENT] [--board NAME] ----------
   DeliveryOutput:
     description: |
