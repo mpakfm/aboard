@@ -9,7 +9,23 @@ publishes a version's section as its release notes. How releases are cut is in
 
 ## Unreleased (team fork)
 
+### Added
+
+- Try the Windows x64 offline package for Claude Code 2.1.312 or later
+  with Git Bash. See the [pilot guide](pulsar/windows/claude-code.md)
+  for installation, checks and rollback.
+
+### Fixed
+
+- A delayed Claude Code hook from an older process cannot take over a
+  resumed wait. A marked subagent cannot end its parent session.
+- Concurrent swarm launches preserve the running session's handle.
+
 ### Contract changes
+
+- The local control v1 operation `stop_if_idle` is additive for daemon
+  clients. The installer requires explicit acknowledgement from the expected
+  process before replacing an idle daemon. Older daemons can refuse.
 
 - On Windows, Claude Code setup and diagnostics add `claude_bash_missing`
   and `claude_hooks_conflict` for missing Git Bash and competing hook profiles.

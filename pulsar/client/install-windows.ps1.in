@@ -50,7 +50,8 @@ function Assert-TrustedAcl([string]$Path, [bool]$InstallationDirectory) {
         if ($entry.AceQualifier -ne [Security.AccessControl.AceQualifier]::AccessAllowed) {
             continue
         }
-        $inheritOnly = $entry.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly
+        # Windows PowerShell 5.1 cannot cast the byte-backed enum during -band.
+        $inheritOnly = $entry.AceFlags.HasFlag([Security.AccessControl.AceFlags]::InheritOnly)
         if (($entry.AccessMask -band $unsafe) -and
             ($InstallationDirectory -or !$inheritOnly) -and
             $entry.SecurityIdentifier.Value -notin $trustedWriters) {

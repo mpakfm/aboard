@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 20
     env:
       CGO_ENABLED: "0"
-      ABOARD_TEST_VERSION: 0.1.7+windows-ci
+      ABOARD_TEST_VERSION: 0.1.7+mpakfm.3.win.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,7 +30,17 @@ jobs:
         shell: bash
         run: |
           printf 'ABOARD_TEST_BASH=%s\n' "$(cygpath -aw "$(command -v bash)")" >> "$GITHUB_ENV"
-      - name: Build and test the native client
+      - name: Build offline packages with matching base versions
+        shell: bash
+        run: |
+          set -eu
+          scratch="$(cygpath -u "$RUNNER_TEMP")/aboard-packages"
+          mkdir -p "$scratch/home"
+          export HOME="$scratch/home" USERPROFILE="$(cygpath -aw "$scratch/home")"
+          export ABOARD_HOME="$USERPROFILE/state" CODEX_HOME="$USERPROFILE/codex" CLAUDE_CONFIG_DIR="$USERPROFILE/claude"
+          bash pulsar/client/build-windows.sh "$scratch/old"
+          bash pulsar/client/build-windows.sh "$scratch/new" 0.1.7+mpakfm.3.win.2
+      - name: Test the packaged native client
         shell: pwsh
         env:
           ABOARD_RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -46,14 +56,10 @@ jobs:
             $env:CODEX_HOME = Join-Path $env:HOME "codex"
             $env:CLAUDE_CONFIG_DIR = Join-Path $env:HOME "claude"
             $env:ABOARD_NO_UPDATE_CHECK = "1"
-            $env:ABOARD_TEST_BINARY = Join-Path $scratch "aboard.exe"
+            $env:ABOARD_TEST_PACKAGES = Join-Path $env:RUNNER_TEMP "aboard-packages"
+            $env:ABOARD_TEST_BINARY = Join-Path $env:ABOARD_TEST_PACKAGES "old/aboard.exe"
             $env:ABOARD_TEST_POWERSHELL = Join-Path $PSHOME "pwsh.exe"
             $null = New-Item -ItemType Directory -Path $env:HOME, $env:APPDATA, $env:LOCALAPPDATA
-
-            go build -mod=readonly -trimpath -buildvcs=false `
-              -ldflags "-X github.com/leonidas1712/aboard/server/internal/cli.version=$env:ABOARD_TEST_VERSION" `
-              -o $env:ABOARD_TEST_BINARY ./server/cmd/aboard
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
             $failed = $false
             go test -mod=readonly -count=1 -timeout 4m `
@@ -74,17 +80,6 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $scratch -Recurse -Force
           }
-      - name: Build offline packages with matching base versions
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          set -eu
-          scratch="$(cygpath -u "$RUNNER_TEMP")/aboard-packages"
-          mkdir -p "$scratch/home"
-          export HOME="$scratch/home" USERPROFILE="$(cygpath -aw "$scratch/home")"
-          export ABOARD_HOME="$USERPROFILE/state" CODEX_HOME="$USERPROFILE/codex" CLAUDE_CONFIG_DIR="$USERPROFILE/claude"
-          bash pulsar/client/build-windows.sh "$scratch/old"
-          bash pulsar/client/build-windows.sh "$scratch/new" 0.1.7+mpakfm.3.win.2
       - name: Install, update and roll back in PowerShell 7
         if: ${{ !cancelled() }}
         shell: pwsh

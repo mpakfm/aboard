@@ -11,8 +11,9 @@ import (
 	"strings"
 	"unsafe"
 
-	"github.com/leonidas1712/aboard/server/internal/privatefs"
 	"golang.org/x/sys/windows"
+
+	"github.com/leonidas1712/aboard/server/internal/privatefs"
 )
 
 // pinClaudeSettingsDir keeps each checked component from being renamed while
@@ -21,7 +22,7 @@ import (
 func pinClaudeSettingsDir(dir string, create bool) (func(), error) {
 	dir = filepath.Clean(dir)
 	if !filepath.IsAbs(dir) || len(filepath.VolumeName(dir)) != 2 || len(dir) <= 3 || strings.Contains(dir[2:], ":") {
-		return nil, errors.New("Claude Code settings need an absolute path on a local drive")
+		return nil, errors.New("the Claude Code settings path must be absolute and on a local drive")
 	}
 	volume, err := windows.UTF16PtrFromString(dir[:3])
 	if err != nil {
@@ -30,14 +31,14 @@ func pinClaudeSettingsDir(dir string, create bool) (func(), error) {
 	switch windows.GetDriveType(volume) {
 	case windows.DRIVE_FIXED, windows.DRIVE_REMOVABLE, windows.DRIVE_RAMDISK:
 	default:
-		return nil, errors.New("Claude Code settings need a local drive")
+		return nil, errors.New("the Claude Code settings must be on a local drive")
 	}
 	var flags uint32
 	if err := windows.GetVolumeInformation(volume, nil, 0, nil, nil, &flags, nil, 0); err != nil {
 		return nil, err
 	}
 	if flags&windows.FILE_PERSISTENT_ACLS == 0 {
-		return nil, errors.New("Claude Code settings need a drive with file access control lists")
+		return nil, errors.New("the Claude Code settings drive must support file access control lists")
 	}
 	var handles []windows.Handle
 	release := func() {
@@ -80,7 +81,7 @@ func openClaudeSettingsHandle(path string, directory bool) (windows.Handle, erro
 	share := uint32(windows.FILE_SHARE_READ)
 	flags := uint32(windows.FILE_FLAG_OPEN_REPARSE_POINT)
 	if directory {
-		access = windows.FILE_READ_ATTRIBUTES | windows.READ_CONTROL
+		access = windows.FILE_LIST_DIRECTORY | windows.FILE_READ_ATTRIBUTES | windows.READ_CONTROL
 		share |= windows.FILE_SHARE_WRITE
 		flags |= windows.FILE_FLAG_BACKUP_SEMANTICS
 	}
@@ -93,7 +94,7 @@ func openClaudeSettingsHandle(path string, directory bool) (windows.Handle, erro
 		(info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
 			(info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0) != directory ||
 			(!directory && info.NumberOfLinks != 1)) {
-		err = errors.New("Claude Code settings must not be a link or an unexpected file type")
+		err = errors.New("the Claude Code settings path must not be a link or an unexpected file type")
 	}
 	if err != nil {
 		_ = windows.CloseHandle(h)
@@ -113,12 +114,17 @@ func checkClaudeSettingsACL(h windows.Handle) error {
 		return err
 	}
 	owner, _, err := sd.Owner()
-	if err != nil || owner == nil || (!owner.Equals(user.User.Sid) && !(owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) && token.IsElevated())) {
-		return errors.New("Claude Code settings must be owned by the current account")
+	if err != nil || owner == nil {
+		return errors.New("the Claude Code settings have no verified owner")
+	}
+	userOwns := owner.Equals(user.User.Sid)
+	adminOwns := owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) && token.IsElevated()
+	if !userOwns && !adminOwns {
+		return errors.New("the Claude Code settings must be owned by the current account")
 	}
 	acl, _, err := sd.DACL()
 	if err != nil || acl == nil {
-		return errors.New("Claude Code settings need an access control list")
+		return errors.New("the Claude Code settings must have an access control list")
 	}
 	// Other accounts may already have read access to a project, but must be unable
 	// to replace settings or change their access control while Aboard works.
@@ -144,7 +150,7 @@ func checkClaudeSettingsACL(h windows.Handle) error {
 				continue
 			}
 		}
-		return errors.New("Claude Code settings are writable by another account or have unsupported access rules")
+		return errors.New("the Claude Code settings are writable by another account or have unsupported access rules")
 	}
 	return nil
 }
@@ -182,11 +188,11 @@ func writeClaudeSettings(path string, data, original []byte, action string) erro
 	}
 	defer release()
 	old, err := readPinnedClaudeSettings(path)
-	if err != nil && !(action == actionCreate && errors.Is(err, os.ErrNotExist)) {
+	if err != nil && (action != actionCreate || !errors.Is(err, os.ErrNotExist)) {
 		return err
 	}
 	if action == actionCreate && err == nil || action != actionCreate && !bytes.Equal(old, original) {
-		return fmt.Errorf("Claude Code settings changed before writing %s; run the command again", path)
+		return fmt.Errorf("the Claude Code settings at %s changed before writing; run the command again", path)
 	}
 	if action == actionDelete {
 		return os.Remove(filepath.Clean(path))
@@ -242,7 +248,7 @@ func replaceClaudeSettings(temp, target string) error {
 	if err != nil {
 		return err
 	}
-	status, _, err := replaceClaudeSettingsFile.Call(uintptr(unsafe.Pointer(dest)), uintptr(unsafe.Pointer(src)), 0, 0, 0, 0)
+	status, _, err := replaceClaudeSettingsFile.Call(uintptr(unsafe.Pointer(dest)), uintptr(unsafe.Pointer(src)), 0, 0, 0, 0) //nolint:gosec // ReplaceFileW takes pointers to the UTF-16 paths for this call.
 	if status == 0 {
 		return &os.LinkError{Op: "replace Claude Code settings preserving permissions", Old: temp, New: target, Err: err}
 	}

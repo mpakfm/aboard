@@ -13,6 +13,13 @@ import (
 	"github.com/leonidas1712/aboard/server/internal/privatefs"
 )
 
+func readHarnessSettings(path, name string) ([]byte, error) {
+	if windowsClaude(name) {
+		return readClaudeSettings(path)
+	}
+	return os.ReadFile(filepath.Clean(path))
+}
+
 // writeFileAtomic writes data to path through a temporary file in the same directory,
 // so a reader never sees a half-written file.
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {

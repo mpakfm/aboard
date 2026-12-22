@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -9,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/leonidas1712/aboard/server/internal/harness"
 	"golang.org/x/sys/windows"
+
+	"github.com/leonidas1712/aboard/server/internal/harness"
 )
 
 type testClaudeWindowsVersion struct {
@@ -239,6 +241,40 @@ func TestWindowsClaudeSettingsRetainProtectedDACL(t *testing.T) {
 	}
 	if got := claudeTestDACL(t, path); got != acl || !strings.Contains(readClaudeTestFile(t, path), "example") {
 		t.Fatalf("uninstall changed the settings protection or discarded user settings: %q", got)
+	}
+}
+
+func TestWindowsClaudeSettingsPinsDirectoriesAgainstReplacement(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "project")
+	dir := filepath.Join(parent, ".claude")
+	putClaudeTestFile(t, filepath.Join(dir, "settings.local.json"), `{}`)
+	release, err := pinClaudeSettingsDir(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{parent, dir} {
+		name, err := windows.UTF16PtrFromString(path)
+		if err != nil {
+			release()
+			t.Fatal(err)
+		}
+		h, err := windows.CreateFile(name, windows.DELETE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+			nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+		if err == nil {
+			_ = windows.CloseHandle(h)
+		}
+		if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			release()
+			t.Fatalf("DELETE for %s while pinned: %v", path, err)
+		}
+		if err := os.Rename(path, path+"-replacement"); err == nil {
+			release()
+			t.Fatalf("renamed %s while pinned", path)
+		}
+	}
+	release()
+	if err := os.Rename(parent, parent+"-replacement"); err != nil {
+		t.Fatalf("parent still pinned after release: %v", err)
 	}
 }
 

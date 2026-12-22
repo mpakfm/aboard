@@ -916,7 +916,7 @@ func helpText(templates string) []commandHelp {
 				"It does not force-restart a current daemon; an older daemon can be replaced during the normal upgrade check. Use doctor to distinguish connection, session and hook problems before changing anything. " +
 				"Use aboard daemon status to check the local PID, full version and open session count without starting a daemon. Only stop a matching idle daemon. The local server keeps running. " +
 				"Plain aboard daemon runs it in the foreground, for debugging. It stops on its own once no session has been open for ten minutes.",
-			Flags:    []helpFlag{{"if-idle-pid", "PID", "Stop only this process with no open sessions"}, flagJSON},
+			Flags:    []helpFlag{{"--if-idle-pid", "PID", "Stop only this process with no open or starting sessions."}, flagJSON},
 			Examples: []helpExample{{"aboard daemon start", "Start it in the background"}, {"aboard daemon status --json", "Inspect the daemon before an update"}},
 			SeeAlso:  []string{"status", "doctor", "down"},
 		},
@@ -933,7 +933,7 @@ func helpText(templates string) []commandHelp {
 				"aboard swarm runner --harness H [--swarm S] [--model M] [--prompt TEXT] [--fresh] [-- args...]",
 			},
 			Description: "swarm up reads the board file's agents section, creates the board if it doesn't exist, gives each agent a seat on your login the first time, " +
-				"and starts every agent that isn't running through its launcher: tmux (the default, a window each), headless (one non-interactive turn per batch of messages) " +
+				"and starts every agent that isn't running through its launcher: tmux (the Unix default, one window each), windows (the Windows default, one console each), headless (one non-interactive turn per batch of messages) " +
 				"or any aboard-launcher-<name> on your PATH, such as herdr. " +
 				"New swarms use --server NAME|URL, else this machine's saved default; .aboard folder links are ignored. " +
 				"A fresh machine with no known servers starts locally. With a known remote server and no usable default, choose one with aboard servers use NAME or pass --server. " +

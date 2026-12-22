@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -203,12 +204,14 @@ func (a *app) planUninstall(m installManifest) ([]uninstallFile, error) {
 	}
 	files := []uninstallFile{}
 	for _, c := range cands {
-		read := os.ReadFile
 		claudeSettings := windowsClaude(c.harness) && c.kind == "hooks"
+		var data []byte
+		var err error
 		if claudeSettings {
-			read = readClaudeSettings
+			data, err = readClaudeSettings(c.path)
+		} else {
+			data, err = os.ReadFile(filepath.Clean(c.path))
 		}
-		data, err := read(filepath.Clean(c.path))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -318,27 +321,26 @@ func (a *app) planUninstall(m installManifest) ([]uninstallFile, error) {
 // only of the files it kept.
 func (a *app) applyUninstall(files []uninstallFile, m *installManifest) error {
 	for _, f := range files {
-		if windowsClaude(f.Harness) && f.Kind == "hooks" && (f.Action == actionDelete || f.Action == actionEdit) {
-			if err := writeClaudeSettings(f.Path, f.data, f.original, f.Action); err != nil {
-				return err
-			}
-			m.drop(f.Path, f.Kind)
+		if f.Action != actionDelete && f.Action != actionEdit {
 			continue
 		}
-		switch f.Action {
-		case actionDelete:
+		switch {
+		case windowsClaude(f.Harness) && f.Kind == "hooks":
+			err := writeClaudeSettings(f.Path, f.data, f.original, f.Action)
+			if err != nil {
+				return err
+			}
+		case f.Action == actionDelete:
 			if err := os.Remove(f.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("remove %s: %w", f.Path, err)
 			}
 			if f.Kind == "skill" {
 				_ = os.Remove(filepath.Dir(f.Path)) // the skill's folder, once empty
 			}
-		case actionEdit:
+		case f.Action == actionEdit:
 			if err := writeFileAtomic(f.Path, f.data, f.perm); err != nil {
 				return err
 			}
-		default:
-			continue
 		}
 		m.drop(f.Path, f.Kind)
 	}
@@ -510,6 +512,9 @@ func (a *app) binaryRemoval() uninstallBinary {
 	exe := a.hookExe()
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
+	}
+	if runtime.GOOS == "windows" {
+		return uninstallBinary{Path: exe, Remove: "Remove-Item -LiteralPath '" + strings.ReplaceAll(exe, "'", "''") + "'"}
 	}
 	if strings.Contains(exe, "/Cellar/") {
 		return uninstallBinary{Path: exe, Remove: "brew uninstall aboard"}

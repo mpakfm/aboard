@@ -90,8 +90,12 @@ func startKeeper(ctx context.Context, job, process, ready windows.Handle) (*os.F
 		_ = write.Close()
 		return nil, err
 	}
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), exe, KeeperArg, //nolint:gosec // Re-exec this binary with three inherited handles. strconv.FormatUint(uint64(jobIn), 10),
-		strconv.FormatUint(uint64(processIn), 10), strconv.FormatUint(uint64(readyIn), 10))
+	// Re-exec this binary with exactly three inherited handles.
+	//nolint:gosec
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), exe, KeeperArg,
+		strconv.FormatUint(uint64(jobIn), 10),
+		strconv.FormatUint(uint64(processIn), 10),
+		strconv.FormatUint(uint64(readyIn), 10))
 	cmd.Stdin = read
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags:              windows.CREATE_NO_WINDOW,

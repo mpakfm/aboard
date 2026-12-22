@@ -211,7 +211,7 @@ func (a *app) hooksState(h harness.Harness, scope string, specs []harness.Hook) 
 // file that can't be read or merged counts as current here; other checks report it.
 func (a *app) installedHooksState(path, harnessName string, specs []harness.Hook) fileState {
 	s := fileState{Path: path, State: stateCurrent}
-	data, err := os.ReadFile(filepath.Clean(path))
+	data, err := readHarnessSettings(path, harnessName)
 	if err != nil {
 		return s
 	}

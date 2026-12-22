@@ -233,9 +233,13 @@ func (a *app) markEdited(setups []harnessSetup) {
 			if c.Action != actionUpdate {
 				continue
 			}
-			old, err := os.ReadFile(filepath.Clean(c.Path))
-			if err != nil {
-				continue
+			old := c.original
+			if !windowsClaude(setups[i].Name) || c.Kind != "hooks" {
+				var err error
+				old, err = os.ReadFile(filepath.Clean(c.Path))
+				if err != nil {
+					continue
+				}
 			}
 			if by, edited, known := m.fileOrigin(c.Path, c.Kind, setups[i].Name, old); known && edited {
 				c.Edited, c.WrittenBy = true, by

@@ -2483,7 +2483,9 @@ $defs:
       Reads the delivery daemon of this profile over its local control endpoint.
       Neither command starts a daemon or contacts a board. Status returns zero
       counts and an empty version if no daemon is listening. Stop requires the
-      observed positive PID, no open sessions and a matching local process.
+      observed positive PID and no open or opening sessions. The daemon must
+      support stop_if_idle and explicitly confirm shutdown. A missing reply
+      after a successful connection is an error, even for status.
       It leaves the local server running. A successful stop returns running
       false and the PID and version of the process that stopped.
     type: object
@@ -3496,7 +3498,7 @@ $defs:
       name: { type: string, examples: [claude] }
       harness: { type: string, examples: [claude-code] }
       role: { type: string, examples: [member] }
-      launcher: { type: string, examples: [tmux, headless, herdr] }
+      launcher: { type: string, examples: [tmux, windows, headless, herdr] }
       mode:
         enum: [interactive, headless]
         description: interactive for a terminal launcher; headless for the headless launcher, whose runner runs one turn per batch of messages.

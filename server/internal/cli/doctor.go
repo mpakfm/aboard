@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -208,7 +207,7 @@ func (a *app) checkDaemon(ctx context.Context, p paths) (*delivery.Status, []doc
 // hooksMissing returns the events of specs that have no Aboard hook in a harness's hook
 // settings file.
 func hooksMissing(path, name string, specs []harness.Hook) ([]string, error) {
-	data, err := os.ReadFile(filepath.Clean(path))
+	data, err := readHarnessSettings(path, name)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}

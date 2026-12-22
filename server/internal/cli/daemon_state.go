@@ -69,8 +69,10 @@ func (a *app) stopIdleDaemon(ctx context.Context, pid int) error {
 	for !lockFree(p.daemonLock()) {
 		select {
 		case <-wait.Done():
-			return &Error{Code: "daemon_not_running", Message: "The idle delivery daemon did not finish shutting down.",
-				Hint: "Check aboard daemon status again.", Err: wait.Err()}
+			return &Error{
+				Code: "daemon_not_running", Message: "The idle delivery daemon did not finish shutting down.",
+				Hint: "Check aboard daemon status again.", Err: wait.Err(),
+			}
 		case <-tick.C:
 		}
 	}

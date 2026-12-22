@@ -3,7 +3,9 @@
 package windows
 
 import (
+	"bytes"
 	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 )
@@ -55,4 +57,27 @@ func TestUpgradeStopsOnlyTheSelectedIdleDaemon(t *testing.T) {
 		t.Fatal("missing open session")
 	}
 	requireRefusal(pid)
+}
+
+func (p *profile) installPackage(label string, busy bool) {
+	t := p.t
+	t.Helper()
+	profile := p.terminal()
+	profile.env = append(append([]string{}, profile.env...), "ABOARD_INSTALL_DIR="+filepath.Dir(profile.bin))
+	dir := filepath.Join(os.Getenv("ABOARD_TEST_PACKAGES"), label)
+	r := profile.invoke(t.Context(), os.Getenv("ABOARD_TEST_POWERSHELL"), "", "-NoProfile", "-NonInteractive", "-NoLogo", "-File", filepath.Join(dir, "install-windows.ps1"))
+	if busy {
+		if r.code == 0 || !bytes.Contains(r.stderr, []byte("in use")) {
+			t.Fatal("installer did not report a busy installation during Stop")
+		}
+		return
+	}
+	if r.code != 0 {
+		t.Fatalf("switch offline package to %s: %s", label, r.failure())
+	}
+	actual := profile.run("--version")
+	expected := profile.invoke(t.Context(), filepath.Join(dir, "aboard.exe"), "", "--version")
+	if expected.code != 0 || !bytes.Equal(actual, expected.stdout) {
+		t.Fatal("switch activated an incorrect full version")
+	}
 }

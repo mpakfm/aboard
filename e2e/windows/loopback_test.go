@@ -44,7 +44,7 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 	addr := loopbackAddress(t)
 	_, port, _ := net.SplitHostPort(addr)
 	inviteHost := net.JoinHostPort("localhost", port)
-	writer := newProfile(t, root, bin, "writer", addr)
+	writer := newProfile(t, root, source, "writer", addr)
 	reviewer := newProfile(t, root, bin, "reviewer", "127.0.0.1:0")
 
 	if got := strings.TrimSpace(string(writer.run("--version"))); got != "aboard "+version {
@@ -109,6 +109,12 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 		t.Fatal("delivery was acknowledged before the reviewer's next turn")
 	}
 	reviewer.down(true)
+	if os.Getenv("ABOARD_TEST_PACKAGES") != "" && runtime.GOOS == "windows" {
+		// Upgrade and roll back while the journal contains a handed-off,
+		// unconfirmed message. The next hook must recover it.
+		reviewer.installPackage("new", false)
+		reviewer.installPackage("old", false)
+	}
 	if !reviewer.unread(first) {
 		t.Fatal("unconfirmed message was lost when the daemon stopped")
 	}
@@ -123,6 +129,12 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 	// that hook is still open, then deliver to the resumed wait.
 	wait := reviewer.stopHook()
 	eventually(t, "the previous turn to be acknowledged", func() bool { return !reviewer.unread(first) })
+	if os.Getenv("ABOARD_TEST_PACKAGES") != "" && runtime.GOOS == "windows" {
+		reviewer.installPackage("new", true)
+		if reviewer.status().Daemon.PID != restarted {
+			t.Fatal("the installer interrupted a waiting hook")
+		}
+	}
 	reviewer.down(true)
 	eventually(t, "the waiting hook to restart the daemon", func() bool {
 		// Do not run a command that might itself start a new daemon or
@@ -188,7 +200,7 @@ func newProfile(t *testing.T, root, bin, name, addr string) *profile {
 	if runtime.GOOS == "windows" {
 		drive := filepath.VolumeName(home)
 		env = append(env, "HOMEDRIVE="+drive, "HOMEPATH="+strings.TrimPrefix(home, drive))
-		for _, k := range []string{"SystemRoot", "SystemDrive", "WINDIR", "COMSPEC", "PATHEXT"} {
+		for _, k := range []string{"OS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432", "SystemRoot", "SystemDrive", "WINDIR", "COMSPEC", "PATHEXT"} {
 			if value := os.Getenv(k); value != "" {
 				env = append(env, k+"="+value)
 			}

@@ -381,11 +381,7 @@ func hooksChange(path, name string, specs []harness.Hook, claudeOwner *claudeHoo
 	for _, s := range specs {
 		c.commands = append(c.commands, s.Event+": "+s.Handler.Command)
 	}
-	read := os.ReadFile
-	if claudeOwner != nil {
-		read = readClaudeSettings
-	}
-	old, err := read(filepath.Clean(path))
+	old, err := readHarnessSettings(path, name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
