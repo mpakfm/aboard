@@ -1018,6 +1018,12 @@ func (s *session) onInbox(ctx context.Context, r inboxResult) {
 	a.queueFreshAt = s.now()
 	a.midturnPolicy = ""
 	if r.mode != nil {
+		if a.ref.MemberID != "" && r.mode.AgentName != "" && a.ref.Name != r.mode.AgentName {
+			a.ref.Name = r.mode.AgentName
+			s.d.mu.Lock()
+			s.d.rememberLocked(a.ref)
+			s.d.mu.Unlock()
+		}
 		a.midturnPolicy = r.mode.MidturnPolicy
 		s.d.learnMode(ctx, a.ref, *r.mode)
 	}

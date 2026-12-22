@@ -376,3 +376,28 @@ func TestOwnerReadinessDoesNotReturnAnIncompleteBootstrapCredential(t *testing.T
 		})
 	}
 }
+
+func TestAgentRenameEarlierMention(t *testing.T) {
+	url, owner := localServer(t)
+	board, writer, reviewer := pairedAgents(t, url, owner)
+	person := apiClient(t, url, owner)
+	me, err := apiClient(t, url, reviewer).GetMeWithResponse(t.Context())
+	if err != nil || me.JSON200 == nil {
+		t.Fatalf("identify: %v", err)
+	}
+	ref := delivery.AgentRef{Server: url, Board: board, Name: "reviewer", MemberID: me.JSON200.Id}
+	srv := New(url, tokens{agents: map[delivery.AgentRef]string{ref: reviewer}}, rand.Reader)
+	to := []api.Target{"all"}
+	posted, err := apiClient(t, url, writer).PostMessageWithResponse(t.Context(), board, nil, api.PostMessageRequest{To: &to, Body: "Attention @reviewer"})
+	if err != nil || posted.JSON201 == nil {
+		t.Fatalf("post: %v", err)
+	}
+	r, err := person.RenameAgentWithResponse(t.Context(), board, ref.MemberID, nil, api.AgentRename{ExpectedName: "reviewer", Name: "blue"})
+	if err != nil || r.JSON200 == nil {
+		t.Fatalf("rename: %v", err)
+	}
+	msgs, _, mode, err := srv.Inbox(t.Context(), ref)
+	if err != nil || len(msgs) != 1 || mode == nil || mode.AgentName != "blue" || !delivery.Concerns(msgs[0], mode.AgentName) {
+		t.Fatalf("missed earlier mention: %+v %+v %v", msgs, mode, err)
+	}
+}

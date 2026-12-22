@@ -163,8 +163,18 @@ func (s *Server) Inbox(ctx context.Context, agent delivery.AgentRef) (msgs []del
 	if err != nil {
 		return nil, 0, nil, err
 	}
+	verified := agent.MemberID != "" && in.MemberId != nil && *in.MemberId == agent.MemberID && in.Agent != ""
 	msgs = make([]delivery.Message, 0, len(in.Messages))
 	for _, m := range in.Messages {
+		// A historical mention stores its spelling at post time. Only this
+		// inbox's proven recipient can be mapped to its current display name.
+		if verified {
+			for i, mn := range m.Mentions {
+				if mn.Id == agent.MemberID {
+					m.Mentions[i].Name = in.Agent
+				}
+			}
+		}
 		text := TextMessage(m)
 		if in.BoardId != nil {
 			text.BoardID = *in.BoardId
@@ -173,6 +183,9 @@ func (s *Server) Inbox(ctx context.Context, agent delivery.AgentRef) (msgs []del
 	}
 	if in.DeliveryMode != nil {
 		mode = &delivery.HeldMode{Mode: delivery.Mode(*in.DeliveryMode)}
+		if verified {
+			mode.AgentName = in.Agent
+		}
 		if in.BoardId != nil {
 			mode.BoardID = *in.BoardId
 		}

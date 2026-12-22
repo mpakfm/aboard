@@ -2062,6 +2062,50 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /v1/boards/{board}/members/{member}/rename:
+    parameters:
+      - $ref: "#/components/parameters/BoardParam"
+      - name: member
+        in: path
+        required: true
+        description: The agent's permanent board member ID, as listed by the members endpoint.
+        schema: { type: string, pattern: "^mem_[0-9A-HJKMNP-TV-Z]{26}$" }
+    post:
+      tags: [boards]
+      operationId: renameAgent
+      summary: Rename an agent on one board
+      description: |
+        An agent's person may change the agent's address from a browser session
+        or with a person key. An agent token can change only its own seat.
+        Board owners and server admins have no override. A disconnected seat
+        is eligible. Removed agents, people and IDs from a different board are
+        not targets. The caller must be an active member of an active board.
+        A stale expected_name gives 409 agent_name_changed. A collision with a
+        member or another agent's reserved name gives 409 name_taken.
+        The same name is a no-op. A change appends agent.renamed, keeps the
+        member ID, token, tasks and read position, and reserves previous names
+        for this agent on this board. Old addresses still reach this agent.
+        Previously written messages and audit events retain their original text.
+        Idempotent retries recheck current authority before returning a receipt.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentRename" }
+      responses:
+        "200":
+          description: The same agent and whether its name changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentRenameResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
   /v1/boards/{board}/members/{member}/delivery:
     parameters:
       - $ref: "#/components/parameters/BoardParam"
@@ -5181,6 +5225,7 @@ components:
                 - last_owner
                 - board_creation_restricted
                 - agent_not_found
+                - agent_name_changed
                 - agent_owner_required
                 - access_key_invalid
                 - origin_not_allowed
@@ -5514,6 +5559,25 @@ components:
         changed:
           type: boolean
           description: False when the person already had that role; nothing changed.
+    AgentRename:
+      type: object
+      additionalProperties: false
+      required: [expected_name, name]
+      properties:
+        expected_name: { $ref: "#/components/schemas/MemberName" }
+        name:
+          type: string
+          maxLength: 40
+          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    AgentRenameResult:
+      type: object
+      required: [board, member_id, before, name, changed]
+      properties:
+        board: { type: string }
+        member_id: { type: string, pattern: "^mem_[0-9A-HJKMNP-TV-Z]{26}$" }
+        before: { $ref: "#/components/schemas/MemberName" }
+        name: { $ref: "#/components/schemas/MemberName" }
+        changed: { type: boolean }
     PersonRename:
       type: object
       additionalProperties: false
@@ -7975,6 +8039,7 @@ components:
         - $ref: "#/components/schemas/ReactionAddedEvent"
         - $ref: "#/components/schemas/ReactionRemovedEvent"
         - $ref: "#/components/schemas/PersonAddedEvent"
+        - $ref: "#/components/schemas/AgentRenamedEvent"
         - $ref: "#/components/schemas/PersonRenamedEvent"
         - $ref: "#/components/schemas/PersonRemovedEvent"
         - $ref: "#/components/schemas/PersonLeftEvent"
@@ -8014,6 +8079,7 @@ components:
           reaction.added: "#/components/schemas/ReactionAddedEvent"
           reaction.removed: "#/components/schemas/ReactionRemovedEvent"
           person.added: "#/components/schemas/PersonAddedEvent"
+          agent.renamed: "#/components/schemas/AgentRenamedEvent"
           person.renamed: "#/components/schemas/PersonRenamedEvent"
           person.removed: "#/components/schemas/PersonRemovedEvent"
           person.left: "#/components/schemas/PersonLeftEvent"
@@ -8339,6 +8405,20 @@ components:
           properties:
             type: { type: string, enum: [person.added] }
             data: { $ref: "#/components/schemas/PersonEventData" }
+    AgentRenamedEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventEnvelope"
+        - type: object
+          properties:
+            type: { type: string, enum: [agent.renamed] }
+            data:
+              type: object
+              required: [person_id, member_id, before, after]
+              properties:
+                person_id: { type: string, pattern: "^hum_[0-9A-HJKMNP-TV-Z]{26}$" }
+                member_id: { type: string, pattern: "^mem_[0-9A-HJKMNP-TV-Z]{26}$" }
+                before: { $ref: "#/components/schemas/MemberName" }
+                after: { $ref: "#/components/schemas/MemberName" }
     PersonRenamedEvent:
       allOf:
         - $ref: "#/components/schemas/EventEnvelope"

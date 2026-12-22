@@ -269,6 +269,10 @@ func runStatus(ctx context.Context, a *app, args []string) (result error) {
 		}
 		if r, err := c.api.ListMembersWithResponse(ctx, t.board, nil); err == nil && r.JSON200 != nil {
 			members = r.JSON200.Members
+			if creds.refreshNames(t, members) {
+				a.refreshAgentNames(t, members)
+				out.Agents = creds.names(t.server.URL, t.board)
+			}
 			if out.People = peopleOf(members); out.People != nil {
 				fmt.Fprintf(&boardLines, "People: %s\n", peopleText(out.People))
 			}
@@ -293,6 +297,7 @@ func runStatus(ctx context.Context, a *app, args []string) (result error) {
 		var applied *string
 		for _, mem := range members {
 			if cred.MemberID != "" && mem.Id == cred.MemberID && mem.Kind == api.MemberKindAgent {
+				name = mem.Name
 				m = heldModeOf(mem)
 				out.Presence = presenceOf([]api.Member{mem}, mem.Name)
 				if mem.DeliveryWarning != nil {

@@ -24,6 +24,8 @@ func runAgent(ctx context.Context, a *app, args []string) error {
 		sub, args = args[0], args[1:]
 	}
 	switch sub {
+	case "rename":
+		return runAgentRename(ctx, a, args)
 	case "remove":
 		return runAgentRemove(ctx, a, args)
 	case "prune":
@@ -32,7 +34,7 @@ func runAgent(ctx context.Context, a *app, args []string) error {
 		if slices.ContainsFunc(args, isHelpFlag) {
 			return a.showHelp("agent")
 		}
-		return usageError("Say what to do: aboard agent remove <name> or aboard agent prune.", agentUsage)
+		return usageError("Choose aboard agent rename, remove or prune.", agentUsage)
 	}
 	return usageError("aboard agent has no command "+strconv.Quote(sub)+".", agentUsage)
 }

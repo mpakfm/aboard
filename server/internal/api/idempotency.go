@@ -207,6 +207,8 @@ func checkBoardReplay(ctx context.Context, svc *board.Service, method, path stri
 	in := board.Replay{}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	switch {
+	case method == http.MethodPost && len(parts) == 6 && parts[1] == "boards" && parts[3] == "members" && parts[5] == "rename":
+		return svc.CheckAgentRenameReplay(ctx, principal(ctx), parts[2], parts[4])
 	case path == "/v1/pairing-credentials":
 		var input CreatePairingCredential
 		if err := json.Unmarshal(request, &input); err != nil {

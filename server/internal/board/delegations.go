@@ -360,7 +360,7 @@ func (s *Service) addSelf(tx Tx, b *Board, person Human, me Member, extra map[st
 	}
 	m := Member{
 		BoardID: b.ID, Kind: "human", HumanID: person.ID, Access: rules.AccessMember, Status: StatusActive, JoinedAt: stamp(now),
-		Name:       rules.AllocateName(person.Name, func(n string) bool { _, err := tx.MemberByName(b.ID, n); return err == nil }),
+		Name:       rules.AllocateName(person.Name, func(n string) bool { _, err := tx.MemberByAddress(b.ID, n); return err == nil }),
 		PersonRole: person.Role,
 	}
 	var err error

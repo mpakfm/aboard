@@ -620,7 +620,7 @@ func (s *Service) admitNewPerson(tx Tx, b *Board, me Member, target Human, on bo
 	var err error
 	m := Member{
 		BoardID: b.ID, Kind: "human", HumanID: target.ID, Access: rules.AccessMember, Status: StatusActive, JoinedAt: stamp(now),
-		Name: rules.AllocateName(target.Name, func(n string) bool { _, err := tx.MemberByName(b.ID, n); return err == nil }),
+		Name: rules.AllocateName(target.Name, func(n string) bool { _, err := tx.MemberByAddress(b.ID, n); return err == nil }),
 	}
 	if m.ID, err = s.gen.ID("mem", now); err != nil {
 		return Person{}, err

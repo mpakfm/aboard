@@ -46,6 +46,7 @@ const (
 	BoardVisibilityChanged = "board.visibility_changed"
 	// AgentDeliveryChanged is an agent's person changing its delivery mode.
 	AgentDeliveryChanged = "agent.delivery_changed"
+	AgentRenamed         = "agent.renamed"
 	AgentRemoved         = "agent.removed"
 	AgentLeft            = "agent.left"
 )
