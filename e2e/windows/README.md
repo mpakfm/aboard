@@ -1,7 +1,8 @@
 # Windows client smoke test
 
 The [Windows workflow](../../.github/workflows/windows.yml) runs on
-`windows-2025` on pushes to `feat/windows-connectors` or `feat/windows-codex`. It builds a
+`windows-2025` on pushes to `main`, `release/windows-*`,
+`feat/windows-connectors` or `feat/windows-codex`. It builds a
 Windows x64 CLI, runs the private filesystem, lock, control, process table and
 delivery tests, and runs the CLI against a real local Aboard server. Git Bash
 and PowerShell invoke the same executable in a path containing spaces,
@@ -34,7 +35,8 @@ unloading without a hook still need the [two-chat pilot](../../pulsar/windows/co
 The smoke test uses a new owner profile with a loopback-only server and a
 guest profile with its own daemon. It plays the harness by invoking the
 existing hook commands with synthetic input. It checks concurrent daemon
-startup, delivery before and after restarting a daemon, redelivery of an
+startup, renaming a live seat, delivery to its earlier address before a
+restart and its current address afterwards, redelivery of an
 unconfirmed message, absence of the acknowledged message on the next wake,
 and a reply reaching the original agent. The run uses no model account and
 prints no commands containing an invite, credentials, or message content.

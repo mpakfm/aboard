@@ -89,13 +89,24 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 		reviewer.checkClaudeTools(r)
 	}
 
+	// Rename a live seat in the actual package. The first message still uses
+	// the former address. The second uses the current one after recovery.
+	var renamed struct {
+		MemberID string `json:"member_id"`
+		Changed  bool   `json:"changed"`
+	}
+	readJSON(t, "agent rename", reviewer.run("agent", "rename", "@reviewer", "blue", "--board", "windows-smoke", "--json"), &renamed)
+	if renamed.MemberID == "" || !renamed.Changed || reviewer.status().Agent != "blue" {
+		t.Fatal("rename lost the live seat")
+	}
+
 	// Receiving a bundle is distinct from confirming its turn. Stop the reviewer's
 	// daemon in that gap, then resume the session with a new boot before it ran the
 	// turn. A new stop on the old boot would instead confirm the turn had run.
 	const first = "before-confirmation-marker"
 	writer.run("say", "--to", "@reviewer", first)
 	requireWake(t, reviewer.stopHook()(), first)
-	if !reviewer.unread(first) {
+	if !reviewer.unreadBy("blue", first) {
 		t.Fatal("delivery was acknowledged before the reviewer's next turn")
 	}
 	reviewer.down(true)
@@ -105,7 +116,7 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 		reviewer.installPackage("new", false)
 		reviewer.installPackage("old", false)
 	}
-	if !reviewer.unread(first) {
+	if !reviewer.unreadBy("blue", first) {
 		t.Fatal("unconfirmed message was lost when the daemon stopped")
 	}
 	reviewer.startSession("reviewer-session", "resume")
@@ -118,7 +129,7 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 	// The next stop confirms the previous bundle and itself waits. Restart while
 	// that hook is still open, then deliver to the resumed wait.
 	wait := reviewer.stopHook()
-	eventually(t, "the previous turn to be acknowledged", func() bool { return !reviewer.unread(first) })
+	eventually(t, "the previous turn to be acknowledged", func() bool { return !reviewer.unreadBy("blue", first) })
 	if os.Getenv("ABOARD_TEST_PACKAGES") != "" && runtime.GOOS == "windows" {
 		reviewer.installPackage("new", true)
 		if reviewer.status().Daemon.PID != restarted {
@@ -137,7 +148,10 @@ func TestLoopbackDeliveryAcrossProfiles(t *testing.T) {
 		return pid != 0 && pid != restarted
 	})
 	const second = "after-reconnect-marker"
-	writer.run("say", "--to", "@reviewer", second)
+	if reviewer.status().Agent != "blue" {
+		t.Fatal("the reviewer lost its new name across restart")
+	}
+	writer.run("say", "--to", "@blue", second)
 	wake := wait()
 	requireWake(t, wake, second)
 	if bytes.Contains(wake.stderr, []byte(first)) {

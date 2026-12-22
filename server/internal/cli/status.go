@@ -296,21 +296,23 @@ func runStatus(ctx context.Context, a *app, args []string) (result error) {
 		m := ""
 		var applied *string
 		for _, mem := range members {
-			if cred.MemberID != "" && mem.Id == cred.MemberID && mem.Kind == api.MemberKindAgent {
-				name = mem.Name
-				m = heldModeOf(mem)
-				out.Presence = presenceOf([]api.Member{mem}, mem.Name)
-				if mem.DeliveryWarning != nil {
-					warning := string(*mem.DeliveryWarning)
-					out.DeliveryWarning = &warning
-				}
-				if mem.Delivery != nil {
-					if parsed, ok := delivery.ParseMode(string(*mem.Delivery)); ok {
-						s := string(parsed)
-						applied = &s
-					}
+			if cred.MemberID == "" || mem.Id != cred.MemberID || mem.Kind != api.MemberKindAgent {
+				continue
+			}
+			name = mem.Name
+			m = heldModeOf(mem)
+			out.Presence = presenceOf([]api.Member{mem}, mem.Name)
+			if mem.DeliveryWarning != nil {
+				warning := string(*mem.DeliveryWarning)
+				out.DeliveryWarning = &warning
+			}
+			if mem.Delivery != nil {
+				if parsed, ok := delivery.ParseMode(string(*mem.Delivery)); ok {
+					s := string(parsed)
+					applied = &s
 				}
 			}
+			break
 		}
 		if m == "" {
 			mode, err := a.deliveryMode(ctx, delivery.AgentRef{Server: t.server.URL, Board: t.board, Name: name, MemberID: cred.MemberID})
