@@ -33,6 +33,9 @@ func runTests(m *testing.M) (int, error) {
 		return 1, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
+	if paths := filepath.SplitList(dir); !filepath.IsAbs(dir) || len(paths) != 1 || paths[0] != dir {
+		return 1, errors.New("expected a single absolute directory on the fixture PATH")
+	}
 	fakePath = filepath.Join(dir, "codex")
 	if runtime.GOOS == "windows" {
 		fakePath += ".exe"
@@ -287,16 +290,21 @@ func TestCodexQueueDoesNotDiscloseMessageFromStderr(t *testing.T) {
 	home := t.TempDir()
 	strictFixture(t, map[string]any{chatA: map[string]string{"home": home}})
 	t.Setenv("FAKE_CODEX_QUEUE_ECHO", "1")
-	const private = "synthetic-private-echo"
-	confirmed, err := (&Adapter{}).Hand(t.Context(), delivery.Handover{SessionID: chatA, CodexHome: home, Bundle: private})
-	if confirmed || err == nil {
-		t.Fatal("the failed queue invocation was accepted")
+	for _, private := range []string{"synthetic-private-echo subagent", "synthetic-private-echo thread not found"} {
+		confirmed, err := (&Adapter{}).Hand(t.Context(), delivery.Handover{SessionID: chatA, CodexHome: home, Bundle: private})
+		if confirmed || err == nil {
+			t.Fatal("the failed queue invocation was accepted")
+		}
+		if strings.Contains(err.Error(), private) {
+			t.Fatal("queue error exposed the message returned by the process")
+		}
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			t.Error("echoed content changed the queue failure category")
+		}
 	}
-	if strings.Contains(err.Error(), private) {
-		t.Fatal("queue error exposed the message returned by the process")
-	}
-	if got := queueLog(t, "FAKE_CODEX_CALLS"); !reflect.DeepEqual(got, []queueEntry{{Thread: chatA}}) {
-		t.Fatal("expected one failed invocation to the selected thread")
+	if got := queueLog(t, "FAKE_CODEX_CALLS"); !reflect.DeepEqual(got, []queueEntry{{Thread: chatA}, {Thread: chatA}}) {
+		t.Fatal("expected both failed invocations to the selected thread")
 	}
 	if got := queueLog(t, "FAKE_CODEX_LOG"); len(got) != 0 {
 		t.Fatal("failed invocation queued a message")

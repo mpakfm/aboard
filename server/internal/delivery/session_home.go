@@ -35,9 +35,9 @@ func (s *session) noteSessionHome(ctx context.Context, req Request, currentHook 
 		!filepath.IsAbs(req.CodexHome) || req.CodexHome == s.codexHome {
 		return
 	}
-	// Delayed hooks from the previous boot must not redirect a resumed session.
-	if req.Op != OpRegister && req.Op != OpBind && !currentHook &&
-		(req.RuntimeHook || req.Boot != "") {
+	// A status read or a delayed hook from a previous boot must not
+	// redirect delivery to the caller's profile.
+	if req.Op != OpRegister && req.Op != OpBind && !currentHook {
 		return
 	}
 	s.codexHome = req.CodexHome

@@ -36,6 +36,17 @@ func TestNativeCodex(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("building the native Codex fixture: %v", err)
 	}
+	t.Run("ambiguous path", func(t *testing.T) {
+		// The first entry already contains an executable. A lookup alone
+		// would succeed and leave a fallback if the fixture disappeared.
+		list := dir + string(os.PathListSeparator) + t.TempDir()
+		if selectCodexFixture(t, list, exe) {
+			t.Fatal("accepted multiple directories on the fixture PATH")
+		}
+	})
+	if !selectCodexFixture(t, dir, exe) {
+		t.Fatal("codex must resolve only to the native test fixture")
+	}
 	t.Run("threads", func(t *testing.T) {
 		p := codexProfile(t, dir)
 		a, b := pairCodex(t, p)
@@ -45,7 +56,7 @@ func TestNativeCodex(t *testing.T) {
 		p := codexProfile(t, dir)
 		p.env = append(p.env, "FAKE_CODEX_QUEUE_ECHO=1")
 		a, b := pairCodex(t, p)
-		const marker = "private-queue-error-marker"
+		const marker = "private-queue-error-marker subagent thread not found"
 		a.run("say", "--to", "@reviewer", marker)
 		eventually(t, "a rejected handoff to be logged", func() bool {
 			log, err := os.ReadFile(filepath.Join(p.state, "state", "daemon.log"))
@@ -55,18 +66,68 @@ func TestNativeCodex(t *testing.T) {
 			if bytes.Contains(log, []byte(marker)) {
 				t.Fatal("the queue echoed a message into the daemon log")
 			}
-			return bytes.Contains(log, []byte("delivery failed"))
+			for line := range bytes.SplitSeq(log, []byte("\n")) {
+				if bytes.Contains(line, []byte(`"msg":"delivery failed"`)) {
+					if !bytes.Contains(line, []byte(`"reason":"harness_error"`)) {
+						t.Fatal("echoed message changed the queue failure category")
+					}
+					return true
+				}
+			}
+			return false
 		})
+		calls, err := os.ReadFile(filepath.Join(p.dir, "calls.jsonl"))
+		if err != nil || len(calls) == 0 {
+			t.Fatal("missing failed queue invocation")
+		}
+		for line := range bytes.SplitSeq(bytes.TrimSpace(calls), []byte("\n")) {
+			var call map[string]string
+			readJSON(t, "queue attempt", line, &call)
+			if len(call) != 1 || call["thread"] != codexB {
+				t.Fatal("unexpected failed queue invocation")
+			}
+		}
+		if _, err := os.Stat(filepath.Join(p.dir, "accepted.jsonl")); !os.IsNotExist(err) {
+			t.Fatal("expected no accepted queue entries")
+		}
 		if !b.unread(marker) {
 			t.Fatal("a rejected queue entry was acknowledged")
 		}
 		for _, command := range []string{"status", "doctor"} {
 			r := b.invoke(t.Context(), b.bin, "", command, "--json")
-			if r.code < 0 || !json.Valid(r.stdout) || bytes.Contains(r.stdout, []byte(marker)) || bytes.Contains(r.stderr, []byte(marker)) {
-				t.Fatalf("invalid or unredacted %s output", command)
+			if bytes.Contains(r.stdout, []byte(marker)) || bytes.Contains(r.stderr, []byte(marker)) {
+				t.Fatalf("unredacted %s output", command)
+			}
+			if command == "status" {
+				var status cliStatus
+				readJSON(t, command, r.stdout, &status)
+				if r.code != 0 || status.Agent != "reviewer" {
+					t.Fatal("expected reviewer status after queue failure")
+				}
+			} else {
+				var report struct {
+					Checks []json.RawMessage `json:"checks"`
+				}
+				readJSON(t, command, r.stdout, &report)
+				if (r.code != 0 && r.code != 3) || len(report.Checks) == 0 {
+					t.Fatal("expected diagnostic checks after queue failure")
+				}
 			}
 		}
 	})
+}
+
+func selectCodexFixture(t *testing.T, dir, exe string) bool {
+	t.Helper()
+	paths := filepath.SplitList(dir)
+	if !filepath.IsAbs(dir) || len(paths) != 1 || paths[0] != dir {
+		return false
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("PATHEXT", ".EXE")
+	t.Setenv("NoDefaultCurrentDirectoryInExePath", "1")
+	path, err := exec.LookPath("codex")
+	return err == nil && samePath(path, exe)
 }
 
 func codexProfile(t *testing.T, dir string) *profile {
@@ -154,7 +215,9 @@ func testCodexThreads(t *testing.T, p, a, b *profile) {
 			t.Fatalf("expected refusal %s, got %s", tc.code, r.failure())
 		}
 	}
-	if a.status().Agent != "writer" || b.status().Agent != "reviewer" {
+	other := p.thread(codexA)
+	other.session = append(other.session, "CODEX_HOME="+filepath.Join(p.dir, "other home"))
+	if other.status().Agent != "writer" || b.status().Agent != "reviewer" {
 		t.Fatal("a refused binding displaced a root thread")
 	}
 	const (

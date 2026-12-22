@@ -79,12 +79,21 @@ func codexCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
 
 // queueError classifies a failed queue run. Codex may quote the message in stderr.
 func queueError(stderr string, err error) error {
-	low := strings.ToLower(stderr)
+	// Only match a diagnostic at the start. A refusal may quote arbitrary
+	// text after it, including the names of other errors.
+	low := strings.TrimPrefix(strings.ToLower(firstLine(stderr)), "error: ")
+	low = strings.TrimPrefix(low, "failed to queue session message: ")
+	low = strings.TrimPrefix(low, "thread/queue/add failed: ")
+	low = strings.TrimPrefix(low, "failed to read thread: ")
+	low = strings.TrimPrefix(low, "invalid thread-store request: ")
 	switch {
-	case strings.Contains(low, "no rollout found"), strings.Contains(low, "thread not found"),
-		strings.Contains(low, "no active session found"):
+	case strings.HasPrefix(low, "no rollout found for thread id "),
+		strings.HasPrefix(low, "thread not found:"), low == "thread not found",
+		low == "thread not found in codex_home",
+		strings.HasPrefix(low, "no active session found matching "):
 		return fmt.Errorf("codex queue: %w", delivery.ErrTargetAbsent)
-	case strings.Contains(low, "sub-agent"), strings.Contains(low, "subagent"):
+	case strings.HasPrefix(low, "direct app-server input is not allowed for spawned sub-agents"),
+		strings.HasPrefix(low, "direct app-server input is not allowed for unloaded spawned sub-agents"):
 		return fmt.Errorf("codex queue: %w", delivery.ErrSubAgent)
 	default:
 		return fmt.Errorf("codex queue: %w", err)
