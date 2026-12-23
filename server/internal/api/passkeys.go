@@ -18,6 +18,7 @@ import (
 
 	"github.com/go-webauthn/webauthn/protocol"
 	wa "github.com/go-webauthn/webauthn/webauthn"
+
 	"github.com/leonidas1712/aboard/server/internal/board"
 )
 
@@ -52,7 +53,7 @@ type pkEndpoint struct {
 }
 
 func installPasskeys(mux *http.ServeMux, o Options, limits signInLimits) error {
-	dir := os.Getenv("ABOARD_PASSKEY_DIR")
+	dir := o.PasskeyDir
 	if dir == "" {
 		return nil
 	}
@@ -60,12 +61,15 @@ func installPasskeys(mux *http.ServeMux, o Options, limits signInLimits) error {
 	if e != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.Path != "" || !filepath.IsAbs(dir) {
 		return errors.New("passkeys require a public HTTPS origin and absolute directory")
 	}
-	w, e := wa.New(&wa.Config{RPID: origin.Hostname(), RPDisplayName: "Aboard", RPOrigins: []string{o.PublicOrigin},
-		AuthenticatorSelection: protocol.AuthenticatorSelection{UserVerification: protocol.VerificationRequired, ResidentKey: protocol.ResidentKeyRequirementRequired, RequireResidentKey: protocol.ResidentKeyRequired()}})
+	w, e := wa.New(&wa.Config{
+		RPID: origin.Hostname(), RPDisplayName: "Aboard", RPOrigins: []string{o.PublicOrigin},
+		AuthenticatorSelection: protocol.AuthenticatorSelection{UserVerification: protocol.VerificationRequired, ResidentKey: protocol.ResidentKeyRequirementRequired, RequireResidentKey: protocol.ResidentKeyRequired()},
+	})
 	if e != nil {
 		return e
 	}
-	if e = os.MkdirAll(dir, 0700); e != nil {
+	dir = filepath.Clean(dir)
+	if e = os.MkdirAll(dir, 0o700); e != nil {
 		return e
 	}
 	p := &pkEndpoint{options: o, wa: w, limits: limits, path: filepath.Join(dir, "credentials.json"), flows: map[string]pkFlow{}, keys: map[string]pkUser{}}
@@ -93,7 +97,7 @@ func (p *pkEndpoint) save(u pkUser) error {
 	if e != nil {
 		return e
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	e = json.NewEncoder(f).Encode(next)
 	if e == nil {
 		e = f.Sync()
@@ -137,6 +141,7 @@ func (p *pkEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 	}
 }
+
 func (p *pkEndpoint) run(w http.ResponseWriter, r *http.Request, sc sessionCookie) bool {
 	svc := p.options.Service
 	current := ""

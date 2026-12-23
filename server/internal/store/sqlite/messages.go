@@ -223,7 +223,7 @@ func (t *tx) CountUnread(reader board.Member, addressedOnly, mentions bool) (int
 	return n, err
 }
 
-func needsReplyCountQuery(reader board.Member) (string, []any) {
+func needsReplyCountQuery(reader board.Member) (sqlText string, params []any) {
 	visible, args := visibleTo(reader, true)
 	query := `SELECT COUNT(*) FROM messages m
 		WHERE m.board_id = ? AND m.expects_reply AND m.ask_json = 'null' AND m.sender_id <> ?

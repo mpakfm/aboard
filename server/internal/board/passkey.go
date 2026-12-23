@@ -22,7 +22,7 @@ func (s *Service) StartPasskeySession(ctx context.Context, humanID, keyID, curre
 		if e != nil || h.RemovedAt != nil || h.Role == ServerGuest {
 			return accessKeyInvalid()
 		}
-		if e = stillValid(tx, Principal{Human: &h, KeyID: keyID}, stamp(now)); e != nil {
+		if e := stillValid(tx, Principal{Human: &h, KeyID: keyID}, stamp(now)); e != nil {
 			return e
 		}
 		used = k

@@ -44,7 +44,7 @@ func TestCreationDoesNotReplayThroughAReplacementDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := api.NewHandler(api.Options{Service: svc, Responses: st, Clock: clk, Log: log})
+	h, err := api.NewHandler(ctx, api.Options{Service: svc, Responses: st, Clock: clk, Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}

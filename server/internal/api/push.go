@@ -16,6 +16,7 @@ import (
 	"time"
 
 	wp "github.com/SherClockHolmes/webpush-go"
+
 	"github.com/leonidas1712/aboard/server/internal/board"
 )
 
@@ -45,7 +46,7 @@ func (p *pushHub) persist() error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	err = json.NewEncoder(f).Encode(p.data)
 	if err == nil {
 		err = f.Sync()
@@ -58,19 +59,23 @@ func (p *pushHub) persist() error {
 	}
 	return err
 }
-func newPush(o Options) (*pushHub, error) {
-	dir := os.Getenv("ABOARD_PUSH_DIR")
+
+func newPush(ctx context.Context, o Options) (*pushHub, error) {
+	dir := o.PushDir
 	if dir == "" {
 		return nil, nil
 	}
 	if !filepath.IsAbs(dir) || !strings.HasPrefix(o.PublicOrigin, "https://") {
 		return nil, errors.New("push requires absolute directory and HTTPS")
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	dir = filepath.Clean(dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	p := &pushHub{path: filepath.Join(dir, "push.json"), svc: o.Service, origin: o.PublicOrigin, jobs: make(chan board.Message, 128),
-		client: &http.Client{Timeout: 7 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	p := &pushHub{
+		path: filepath.Join(dir, "push.json"), svc: o.Service, origin: o.PublicOrigin, jobs: make(chan board.Message, 128),
+		client: &http.Client{Timeout: 7 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+	}
 	buf, err := os.ReadFile(p.path)
 	if errors.Is(err, os.ErrNotExist) {
 		p.data.Devices = map[string]device{}
@@ -83,10 +88,6 @@ func newPush(o Options) (*pushHub, error) {
 	}
 	if err != nil || p.data.Devices == nil || p.data.Private == "" || p.data.Public == "" {
 		return nil, errors.New("push registry unavailable")
-	}
-	ctx := o.Shutdown
-	if ctx == nil {
-		ctx = context.Background()
 	}
 	for range 2 {
 		go func() {
@@ -102,6 +103,7 @@ func newPush(o Options) (*pushHub, error) {
 	}
 	return p, nil
 }
+
 func validSubscription(s wp.Subscription) bool {
 	u, e := url.Parse(s.Endpoint)
 	if e != nil || len(s.Endpoint) > 2500 || u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.RawPath != "" || strings.Contains(u.Path, "..") {
@@ -134,11 +136,12 @@ func validSubscription(s wp.Subscription) bool {
 	_, e = ecdh.P256().NewPublicKey(raw)
 	return e == nil
 }
+
 func (p *pushHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.URL.Path == "/aboard-notify.js" && r.Method == "GET" {
 		w.Header().Set("Content-Type", "text/javascript")
-		w.Write(pushWorker)
+		_, _ = w.Write(pushWorker)
 		return
 	}
 	sc := cookieFor(r, p.origin)
@@ -159,7 +162,7 @@ func (p *pushHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method == "GET" {
-		json.NewEncoder(w).Encode(map[string]string{"publicKey": p.data.Public})
+		_ = json.NewEncoder(w).Encode(map[string]string{"publicKey": p.data.Public})
 		return
 	}
 	if r.Method != "POST" && r.Method != "DELETE" {
@@ -220,6 +223,7 @@ func (p *pushHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(204)
 }
+
 func (p *pushHub) enqueue(m board.Message) {
 	if p == nil || len(m.Recipients)+len(m.Mentions) == 0 {
 		return
@@ -230,6 +234,7 @@ func (p *pushHub) enqueue(m board.Message) {
 	default:
 	}
 }
+
 func (p *pushHub) deliver(ctx context.Context, m board.Message) {
 	p.mu.Lock()
 	list := make([]device, 0, len(p.data.Devices))
@@ -251,12 +256,13 @@ func (p *pushHub) deliver(ctx context.Context, m board.Message) {
 		if e != nil {
 			continue
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if resp.StatusCode == 404 || resp.StatusCode == 410 {
 			p.mu.Lock()
 			if p.data.Devices[d.Sub.Endpoint] == d {
 				delete(p.data.Devices, d.Sub.Endpoint)
-				p.persist()
+				// Stop sending now. The next registry update retries persistence.
+				_ = p.persist()
 			}
 			p.mu.Unlock()
 		}

@@ -70,11 +70,11 @@ func newTestServer(t *testing.T, opts ...func(*api.Options)) *testServer {
 	}
 	shutdown, startShutdown := context.WithCancel(ctx)
 	t.Cleanup(startShutdown)
-	o := api.Options{Service: svc, Responses: st, Clock: clk, Log: log, Version: "test", JoinsPerMinute: 5, Shutdown: shutdown}
+	o := api.Options{Service: svc, Responses: st, Clock: clk, Log: log, Version: "test", JoinsPerMinute: 5}
 	for _, opt := range opts {
 		opt(&o)
 	}
-	h, err := api.NewHandler(o)
+	h, err := api.NewHandler(shutdown, o)
 	if err != nil {
 		t.Fatal(err)
 	}

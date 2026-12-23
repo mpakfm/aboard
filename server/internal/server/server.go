@@ -213,12 +213,13 @@ func Run(ctx context.Context, o Options) error {
 		joins, connects, serverConnects = 10_000, 10_000, 10_000
 		o.Log.Warn("test rate limits enabled", "joins_per_minute", joins, "connects_per_minute", connects, "connects_per_minute_server", serverConnects)
 	}
-	handler, err := api.NewHandler(api.Options{
+	handler, err := api.NewHandler(shutdown, api.Options{
 		Service: svc, Responses: st, Clock: o.Clock, Log: o.Log, Version: o.Version, Commit: o.Commit, CommitTime: o.CommitTime, JoinsPerMinute: joins, ConnectsPerMinute: connects, ConnectsPerMinuteServer: serverConnects,
 		MachineRequests: api.Limits{PerAddr: 10, Server: 60}, MachineCodes: api.Limits{PerAddr: 10, PerPerson: 10, Server: 60},
 		MachineCollects: api.Limits{PerAddr: 60, Server: 600},
 		SignInFailures:  api.Limits{PerAddr: 20, Server: 100}, SignInAttempts: api.Limits{PerAddr: 120, Server: 600},
-		Shutdown: shutdown, Hosts: hosts, PublicOrigin: publicOrigin, UI: web.Files(),
+		PasskeyDir: os.Getenv("ABOARD_PASSKEY_DIR"), PushDir: os.Getenv("ABOARD_PUSH_DIR"),
+		Hosts: hosts, PublicOrigin: publicOrigin, UI: web.Files(),
 	})
 	if err != nil {
 		_ = ln.Close()

@@ -52,9 +52,9 @@ type Options struct {
 	// makes; SignInAttempts limits every such attempt, failed or not, higher, to bound the
 	// work they cost. Both count per client address and across the server.
 	SignInFailures, SignInAttempts Limits
-	// Shutdown is done when the server starts shutting down. Open event streams on
-	// GET /v1/stream end then; without it they end only when their clients disconnect.
-	Shutdown context.Context
+	// PasskeyDir and PushDir are absolute paths to the server's private registries.
+	// An empty path disables the corresponding browser feature.
+	PasskeyDir, PushDir string
 	// Hosts are the Host headers the server answers; empty allows every host.
 	Hosts []string
 	// PublicOrigin is a team server's public URL, such as https://team.example.com, when
@@ -67,19 +67,20 @@ type Options struct {
 	UI fs.FS
 }
 
-// NewHandler returns the API's http.Handler.
-func NewHandler(o Options) (http.Handler, error) {
+// NewHandler returns the API's http.Handler. Cancel shutdown to stop the
+// push workers and end open event streams when the server shuts down.
+func NewHandler(shutdown context.Context, o Options) (http.Handler, error) {
 	spec, err := GetSwagger()
 	if err != nil {
 		return nil, fmt.Errorf("load embedded spec: %w", err)
 	}
 	spec.Servers = nil // validate paths only; the API is served at any host
 
-	push, err := newPush(o)
+	push, err := newPush(shutdown, o)
 	if err != nil {
 		return nil, err
 	}
-	strict := NewStrictHandlerWithOptions(&handlers{push: push, svc: o.Service, version: o.Version, commit: o.Commit, commitTime: o.CommitTime, clk: o.Clock, log: o.Log, shutdown: o.Shutdown}, nil, StrictHTTPServerOptions{
+	strict := NewStrictHandlerWithOptions(&handlers{push: push, svc: o.Service, version: o.Version, commit: o.Commit, commitTime: o.CommitTime, clk: o.Clock, log: o.Log, shutdown: shutdown}, nil, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			writeError(w, o.Log, apierr.New(http.StatusBadRequest, "invalid_request", "The request body is not valid JSON: "+err.Error(),
 				"Send a JSON body as described in the API reference."))

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,6 +43,36 @@ func (s *testServer) browserToken(token string) string {
 	r, err := s.exchange(s.loginCode(token))
 	mustStatus(s.t, r, err, 201)
 	return r.JSON201.Token
+}
+
+func TestBrowserRegistriesUseServerDirectories(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	s := newTestServer(t, func(o *api.Options) {
+		o.PublicOrigin = "https://team.example"
+		o.PasskeyDir = filepath.Join(root, "passkeys")
+		o.PushDir = filepath.Join(root, "push")
+	})
+	for _, path := range []string{"passkeys", "push/push.json"} {
+		if _, err := os.Stat(filepath.Join(root, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Browser-only endpoints live outside the /v1 OpenAPI router.
+	request := func(method, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.srv.Config.Handler.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), method, path, http.NoBody))
+		return w
+	}
+	for _, path := range []string{"/passkeys/login", "/passkeys/register", "/passkeys/finish", "/notify/device"} {
+		if status := request("POST", path).Code; status != http.StatusForbidden {
+			t.Errorf("%s without browser credentials or origin returned %d", path, status)
+		}
+	}
+	if worker := request("GET", "/aboard-notify.js"); worker.Code != http.StatusOK || !strings.Contains(worker.Body.String(), "showNotification") {
+		t.Error("push service worker unavailable")
+	}
 }
 
 func TestLoginCodeGivesOneBrowserTokenOnce(t *testing.T) {
@@ -156,7 +187,7 @@ func (s *testServer) restart() {
 	s.t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	svc := board.New(s.st, notify.NewInProcess(), s.clock, ids.New(rand.Reader), s.key, board.Config{ServerID: "srv_01M3W33B00TESTSERVER000000", Mode: "local"}, log)
-	h, err := api.NewHandler(api.Options{Service: svc, Responses: s.st, Clock: s.clock, Log: log, Version: "test"})
+	h, err := api.NewHandler(s.t.Context(), api.Options{Service: svc, Responses: s.st, Clock: s.clock, Log: log, Version: "test"})
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -245,7 +276,7 @@ func TestServerRefusesOtherHostsAndServesTheUI(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	svc := board.New(st, notify.NewInProcess(), clk, ids.New(rand.Reader), []byte("key"), board.Config{ServerID: "srv_01M3W33B00TESTSERVER000000", Mode: "local"}, log)
-	h, err := api.NewHandler(api.Options{
+	h, err := api.NewHandler(ctx, api.Options{
 		Service: svc, Responses: st, Clock: clk, Log: log, Version: "test",
 		Hosts: api.LocalHosts("127.0.0.1:7400"), UI: fstest.MapFS{"index.html": {Data: []byte("the board list")}},
 	})
