@@ -254,7 +254,7 @@ export function BoardPanel({ board, members, record, me, meId, canInvite, from, 
           <div className="flex flex-col gap-5 pt-2">
             {canInvite && board && !isArchived(board) && <AddAgent board={board} />}
             <WhosHere board={board} members={members} me={me} meId={meId} from={from} onPick={onPick} onRemoved={onLifecycle} identity={identity} latest={latest} onShowMessage={onShowMessage} byAgent={byAgent} />
-            {canInvite && board && <RemovedAgents key={board.name} board={board.name} />}
+            {canInvite && board && <RemovedAgents key={board.name} board={board.name} active={agents} archived={isArchived(board)} />}
           </div>
         </Section>
       )}

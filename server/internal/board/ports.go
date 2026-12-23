@@ -120,6 +120,7 @@ type ReadTx interface {
 	MemberByTokenDigest(digest string) (Member, error)
 	// MemberByID finds a member of any board by id, whatever its status.
 	MemberByID(id string) (Member, error)
+	AgentRestore(id string) (AgentRestore, error)
 	// SeatForSession finds the newest agent of the human on the board made for the
 	// harness session (Member.Session), whatever its status. The human's id is part of
 	// the lookup, so another person's seat with the same session string is never found.
@@ -318,6 +319,8 @@ type Tx interface {
 	// RemovedByAdmin or RemovedBySelf. The seat reads back as StatusRemoved, or
 	// StatusLeft for RemovedBySelf, with RemovedAt and RemovedBy set.
 	RemoveAgent(memberID, at, by string) error
+	SetAgentRestore(id string, r AgentRestore) error
+	RestoreAgent(id, digest, keyID, session, harness, now string) error
 	// SetAgentToken replaces an agent's token, so every earlier token stops working, and
 	// the access key the new one stops with.
 	SetAgentToken(memberID, digest, keyID string) error

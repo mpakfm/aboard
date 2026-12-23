@@ -309,6 +309,8 @@ export function eventLine(e: BoardEvent, creator: string | null, solo: boolean, 
       return `${who} restored the board`;
     case "agent.delivery_changed":
       return `${who} set ${String(d.name ?? "")}'s delivery mode to ${String(d.after ?? "")}`;
+    case "agent.restored":
+      return `${who} restored @${String(d.name)}`;
     case "agent.renamed":
       return `${who} · @${String(d.before)} → @${String(d.after)}`;
     case "agent.removed": {

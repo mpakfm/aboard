@@ -150,6 +150,8 @@ export type Member = MemberRef & {
   removed_by?: RemovedBy;
   /** can_remove says this person may remove the agent now; absent means no. */
   can_remove?: boolean;
+  can_restore?: boolean;
+  restore_until?: string;
   /** state is the one word for what the agent is doing, worked out by the server; absent from servers without lines. */
   state?: AgentState | null;
   /** line is what the agent says it is on; absent from servers without lines. */
@@ -173,7 +175,12 @@ export function renameAgent(board: string, id: string, expected: string, name: s
   return post(`/v1/boards/${encodeURIComponent(board)}/members/${encodeURIComponent(id)}/rename`, { expected_name: expected, name });
 }
 
-/** removeAgent removes an agent from a board for good; its messages stay. */
+/** Authorize one named join or cancel a pending restore. The panel gets no agent token. */
+export function restoreAgent(board: string, id: string, removedAt: string, cancel: boolean): Promise<{ restore_until?: string }> {
+  return post(`/v1/boards/${encodeURIComponent(board)}/members/${encodeURIComponent(id)}/restore`, { removed_at: removedAt, cancel });
+}
+
+/** removeAgent removes an agent from a board. Its messages stay. */
 export function removeAgent(board: string, agent: string): Promise<unknown> {
   return send("DELETE", `/v1/boards/${encodeURIComponent(board)}/members/${encodeURIComponent(agent)}`);
 }

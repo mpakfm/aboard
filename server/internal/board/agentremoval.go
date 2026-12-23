@@ -33,6 +33,8 @@ type RemovedAgent struct {
 	Hidden bool
 }
 
+const restoreHint = "Ask the agent's owner to open Show removed in the board panel, choose Restore and send the reconnect command to the intended session."
+
 // seatEnded refuses every request made with the token of a seat that was removed or
 // left. It says when and which kind of person ended it, never who.
 func seatEnded(seat Member, board string) *apierr.Error {
@@ -47,6 +49,9 @@ func seatEnded(seat Member, board string) *apierr.Error {
 	}
 	e := apierr.New(http.StatusForbidden, "agent_removed", msg,
 		"Ask your person to add a new agent: aboard join --board "+board)
+	if recoverableAgent(seat) {
+		e.Hint = restoreHint
+	}
 	e.Details = map[string]any{"agent": seat.Name, "board": board, "removed_at": seat.RemovedAt, "removed_by": seat.RemovedBy}
 	return e
 }

@@ -54,7 +54,9 @@ type wireMember struct {
 	RemovedAt *string `json:"removed_at,omitempty"`
 	RemovedBy *string `json:"removed_by,omitempty"`
 	// CanRemove is set only in a person's member list.
-	CanRemove *bool `json:"can_remove,omitempty"`
+	CanRemove    *bool  `json:"can_remove,omitempty"`
+	CanRestore   bool   `json:"can_restore,omitempty"`
+	RestoreUntil string `json:"restore_until,omitempty"`
 }
 
 type wireBoard struct {

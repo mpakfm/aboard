@@ -83,7 +83,7 @@ type leaveOutput struct {
 	Agent api.RemovedAgent `json:"agent"`
 }
 
-// runLeave removes the acting agent's own seat from its board, for good.
+// runLeave removes the acting agent's own seat from its board.
 func runLeave(ctx context.Context, a *app, args []string) error {
 	fs := a.flags("leave")
 	as := fs.String("as", "", "the agent that leaves")

@@ -9,6 +9,10 @@ for(let [id,ru] of Object.entries(tr)){
  const k=strings[id];if(!k||k===ru)continue
  let applied=false
  for(let [a,b,key,parent,ctx] of lit[k]){
+ // Translate removedByWords values only, never status identifiers or comparisons.
+ if(parent==='Property'&&((key==='self'&&k==='left')||(['person','board_owner','admin'].includes(key)&&k.startsWith('removed by ')))){
+   changes.push([a,b,JSON.stringify(ru)]);applied=true;continue
+ }
  if(['BinaryExpression','SwitchCase','MemberExpression','AssignmentExpression','NewExpression','ImportDeclaration'].includes(parent))continue
  if(parent==='Property'&&!['title','label','children','placeholder','description','aria-label','alt','hint','tooltip','what','owner-only','my-agents','subtitle','back','tasks','conversation','files','active','archived','deleted','empty','body','text','heading','detail','help','verb'].includes(key)) continue
  if(!/^[A-Z]/.test(k)&&!k.includes(' ')&&!['children','placeholder','label','title','aria-label','alt','hint','tooltip','description'].includes(key))continue

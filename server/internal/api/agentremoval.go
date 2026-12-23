@@ -9,7 +9,7 @@ import (
 	"github.com/leonidas1712/aboard/server/internal/board"
 )
 
-// RemoveAgent removes one agent from a board for good.
+// RemoveAgent removes one agent from a board.
 func (h *handlers) RemoveAgent(ctx context.Context, req RemoveAgentRequestObject) (RemoveAgentResponseObject, error) {
 	r, err := h.svc.RemoveAgent(ctx, principal(ctx), req.Board, req.Member)
 	if err != nil {
@@ -78,4 +78,22 @@ func removedAgentOf(r board.RemovedAgent) map[string]any {
 		"owner": r.Owner.Name, "owner_id": r.Owner.ID, "status": status,
 		"removed_at": r.Member.RemovedAt, "removed_by": r.Member.RemovedBy,
 	}
+}
+
+// RestoreAgent authorizes a reconnect without exposing credentials to the panel.
+func (h *handlers) RestoreAgent(ctx context.Context, req RestoreAgentRequestObject) (RestoreAgentResponseObject, error) {
+	cancel := req.Body.Cancel != nil && *req.Body.Cancel
+	name, until, err := h.svc.RestoreAgent(ctx, principal(ctx), req.Board, req.Member, req.Body.RemovedAt, cancel)
+	if err != nil {
+		return nil, err
+	}
+	out := RestoreAgent200JSONResponse{MemberId: req.Member, Name: name}
+	if until != "" {
+		deadline, err := time.Parse(time.RFC3339Nano, until)
+		if err != nil {
+			return nil, err
+		}
+		out.RestoreUntil = &deadline
+	}
+	return out, nil
 }

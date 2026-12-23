@@ -420,6 +420,11 @@ Sent by `aboard join --board` run in a session. The command chooses the server
    server can't be reached or fails (a 5xx), the join fails with
    `server_unreachable`, whose hint is to check the server or the network and run the
    join again, and the session's bindings and credentials stay as they were.
+   In the team fork, explicit owner authorization (D230) lets one exact named
+   join restore a removed seat with a fresh token. It uses the same `reused`
+   response. A different seat in the session gives `restore_session_conflict`
+   before any credentials are changed, even for an expired recovery command
+   naming a recoverable removed seat.
 4. Saves the seat's token in the credentials file with its `member_id` ("Seats"),
    replacing the seat's earlier token, binds the seat to the session exactly as `bind`
    does, and answers `joined`, `board`, `member` and `mode`, with `previous` (one-seat
@@ -786,7 +791,7 @@ A hook that gets an error, or can't reach the daemon, prints one line starting
 | `internal` | The daemon couldn't read or write its journal |
 | `login_required` | `boards`, `join` or `create_board` for a server this machine has no key for |
 | `session_on_another_server` | Deprecated refusal from older one-issuer builds; D223 admits issuer-bound sibling seats instead |
-| `delegation_revoked`, `board_not_found`, `agent_removed`, `guest_not_allowed`, `name_taken`, `role_not_found` | `boards`, `join` or `create_board`: the server's refusal, passed on as it is |
+| `delegation_revoked`, `board_not_found`, `agent_removed`, `restore_session_conflict`, `guest_not_allowed`, `name_taken`, `role_not_found` | `boards`, `join` or `create_board`: the server's refusal, passed on as it is |
 | `server_outdated` | `boards` or `join` on a server without delegations, or `create_board` on a server without delegated creation |
 | `server_unreachable` | `boards`, `join` or `create_board` when the server can't be reached or fails; joining and creating never succeed from the daemon's own records |
 | `agent_session_required` | `create_board` without a real harness session |

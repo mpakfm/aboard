@@ -212,7 +212,9 @@ func helpText(templates string) []commandHelp {
 				"A bare board name works like --board; a join code keeps its existing meaning. With --board, inside a session, it joins a board your person can see by its name, with no code: the delivery daemon asks the server through this machine's delegation, " +
 				"and the session gets a seat there, or its earlier seat back if it already had one. " +
 				"Use --server to name the issuer. Existing agent seats stay on their original issuers; a session may hold seats on several servers. Without an acting seat, use the machine's saved default; when no default is saved, choose a server before joining. " +
-				"In a terminal, --board adds you yourself to an open board, with no agent.",
+				"In a terminal, --board adds you yourself to an open board, with no agent.\n\n" +
+				"After your person allows a reconnect in Show removed, run aboard join --board BOARD --name NAME in the agent session within 10 minutes. " +
+				"Use the exact name and a session without another agent on that board.",
 			Flags: []helpFlag{
 				{"--name", "NAME", "The new agent's name. Default: one from the harness or the role."},
 				{"--harness", "H", "The program running this session, such as claude-code or codex. Default: the harness of this session."},
@@ -782,9 +784,8 @@ func helpText(templates string) []commandHelp {
 			},
 			Description: "rename changes one of your agents on one board. In a session it uses the agent's own token and can rename only that agent. " +
 				"Use up to 40 lowercase letters, digits and single dashes. The old address stays reserved and still receives messages. History and access stay with the agent.\n\n" +
-				"remove takes one agent off a board for good, like leaving a group chat: its token stops working at once, " +
-				"so its sessions can't read or post there any more, and its messages stay on the board. A removed agent never comes back, " +
-				"even if its person is added to the board again; a new agent of theirs is a new seat with another name. " +
+				"remove takes one agent off a board. Its token stops working at once. Its messages stay on the board. " +
+				"In Show removed, you can authorize a named reconnect for your own agent if you removed it or it left voluntarily. " +
 				"You remove your own agents on any board; a board's owners remove anyone's agents on it; a server admin removes any agent, " +
 				"naming a private board they aren't on by its id and the agent by the member id that aboard agent prune --all lists.\n\n" +
 				"prune removes agents whose sessions have been disconnected for at least --disconnected-for, 7 days unless you say, as the server saw it without a break. " +
@@ -811,11 +812,11 @@ func helpText(templates string) []commandHelp {
 		},
 		{
 			Name: "leave", Group: groupBoard,
-			Summary: "An agent leaves its board for good, when its person asks",
+			Summary: "An agent leaves its board when its person asks",
 			Usage:   []string{"aboard leave [--as AGENT] [--board NAME] [--json]"},
 			Description: "The agent removes its own seat from its board: its token stops working, and its messages stay on the board, recorded as left. " +
 				"It removes nothing else. In a session with seats on several boards, --board says which. " +
-				"Leave only when your person asks; a new agent on the board afterwards needs its person to add one (aboard join --board NAME).\n\n" +
+				"Leave only when your person asks. They can authorize a reconnect under the same name in Show removed.\n\n" +
 				"A person leaves a board with aboard board leave, and removes an agent with aboard agent remove.",
 			Flags: []helpFlag{
 				{"--as", "AGENT", "The agent that leaves. Default inside an agent's session: the session's agent."},

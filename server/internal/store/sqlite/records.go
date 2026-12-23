@@ -504,6 +504,11 @@ func (t *tx) SetMemberStatus(memberID, status string) error {
 		return err
 	}
 	if status != string(board.StatusActive) {
+		if err := t.exec(`DELETE FROM agent_restores WHERE member_id IN (
+     SELECT a.id FROM members a JOIN members m ON m.board_id=a.board_id AND m.human_id=a.human_id
+     WHERE m.id=? AND m.kind='human')`, memberID); err != nil {
+			return err
+		}
 		return t.clearApprovalCapsules("SELECT a.id FROM admin_approvals a JOIN members m ON m.id=? WHERE a.agent_id=m.id OR (m.kind='human' AND a.person_id=m.human_id AND (EXISTS (SELECT 1 FROM members issuer WHERE issuer.id=a.agent_id AND issuer.board_id=m.board_id) OR EXISTS (SELECT 1 FROM admin_approval_outcomes o JOIN server_invites i ON i.id=o.invite_id,json_each(i.boards) j WHERE o.approval_id=a.id AND j.value=m.board_id)))", memberID)
 	}
 	return nil
@@ -700,6 +705,9 @@ func (t *tx) SetBoardLifecycle(id, lifecycle string) error {
 		return err
 	}
 	if lifecycle != "active" {
+		if err := t.exec("DELETE FROM agent_restores WHERE member_id IN (SELECT id FROM members WHERE board_id=?)", id); err != nil {
+			return err
+		}
 		return t.clearApprovalCapsules("SELECT o.approval_id FROM admin_approval_outcomes o JOIN server_invites i ON i.id=o.invite_id WHERE EXISTS (SELECT 1 FROM members m WHERE m.id=i.issuing_agent_id AND m.board_id=?) OR EXISTS (SELECT 1 FROM json_each(i.boards) j WHERE j.value=?)", id, id)
 	}
 	return nil

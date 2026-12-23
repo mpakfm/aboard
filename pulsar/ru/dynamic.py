@@ -11,4 +11,9 @@ replace('function a5(e,t,n){return', 'function a5(e,t,n){const f=('+json.dumps(f
 for a,b in [('} min ago','} мин назад'),('} h ago','} ч назад'),('"yesterday"','"вчера"'),('} created the board','} создаёт комнату'),('} joined as ${s.role}','} входит в комнату · ${({member:"участник",admin:"администратор",owner:"владелец"})[s.role]??s.role}'),(' on ${t}', ' через ${t}'),('} joined as member','} входит в комнату как участник'),('} joined as ${','} входит в комнату · ${'),('} joined`','} входит в комнату`'),('} joined ${t.board.name}', '} входит в комнату ${t.board.name}'),(' with ${n}`',' вместе с ${n}`'),('} added you to ', '} добавляет вас в '),('last message ${','последнее сообщение ${'),('} is waiting for you in its session',' ждёт вас в своей сессии'),('}’s agents','} · все агенты'),('" unread"','" непрочитанных"'),('} unread`','} непрочитанных`'),('made:"Made by you"','made:"Создано вами"'),('?"требует":"требуют"} you','?"требует":"требуют"} вашего решения'),('} working`','} в работе`'),('} idle`','} в ожидании`'),('} disconnected`','} без связи`'),('toLocaleDateString(void 0,','toLocaleDateString("ru-RU",'),('toLocaleTimeString(void 0,','toLocaleTimeString("ru-RU",'),('toLocaleString(void 0,{dateStyle','toLocaleString("ru-RU",{dateStyle')]:
  replace(a,b)
 replace('${e.name ждёт','${e.name} ждёт')
+replace('} removed ${', '} удаляет ${')
+replace("}'s agent ${", '} · агент ${')
+replace('}, disconnected for a while`', '} после простоя`')
+replace('} left the board`', '} покидает комнату`')
+replace('} restored @${', '} восстанавливает @${')
 Path('ru.js').write_text(s)

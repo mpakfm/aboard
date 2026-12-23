@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 node --test ../server/internal/api/notify-sw.test.cjs
-source_js=${1:-../web/out/_next/static/chunks/0v9pqio6pmusl.js}
-printf '%s  %s\n' 9cb68f682a626c766ce7386848cb62b04396fea5d17e395902b58a2baf4c497b "$source_js" | sha256sum -c -
+source_js=${1:-../web/out/_next/static/chunks/2loz4evfw_68y.js}
+printf '%s  %s\n' 7720dd28a4be2f3b8509463959698bd3f9d4299435eaf0f7f1b0166c468d64dc "$source_js" | sha256sum -c -
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cp -r ru sound passkeys.js "$tmp/"

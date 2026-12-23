@@ -318,7 +318,7 @@ func (s *Service) leave(tx Tx, b *Board, me Member) error {
 }
 
 // takeOff ends a person's membership of b, and records why, with extra in the event's
-// data. Their agents on b end with them, for good: each is marked removed, so its token
+// data. Each of their active agents on b is marked removed, so its token
 // never works on b again, even if the person comes back, and the event names them. The
 // join codes the person and their agents made for b stop working too. It returns the
 // agents that ended.

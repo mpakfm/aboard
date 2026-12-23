@@ -307,7 +307,7 @@ $defs:
       names them, details.board their board, and the hint says to give each a new name
       in the board file) · seat_board_gone (swarm up found agents whose token works but
       whose board answers board_not_found or agent_removed: the board was deleted or is hidden from the
-      person, or the agents were removed from it, as they are for good when their person
+      person, or the agents were removed from it, as they are when their person
       is removed from or leaves the board; it starts nothing, details.agents names them,
       details.board their board, and the hint says to give each a new name in the board
       file once the person can see the board again, or to remove it from the file) ·
@@ -830,6 +830,10 @@ $defs:
       selection. Folder links never select anything. A server this
       machine has no key for fails with login_required. Joining a board where the
       session already has a working seat reuses it (reused true), never a second one.
+      After the agent's person explicitly authorizes recovery in Show removed,
+      --board with --name matching that agent's current name can restore it in
+      the original session or a free one within ten minutes (reused true).
+      A different seat in that session gives restore_session_conflict.
       Refusals: board_not_found (a board the person can't see, a guest's other boards),
       delegation_revoked, agent_removed, guest_not_allowed (a guest's agents come only
       from guest codes), extension_outdated (the extension
@@ -2717,7 +2721,7 @@ $defs:
               Agents on this machine whose deliveries the daemon stopped, with why:
               board_gone when the agent's board answers board_not_found or agent_removed to it (the board
               was deleted or is hidden from its person, or the agent was removed from it,
-              as it is for good when its person is removed from or leaves the board), and
+              as it is when its person is removed from or leaves the board), and
               the daemon reads nothing more for it; unauthorized when the server rejects its
               token; handoff_failed when the daemon couldn't prepare a handoff for the
               agent's session and is trying again with backoff. Text output adds an
@@ -3158,7 +3162,7 @@ $defs:
   # ---------- aboard board leave ----------
   BoardLeaveOutput:
     description: |
-      The person leaves the board, and their agents on it end for good. The last owner
+      The person leaves the board, and their agents on it lose access. The last owner
       gets last_owner, whose hint names aboard board owner. Inside a harness session it
       refuses with human_command_in_session. Text: "You left <board>."
     type: object
@@ -3182,7 +3186,7 @@ $defs:
   # ---------- aboard agent remove <name> [--board B] [--server URL] ----------
   AgentRemoveOutput:
     description: |
-      Removes one agent from the board for good (DELETE /v1/boards/{board}/members/{member}):
+      Removes one agent from the board (DELETE /v1/boards/{board}/members/{member}):
       its token stops working, and its messages and read position stay in the record. A
       person's command, with their own key: their own agents on any board, any agent on a
       board they own, any agent on the server for a server admin. Anyone else on the
@@ -3247,7 +3251,7 @@ $defs:
   LeaveOutput:
     description: |
       The acting agent (--as, ABOARD_AGENT or the session's seat) removes its own seat
-      from its board, for good (POST /v1/me/leave), recorded as agent.left: its token
+      from its board (POST /v1/me/leave), recorded as agent.left: its token
       stops working, and its messages and read position stay. It only ever removes the
       agent's own seat. In a session with seats on several boards it needs --board
       (board_ambiguous). Agents leave only when their person asks. Text: "claude-3 left
@@ -3564,7 +3568,7 @@ $defs:
           the server refuses the token as unauthorized, because the access key the seat
           came from was revoked or has expired; board_gone when the token works but the
           board answers board_not_found or agent_removed, because the board was deleted or is hidden from
-          the person, or the agent was removed from it (as an agent is for good when its
+          the person, or the agent was removed from it (as an agent is when its
           person is removed from or leaves the board, even if they come back). Either way
           its session can no longer act on the board, and text output says so. null when
           this machine holds no token for the agent, the server couldn't be asked or

@@ -378,6 +378,12 @@ func (s *Service) Join(ctx context.Context, p Principal, in JoinInput) (Joined, 
 		if p.KeyID != "" {
 			keyID = ptr(p.KeyID)
 		}
+		if codeID == nil && keyID != nil {
+			out, err = s.tryRestoreAgent(tx, &b, owner, in, *keyID, now)
+			if err != nil || out.Agent.ID != "" {
+				return err
+			}
+		}
 		out, err = s.seat(tx, &b, owner, p.Human.Name, in, role, keyID, codeID, now, nil)
 		return err
 	})
@@ -429,7 +435,11 @@ func (s *Service) seat(tx Tx, b *Board, owner Member, ownerName string, in JoinI
 	if err := s.addMember(tx, b, agent, actorOf(owner), codeID, now, extra); err != nil {
 		return Joined{}, err
 	}
-	if err := closeInvitedPairingsTx(tx, b.ID, owner.HumanID); err != nil {
+	return finishJoin(tx, b, agent, token, "")
+}
+
+func finishJoin(tx Tx, b *Board, agent Member, token, restoredID string) (Joined, error) {
+	if err := closePairingsTx(tx, b.ID, agent.HumanID, restoredID); err != nil {
 		return Joined{}, err
 	}
 	view, err := viewOf(tx, *b)

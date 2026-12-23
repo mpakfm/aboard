@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"database/sql"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -152,5 +153,54 @@ func TestPruneRemovesAgentsDisconnectedForAWhile(t *testing.T) {
 	e.run("inbox", "--as", "editor", "--json")
 	if r := e.runExit("agent", "prune", "--all", "--dry-run", "--json"); r.code != 0 {
 		t.Fatalf("the local server's person is its admin, so --all works:\n%s", r)
+	}
+}
+
+// The owner's panel grants a reconnect. The ordinary CLI and daemon do the
+// join and save the new credential, including when reusing the original session.
+func TestAgentRestoreNamedJoin(t *testing.T) {
+	t.Parallel()
+	tm := newTeam(t)
+	tm.admin.run("pair", "--name", "writer", "--json")
+	board := field(t, tm.admin.run("status", "--json").json(t), "board").(string)
+	s := tm.admin.claudeSession("restoring-reviewer")
+	join := func() map[string]any { return s.run("join", "--board", board, "--name", "blue", "--json").json(t) }
+	before := join()
+	id := field(t, before, "agent.id").(string)
+	s.run("say", "The first note")
+	tm.admin.run("agent", "remove", "blue", "--board", board, "--json")
+	base := tm.url() + "/v1/boards/" + board + "/members"
+	key := tm.key(tm.admin)
+	list := tm.admin.get(base+"?removed=true", key, "")
+	var rows struct {
+		Members []struct {
+			ID        string `json:"id"`
+			RemovedAt string `json:"removed_at"`
+		} `json:"members"`
+	}
+	if err := json.Unmarshal([]byte(list.body), &rows); err != nil {
+		t.Fatal(err)
+	}
+	var removed string
+	for _, row := range rows.Members {
+		if row.ID == id {
+			removed = row.RemovedAt
+		}
+	}
+	if removed == "" {
+		t.Fatal("missing removal date")
+	}
+	grant := tm.admin.request("POST", base+"/"+id+"/restore", key, "", `{"removed_at":"`+removed+`"}`)
+	if grant.status != 200 {
+		t.Fatalf("restore status %d", grant.status)
+	}
+	after := join()
+	if field(t, after, "agent.id") != id || field(t, after, "agent.name") != "blue" || field(t, after, "reused") != true {
+		t.Fatal("identity changed")
+	}
+	s.run("say", "The second note")
+	history := tm.admin.run("read", "--as", "writer").stdout
+	if !strings.Contains(history, "The first note") || !strings.Contains(history, "The second note") {
+		t.Fatal("missing messages after restore")
 	}
 }

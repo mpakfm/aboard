@@ -207,6 +207,16 @@ func checkBoardReplay(ctx context.Context, svc *board.Service, method, path stri
 	in := board.Replay{}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	switch {
+	case method == http.MethodPost && len(parts) == 6 && parts[1] == "boards" && parts[3] == "members" && parts[5] == "restore":
+		var input RestoreAgentJSONRequestBody
+		var result RestoreAgent200JSONResponse
+		if err := json.Unmarshal(request, &input); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(saved.Body, &result); err != nil {
+			return err
+		}
+		return svc.CheckAgentRestoreReplay(ctx, principal(ctx), parts[2], parts[4], input.RemovedAt, result.RestoreUntil)
 	case method == http.MethodPost && len(parts) == 6 && parts[1] == "boards" && parts[3] == "members" && parts[5] == "rename":
 		return svc.CheckAgentRenameReplay(ctx, principal(ctx), parts[2], parts[4])
 	case path == "/v1/pairing-credentials":

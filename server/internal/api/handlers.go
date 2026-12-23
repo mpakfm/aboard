@@ -199,6 +199,7 @@ func (h *handlers) ListMembers(ctx context.Context, req ListMembersRequestObject
 		}
 		if m.Status != board.StatusActive {
 			w.RemovedAt, w.RemovedBy = m.RemovedAt, m.RemovedBy
+			w.RestoreUntil, w.CanRestore = l.RestoreUntil[m.ID]
 			w.Presence, w.PresenceSince, w.DeliveryWarning = nil, nil, nil
 		}
 		out.Members = append(out.Members, w)

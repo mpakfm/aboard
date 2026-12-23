@@ -469,13 +469,15 @@ func (s *Service) Members(ctx context.Context, p Principal, name string) ([]Memb
 type MemberList struct {
 	Members   []Member
 	CanRemove map[string]bool
+	// RestoreUntil contains eligible seats only. An empty deadline means no pending grant.
+	RestoreUntil map[string]string
 }
 
 // ListMembers returns the people and agents on the board now, each agent with its
 // current presence, and with removed also the agents whose seats ended. For a person,
 // it says which agents they may remove.
 func (s *Service) ListMembers(ctx context.Context, p Principal, name string, removed bool) (MemberList, error) {
-	out := MemberList{CanRemove: map[string]bool{}}
+	out := MemberList{CanRemove: map[string]bool{}, RestoreUntil: map[string]string{}}
 	err := s.st.Read(ctx, func(tx ReadTx) error {
 		b, me, err := s.access(tx, p, name)
 		if err != nil {
@@ -515,6 +517,13 @@ func (s *Service) ListMembers(ctx context.Context, p Principal, name string, rem
 		if removed {
 			for _, m := range all {
 				if m.Kind == "agent" && m.Status != StatusActive {
+					if p.Human != nil && p.Pairing == nil && person.Role != ServerGuest && lifecycleOf(b) == LifecycleActive && canRestoreAgent(me, m) {
+						until, err := restoreUntil(tx, m, stamp(now))
+						if err != nil {
+							return err
+						}
+						out.RestoreUntil[m.ID] = until
+					}
 					m.Presence = Presence{}
 					m.Location = nil
 					out.Members = append(out.Members, m)

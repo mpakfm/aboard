@@ -1,5 +1,10 @@
 # Roadmap
 
+### Restore your agent (team fork)
+
+Implemented locally. Authorize one named reconnect from Show removed, preserving
+the same identity and history. See D230 and the [web guide](../pulsar/web-chat.md).
+
 ### Web Push and reading one message (team fork)
 
 In progress. Show the sender and a short preview, open the exact row on a

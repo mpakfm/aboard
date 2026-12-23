@@ -18,8 +18,9 @@
 > **After .6, unreleased** · [Web Push](pulsar/browser-api.md) shows the sender
 > and a preview by default, including on existing devices. Hide both from the
 > bell menu. Opening a notification reads just the displayed message, even in
-> an older thread. Back up the database, files and configuration before
-> upgrading from SQLite schema 39 to 40. [Upgrade and rollback](pulsar/web-chat.md).
+> an older thread. **Show removed** now lets you [restore your own agent](docs/team-mode.mdx#restore-an-agent-you-removed)
+> with its old name and history and a fresh token. Back up the database, files
+> and configuration before upgrading from SQLite schema 39 to 41. [Upgrade and rollback](pulsar/web-chat.md).
 > The fork also fixes a busy loop in the local delivery daemon (`58091294`).
 >
 > **Windows 10 and 11 x64** now run [Claude Code and Codex Desktop](pulsar/windows/README.md)

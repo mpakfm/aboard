@@ -778,12 +778,20 @@ func (s *Service) RedeemInvitedPairingTx(tx Tx, inviteID, recipientID string) (s
 // closeInvitedPairingsTx retires setup bookkeeping when its recipient joins the board.
 // It does not claim the endpoint evidence required by standalone pairing.
 func closeInvitedPairingsTx(tx Tx, boardID, personID string) error {
+	return closePairingsTx(tx, boardID, personID, "")
+}
+
+// A reconnect must never make an old endpoint credential valid again.
+func closePairingsTx(tx Tx, boardID, personID, restoredID string) error {
 	requests, err := tx.PairingsOf(personID)
 	if err != nil {
 		return err
 	}
 	for _, r := range requests {
-		if r.InviteID == "" || r.BoardID != boardID || r.RecipientID != personID || pairingTerminal(r) {
+		invited := r.InviteID != "" && r.RecipientID == personID
+		stale := restoredID != "" && (r.InitiatingAgentID == restoredID || r.ChosenRecipientAgentID == restoredID ||
+			r.Initiator != nil && r.Initiator.AgentID == restoredID || r.Recipient != nil && r.Recipient.AgentID == restoredID)
+		if r.BoardID != boardID || pairingTerminal(r) || (!invited && !stale) {
 			continue
 		}
 		r.State = "cancelled"

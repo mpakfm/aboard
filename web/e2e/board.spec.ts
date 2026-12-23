@@ -2487,6 +2487,44 @@ test("a board owner removes another person's agent from the panel, and Show remo
 
   await panel.getByRole("button", { name: "Show removed" }).click();
   await expect(panel.locator(`[data-removed-agent="${agent}"]`)).toContainText("removed by an owner");
+  await expect(panel.locator(`[data-removed-agent="${agent}"] button`)).toHaveCount(0);
+});
+
+test("the owner restores a removed agent by name after confirming in the panel", async ({ page }) => {
+  const b = await newBoard("Restore check");
+  const owner = ownerKey();
+  const join = () => api(owner, "POST", "/v1/join", { board: b.name, role: "member", name: "night-reviewer" });
+  const first = await join();
+  const id = (first.agent as { id: string }).id;
+  await api(first.token as string, "POST", `/v1/boards/${b.name}/messages`, { body: "Original review" });
+  await api(owner, "DELETE", `/v1/boards/${b.name}/members/${id}`);
+  await openLink(page, JSON.parse(aboard("open", "--board", b.name, "--json")).url);
+  const panel = page.getByRole("complementary", { name: "Restore check" });
+  const row = panel.locator('[data-removed-agent="night-reviewer"]');
+  await panel.getByRole("button", { name: "Show removed" }).click();
+  const restore = row.getByRole("button", { name: "Restore", exact: true });
+  const dialog = page.getByRole("alertdialog");
+  await restore.click();
+  await expect(dialog).toContainText("night-reviewer");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await restore.click();
+  await dialog.getByRole("button", { name: "Allow reconnect" }).click();
+  const command = `aboard join --board ${b.name} --name night-reviewer --server ${new URL(page.url()).origin}`;
+  await expect(row.locator("code")).toHaveText(command);
+  await expect(row.getByRole("button", { name: "Copy command" })).toBeVisible();
+  await row.getByRole("button", { name: "Cancel restore" }).click();
+  await restore.click();
+  await dialog.getByRole("button", { name: "Allow reconnect" }).click();
+  await expect(row).toContainText("Reconnect by");
+  await panel.getByRole("button", { name: "Hide removed" }).click();
+  await panel.getByRole("button", { name: "Show removed" }).click();
+  await expect(row).toContainText("Reconnect by");
+  const second = await join();
+  expect((second.agent as { id: string }).id).toBe(id);
+  await expect(panel.locator('[data-agent="night-reviewer"]')).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await expect(page.locator(".board-event", { hasText: "alex restored @night-reviewer" })).toBeVisible();
+  await expect(page.getByText("Original review", { exact: true }).first()).toBeVisible();
 });
 
 test("tasks connect the Work panel, task view and conversation", async ({ page }) => {

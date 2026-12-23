@@ -29,8 +29,9 @@ export const joinPrompt =
  * joinCommand is the command a person's own agent runs to join a board on a team
  * server: no code, since the agent joins through its person's machine.
  */
-export function joinCommand(board: string, role: string, server: string): string {
-  return `aboard join --board ${board}${role === "member" ? "" : ` --role ${role}`} --server ${server}`;
+export function joinCommand(board: string, role: string, server: string, name?: string): string {
+  const named = name ? ` --name ${name}` : "";
+  return `aboard join --board ${board}${named}${role === "member" ? "" : ` --role ${role}`} --server ${server}`;
 }
 
 type JoinCode = { join_line: string; role: string; expires_at: string };

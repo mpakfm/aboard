@@ -223,6 +223,9 @@ func agentRemoved(seat Member, board string) *apierr.Error {
 	e := apierr.New(http.StatusForbidden, "agent_removed",
 		fmt.Sprintf("This session's agent %s on board %s was removed, and joining again never makes a replacement.", seat.Name, board),
 		"A new agent on that board needs its person to allow it: they run aboard join --board "+board+" in a terminal, or add an agent in the board view.")
+	if recoverableAgent(seat) {
+		e.Hint = restoreHint
+	}
 	e.Details = map[string]any{"agent": seat.Name, "board": board, "removed_at": seat.RemovedAt, "removed_by": seat.RemovedBy}
 	return e
 }
@@ -291,6 +294,14 @@ func (s *Service) joinDelegated(ctx context.Context, p Principal, in JoinInput) 
 		}
 		if err := requireActive(b); err != nil {
 			return err
+		}
+		// An explicit owner-authorized recovery precedes normal session reuse.
+		if on {
+			out, err = s.tryRestoreAgent(tx, &b, me, in, d.KeyID, now)
+			if err != nil || out.Agent.ID != "" {
+				out.Reused = err == nil
+				return err
+			}
 		}
 		// 3. The session's seat on the board, if it has one.
 		seat, err := tx.SeatForSession(b.ID, person.ID, in.Session)
