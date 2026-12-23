@@ -2,11 +2,11 @@
 
 ### Web chat (team fork, .6)
 
-Local release candidate. Show attention in the browser tab and the published agent description in the board. Let a person remove the text of their own unanswered message. Format Markdown in messages and replies. See D227 and D228.
+**Team release 0.1.7+mpakfm.6.** The [web chat](../pulsar/web-chat.md) renders Markdown in messages and replies, shows pending actions in the browser tab and displays published agent descriptions. People can remove their own text before the first direct reply. See D227 and D228.
 
 ### Windows connectors (team fork)
 
-**Preview, 0.1.7+mpakfm.5.** One [Windows ZIP](../pulsar/windows/install.md)
+**Preview, 0.1.7+mpakfm.6.** One [Windows ZIP](../pulsar/windows/install.md)
 for Claude Code and Codex Desktop. The [pilot results](../pulsar/windows/README.md#результаты-пилотов)
 cover native Windows 10 and 11, separate from the [two-thread fixture](../e2e/windows/README.md#codex).
 Open checks include delayed Claude wake, live Desktop routing and restart,

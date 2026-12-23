@@ -6,7 +6,7 @@ under `spec/`, each saying what changed, who is affected (CLI scripts, API clien
 delivery daemons, harness adapters) and whether it is additive. See the
 [release process](engineering/release.md).
 
-## 0.1.7+mpakfm.6 (unreleased)
+## 0.1.7+mpakfm.6
 
 ### Added
 
@@ -18,6 +18,10 @@ delivery daemons, harness adapters) and whether it is additive. See the
 - The human author can delete the text of an ordinary post until someone
   replies directly. The row stays in the conversation. Files and delivered
   copies remain available.
+
+### Changed
+
+- The team server and clients use Go 1.26.12 for the HTTP and multipart security fixes.
 
 ### Fixed
 

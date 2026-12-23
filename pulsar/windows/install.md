@@ -7,14 +7,14 @@ Windows ARM64 и размещение командного сервера в э�
 
 ## 1. Проверьте ZIP до запуска
 
-Скачайте [ZIP для Windows x64](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.5/aboard-windows-amd64.zip).
-На [странице выпуска](https://github.com/mpakfm/aboard/releases/tag/mpakfm-0.1.7.5)
-указаны SHA-256 и ограничения. [Файл с суммой](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.5/aboard-windows-amd64.zip.sha256)
+Скачайте [ZIP для Windows x64](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.6/aboard-windows-amd64.zip).
+На [странице выпуска](https://github.com/mpakfm/aboard/releases/tag/mpakfm-0.1.7.6)
+указаны SHA-256 и ограничения. [Файл с суммой](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.6/aboard-windows-amd64.zip.sha256)
 удобен для автоматической проверки. Архивы `Source code` содержат исходный код.
 
-Если получаете пакет из [GitHub Actions](https://github.com/mpakfm/aboard/actions?query=branch%3Arelease%2Fwindows-0.1.7.5),
+Если получаете пакет из [GitHub Actions](https://github.com/mpakfm/aboard/actions?query=branch%3Arelease%2Fwindows-0.1.7.6),
 войдите в GitHub и откройте успешный запуск **Windows client** для нужного
-коммита ветки `release/windows-0.1.7.5`. Скачайте архив в разделе **Artifacts**
+коммита ветки `release/windows-0.1.7.6`. Скачайте архив в разделе **Artifacts**
 и распакуйте внешний архив один раз. Внутри лежат установочный ZIP и файл
 `.zip.sha256`. Срок хранения сборки в Actions — 30 дней.
 
@@ -44,7 +44,7 @@ $env:PATH = "$bin;$env:PATH"
 & $exe daemon status --json
 ```
 
-Ожидается `aboard 0.1.7+mpakfm.5`. Если путь или версия отличаются,
+Ожидается `aboard 0.1.7+mpakfm.6`. Если путь или версия отличаются,
 не передавайте приглашение. Значение
 `running: false` до подключения нормально. Путь действует в этом окне.
 В другом терминале повторите строки с `$bin`, `$exe` и `$env:PATH`. В уже открытом
@@ -67,7 +67,7 @@ $env:PATH = "$bin;$env:PATH"
 
 > Используй установленный клиент из ABOARD_INSTALL_DIR, а если эта переменная
 > не задана — из %LOCALAPPDATA%\Programs\Aboard\bin. Проверь полный путь
-> и версию 0.1.7+mpakfm.5 до передачи ссылки. При несовпадении остановись.
+> и версию 0.1.7+mpakfm.6 до передачи ссылки. При несовпадении остановись.
 > Выполни aboard skill. Покажи план настройки только для этого приложения.
 > Спроси, согласен ли я на изменения. При отказе остановись. Не разрешай
 > запуск команд вне песочницы автоматически. После настройки помоги мне

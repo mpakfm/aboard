@@ -38,6 +38,10 @@ def pack(source, output):
         raise SystemExit("Installer does not pin this executable and version")
     if data["LICENSE"] != Path("LICENSE").read_bytes() or data["START-HERE.md"] != Path("pulsar/windows/install.md").read_bytes():
         raise SystemExit("Wrong license or installation guide")
+    tag = "mpakfm-" + version.replace("+mpakfm.", ".")
+    guide = data["START-HERE.md"].decode("utf-8")
+    if f"aboard {version}" not in guide or f"/download/{tag}/aboard-windows-amd64.zip" not in guide:
+        raise SystemExit("Installation guide must name the packaged version and its release ZIP")
 
     output.mkdir()
     target = output / "aboard-windows-amd64.zip"
