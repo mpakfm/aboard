@@ -539,3 +539,11 @@ An archived board can be made private but not open. The view adds no creation fo
   and asks to confirm, and keeps the server's warning in view while on.
 - **The invite page** (`/join#abi_…`) previews the invite without using it and gives
   one prompt to paste into the person's own agent, or a terminal command.
+
+### Team fork · browser chat
+
+Show the count in the tab title and mark the icon while attention is pending.
+Show a published description in the expanded agent card, as plain text.
+Put Delete message beside the author's actions with a confirmation that explains
+what copies can remain. Keep the original row and replace its text with
+“Message deleted”. Disable reply and reaction controls on that row.

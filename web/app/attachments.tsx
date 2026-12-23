@@ -38,6 +38,8 @@ type FilesRoom = {
 
 const Room = createContext<FilesRoom>({ board: "", files: [], identity: (m) => identityOf(`${m.kind}:${m.name}`), me: null });
 
+export function useBoardFiles() { return useContext(Room); }
+
 export function FilesContext({ children, board, files, open, identity, me }: FilesRoom & { children: ReactNode }) {
   const value = useMemo(() => ({ board, files, open, identity, me }), [board, files, open, identity, me]);
   return <Room.Provider value={value}>{children}</Room.Provider>;

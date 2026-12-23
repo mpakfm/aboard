@@ -1,5 +1,8 @@
 "use client";
 
+import { useTabAttention } from "./tab-attention";
+import { ReadProgress } from "./read-progress";
+
 import { ArrowLeft, Clock, CornerDownLeft, Menu } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -128,11 +131,15 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
       }
     };
     const refreshDetails = (name: string) => { detailsPending.add(name); readDetails(); };
+    const progress = new ReadProgress();
     const loadBoards = coalesce(async () => {
+      const gen = progress.next();
       try {
         const list = await get<{ boards: Board[] }>("/v1/boards", { lifecycle: "all" });
         if (!live) return;
-        setBoards(list.boards);
+        const fresh = progress.list(list.boards, gen);
+        if (!fresh) return;
+        setBoards(fresh);
         currentBoards = new Map(list.boards.filter((b) => b.on_board && b.lifecycle !== "archived").map((b) => [b.name, b]));
         setFacts((previous) => previous.filter((f) => currentBoards.get(f.board.name)?.id === f.board.id));
         for (const name of detailsFailed) if (!currentBoards.has(name)) detailsFailed.delete(name);
@@ -169,6 +176,11 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
     refresh.current = load;
     load();
     const stop = follow({
+      unread: (u) => {
+        if (!live) return;
+        const set = progress.unread(u);
+        setBoards((bs) => bs?.map(set) ?? bs);
+      },
       open: () => problem("stream"),
       head: (board) => { loadAsks(); loadReplies(); loadBoards(); refreshDetails(board); obRefresh.current(); },
       presence: (p) => refreshDetails(p.board),
@@ -192,6 +204,7 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
   const current = returning ? null : items?.find((a) => a.id === picked) ?? items?.[Math.min(slot.current, items.length - 1)] ?? null;
   const index = current ? items!.indexOf(current) : -1;
   const obGroups = onboardingGroups(ob, dismissed);
+  const inboxCount = useTabAttention(boards, obGroups.needs.length + Math.max(0, (replies?.count ?? 0) - replied.length));
   const obAll = [...obGroups.needs, ...obGroups.news, ...obGroups.pairing, ...obGroups.invites, ...obGroups.decided];
   // What waits on the person opens first: an approval or request before an ask, unless an ask was picked.
   const obItem = obAll.find((i) => i.id === obPicked) ?? (!askChosen && (obGroups.needs.length > 0 || (items?.length ?? 0) === 0) ? (obGroups.needs[0] ?? (items?.length === 0 ? obAll[0] : undefined) ?? null) : null);
@@ -318,7 +331,7 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
   const senderStatus = current && !current.ask ? (() => { const status = askerStatus(current); return status && <StatusWord status={status} dot className="asker-status" />; })() : null;
   const sentLine = sent && <p role="status" key={sent.at} className={cn("max-w-[640px] truncate text-meta text-muted", wide ? "mb-5" : "px-2.5 pb-1", fading ? "animate-fade-out" : "animate-fade-in")}>Sent to {sent.to}: &ldquo;{sent.body}&rdquo;</p>;
   useSidebarKeys("", boards);
-  const nav = <BoardNav current="" boards={boards} onMarkRead={markRead} />;
+  const nav = <BoardNav inboxCount={inboxCount} current="" boards={boards} onMarkRead={markRead} />;
   const boardsWaiting = (boards ?? []).some((b) => attentionCount(b) > 0);
   return <TooltipProvider delayDuration={250}><div className="inbox-page flex min-h-dvh flex-col lg:h-dvh lg:overflow-clip">
     <Header

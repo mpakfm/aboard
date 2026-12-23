@@ -371,6 +371,14 @@ func (h *handlers) AddReaction(ctx context.Context, req AddReactionRequestObject
 	return convert[AddReaction200JSONResponse](messagesOf(r)[0])
 }
 
+func (h *handlers) DeleteMessage(ctx context.Context, req DeleteMessageRequestObject) (DeleteMessageResponseObject, error) {
+	r, err := h.svc.DeleteMessage(ctx, principal(ctx), req.Message)
+	if err != nil {
+		return nil, err
+	}
+	return convert[DeleteMessage200JSONResponse](messagesOf(r)[0])
+}
+
 func (h *handlers) RemoveReaction(ctx context.Context, req RemoveReactionRequestObject) (RemoveReactionResponseObject, error) {
 	r, err := h.svc.React(ctx, principal(ctx), req.Message, string(req.Reaction), false)
 	if err != nil {

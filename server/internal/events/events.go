@@ -35,6 +35,7 @@ const (
 	JoinCodeRevoked             = "joincode.revoked"
 	MessagePosted               = "message.posted"
 	ReactionAdded               = "reaction.added"
+	MessageDeleted              = "message.deleted"
 	ReactionRemoved             = "reaction.removed"
 	// People coming onto a board, leaving it and becoming its owners, and the board
 	// turning open or private.

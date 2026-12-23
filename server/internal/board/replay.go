@@ -166,7 +166,7 @@ func (s *Service) BoardReplay(ctx context.Context, p Principal, in Replay) (*Rea
 		}
 		if strings.HasPrefix(in.MessageID, "msg_") {
 			m, b, me, err := s.visibleMessage(tx, p, in.MessageID)
-			if err != nil || m.Private == nil {
+			if err != nil || (m.Private == nil && !m.Deleted) {
 				return err
 			}
 			msgs := []Message{m}

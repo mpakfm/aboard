@@ -36,7 +36,7 @@ func TestPulsarInvitationInstallsTeamClient(t *testing.T) {
 func TestPulsarInvitationSelectsInstallerByPlatform(t *testing.T) {
 	link := "https://aboard.mpakfm.ru/join#example"
 	prompt := invitationPrompt(link, "maya", false)
-	for _, hint := range []string{"Windows x64", "install-windows.ps1", "ABOARD_INSTALL_DIR", "0.1.7+mpakfm.5", "Ask before changing settings", "Linux and macOS", "aboard skill", "aboard setup " + link + " --handle maya"} {
+	for _, hint := range []string{"Windows x64", "install-windows.ps1", "ABOARD_INSTALL_DIR", "0.1.7+mpakfm.6", "Ask before changing settings", "Linux and macOS", "aboard skill", "aboard setup " + link + " --handle maya"} {
 		if !strings.Contains(prompt, hint) {
 			t.Errorf("missing %q in team invitation", hint)
 		}

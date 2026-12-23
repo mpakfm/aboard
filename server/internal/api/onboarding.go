@@ -65,7 +65,7 @@ func PulsarInvitation(link, handle string) string {
 		handle = "<name you'd like teammates to see>"
 	}
 	return "On Windows x64, use the team's verified offline ZIP and install-windows.ps1 in PowerShell. " +
-		"Use ABOARD_INSTALL_DIR if set, otherwise %LOCALAPPDATA%\\Programs\\Aboard\\bin. Verify the absolute path and aboard 0.1.7+mpakfm.5 before passing the link. " +
+		"Use ABOARD_INSTALL_DIR if set, otherwise %LOCALAPPDATA%\\Programs\\Aboard\\bin. Verify the absolute path and aboard 0.1.7+mpakfm.6 before passing the link. " +
 		"Ask before changing settings. For Codex, review init for one scope and approve hooks separately. Reopen this same chat. " +
 		"On Linux and macOS, run curl -fsS https://aboard.mpakfm.ru/install | sh and put $HOME/.local/bin first in PATH. " +
 		"Check aboard --version for +mpakfm. Stop on failure or a mismatch. " +

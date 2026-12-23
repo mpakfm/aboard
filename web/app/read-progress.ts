@@ -12,7 +12,7 @@
 // that says which membership it belongs to. Telling them apart needs an epoch from the
 // server, so old membership bookkeeping can persist without a server epoch.
 
-import type { Board } from "./api";
+import type { Board, UnreadEvent } from "./api";
 
 // A pair is off when the newest fresh read said the person isn't on the board: it holds
 // no bookkeeping, and only a fresh read that started later, with the person on the
@@ -26,6 +26,17 @@ export class ReadProgress {
   private gen = 0;
   private pairs = new Map<string, Pair>();
   private listGen = 0;
+
+  /** Apply a stream update to each matching board, even if a list is in flight. */
+  unread(u: UnreadEvent): (b: Board) => Board {
+    const gen = this.next();
+    if (u.board_id) this.note(u.board_id, gen, u.read_up_to, u.unread);
+    return (b) => {
+      if (u.board_id ? b.id !== u.board_id : b.name !== u.board) return b;
+      this.note(b.id, gen, u.read_up_to, u.unread);
+      return this.apply(b);
+    };
+  }
 
   /** next takes the generation for a request about to start, or an event that just arrived. */
   next(): number {

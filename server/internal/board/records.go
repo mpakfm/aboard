@@ -309,6 +309,8 @@ const (
 
 // Message is a stored message with its sender.
 type Message struct {
+	Deleted             bool
+	HasDirectReply      bool
 	Private             *PrivateAsk
 	MidturnPeerSenderID *string
 	Files               []FileRef

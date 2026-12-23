@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -2867,10 +2867,7 @@ test.describe("person rename", () => {
   });
 });
 
-test("an owner renames a live agent on one board and the session stays usable", async ({ page }) => {
-  const b = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Rename check", "--json")).board;
-  const open = JSON.parse(aboard("open", "--board", b.name, "--json"));
-  await openLink(page, open.url);
+async function useOverlay(page: Page) {
   // Optionally exercise the exact localized overlay produced by pulsar/build-ui.sh.
   const locale = process.env.ABOARD_TEST_LOCALE;
   if (locale === "ru" || locale === "en") {
@@ -2883,11 +2880,32 @@ test("an owner renames a live agent on one board and the session stays usable", 
     await page.context().addCookies([{ name: "aboard_lang", value: locale, url: page.url() }]);
     await page.reload();
   }
+  return locale;
+}
+
+test("an owner renames a live agent on one board and the session stays usable", async ({ page }) => {
+  const pair = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Rename check", "--json"));
+  aboard("join", pair.join.line);
+  const b = pair.board;
+  const roster = await api(ownerKey(), "GET", `/v1/boards/${b.name}/members`) as { members: { name: string; id: string }[] };
+  const writer = roster.members.find((m) => m.name === "writer")!;
+  const description = "Reviews <b>drafts</b> & suggests fixes";
+  const publish = (name: string, author: string, memberId: string) => {
+    const file = join(home, name + ".json");
+    writeFileSync(file, JSON.stringify({ schema: "aboard.agent.v1", owner: "alex", agent: name, board: b.name, memberId, description }));
+    aboard("file", "put", file, "--name", `agent-profiles/${name}.json`, "--board", b.name, "--as", author);
+  };
+  publish("writer", "writer", writer.id);
+  publish("reviewer", "writer", roster.members.find((m) => m.name === "reviewer")!.id);
+  const open = JSON.parse(aboard("open", "--board", b.name, "--json"));
+  await openLink(page, open.url);
+  const locale = await useOverlay(page);
   const rename = locale === "ru" ? "Переименовать агента" : "Rename agent";
   const save = locale === "ru" ? "Сохранить имя" : "Save name";
   const panel = page.getByRole("complementary", { name: "Rename check" });
   const row = panel.locator('[data-agent="writer"]');
   await row.locator(".agent-row").click();
+  await expect(row.getByText(description, { exact: true })).toBeVisible();
   await row.getByRole("button", { name: rename }).click();
   const dialog = page.getByRole("alertdialog");
   const input = dialog.getByRole("textbox");
@@ -2899,8 +2917,80 @@ test("an owner renames a live agent on one board and the session stays usable", 
   await expect(panel.locator('[data-agent="blue"]')).toBeVisible();
   await expect(row).toHaveCount(0);
   await expect(page.locator(".board-event", { hasText: "@writer → @blue" })).toBeVisible();
+  const blue = panel.locator('[data-agent="blue"]');
+  if (!(await blue.getByRole("dialog").isVisible())) await blue.locator(".agent-row").click();
+  await expect(blue.getByText(description, { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const reviewer = panel.locator('[data-agent="reviewer"]');
+  await reviewer.locator(".agent-row").click();
+  await expect(reviewer.getByRole("dialog")).toBeVisible();
+  await expect(reviewer.getByText(description, { exact: true })).toHaveCount(0);
   const status = JSON.parse(aboard("status", "--as", "writer", "--board", b.name, "--json"));
   expect(status.agent).toBe("blue");
   aboard("say", "--as", "blue", "--board", b.name, "My new name");
   await expect(page.getByText("My new name", { exact: true }).first()).toBeVisible();
+});
+
+test("web chat removes text in both tabs and preserves the message row", async ({ page }) => {
+  const b = await newBoard("Message deletion");
+  await openLink(page, JSON.parse(aboard("open", "--board", b.name, "--json")).url);
+  const ru = await useOverlay(page) === "ru";
+  const action = ru ? "Удалить сообщение" : "Delete message";
+  const deleted = ru ? "Сообщение удалено" : "Message deleted";
+  const msg = await api(ownerKey(), "POST", `/v1/boards/${b.name}/messages`, { body: "Wrong conversation" });
+  const row = page.locator(".message", { hasText: "Wrong conversation" });
+  await expect(row).toBeVisible();
+  const second = await page.context().newPage();
+  await second.goto(page.url());
+  await useOverlay(second);
+  await expect(second.getByText("Wrong conversation", { exact: true })).toBeVisible();
+  await row.hover();
+  await row.getByRole("button", { name: action }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("button", { name: ru ? "Отмена" : "Cancel" }).click();
+  await expect(row).toBeVisible();
+  await row.hover();
+  await row.getByRole("button", { name: action }).click();
+  const written = page.waitForResponse((response) => response.request().method() === "DELETE" && response.url().endsWith("/messages/" + msg.id));
+  await dialog.getByRole("button", { name: ru ? "Удалить" : "Delete", exact: true }).click();
+  const response = await written;
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toMatchObject({ id: msg.id, deleted: true });
+  await expect(dialog).toHaveCount(0);
+  for (const tab of [page, second]) {
+    const marker = tab.locator(".message", { hasText: deleted });
+    await expect(marker, tab === page ? "sender" : "other tab").toContainText(ru ? "Вы" : "You");
+    await expect(marker.getByRole("button", { name: /Reply|React|Delete/ })).toHaveCount(0);
+    await expect(tab.getByText("Wrong conversation", { exact: true })).toHaveCount(0);
+  }
+  await second.reload();
+  await expect(second.getByText(deleted, { exact: true })).toBeVisible();
+  expect((await api(ownerKey(), "GET", `/v1/boards/${b.name}/messages`)).messages).toMatchObject([{ id: msg.id, deleted: true }]);
+});
+
+test("web chat tab indicates unread and waiting for a reply without counting twice", async ({ page }) => {
+  const b = await newBoard("Tab activity");
+  const key = await person("tab-reader");
+  const path = `/v1/boards/${b.name}`;
+  await api(ownerKey(), "POST", path + "/people", { handle: "tab-reader" });
+  await page.goto(base() + "/");
+  await page.getByLabel("Access key").fill(key);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^You are tab-reader/ })).toBeVisible();
+  await page.goto(base() + "/?inbox");
+  const badge = page.locator("head link[rel=icon][data-attention]");
+  const post = (body: string, expects_reply = false) => api(ownerKey(), "POST", path + "/messages", { to: ["@tab-reader"], body, expects_reply });
+  const first = await post("One");
+  await expect(page).toHaveTitle("(1) aboard");
+  await expect(badge).toHaveAttribute("data-attention", "unread");
+  await api(key, "POST", path + "/ack", { up_to: first.seq });
+  await expect(page).toHaveTitle("aboard");
+  await expect(badge).toHaveCount(0);
+  const next = await post("Two", true);
+  await expect(badge).toHaveAttribute("data-attention", "waiting");
+  await expect(page).toHaveTitle("(1) aboard");
+  await api(key, "POST", path + "/ack", { up_to: next.seq });
+  await api(key, "POST", path + "/messages", { reply_to: next.id, body: "Done" });
+  await expect(page).toHaveTitle("aboard");
+  await expect(badge).toHaveCount(0);
 });

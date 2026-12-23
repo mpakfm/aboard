@@ -85,9 +85,9 @@ export type BoardState = {
   firstUnread: number | null;
 };
 
-/** isReaction is true for the events that add or take back a reaction, shown on their message instead. */
-function isReaction(e: BoardEvent): boolean {
-  return e.type === "reaction.added" || e.type === "reaction.removed";
+/** updatesMessage events are reflected on their original row. */
+function updatesMessage(e: BoardEvent): boolean {
+  return e.type === "message.deleted" || e.type === "reaction.added" || e.type === "reaction.removed";
 }
 
 type Page = { messages: Message[]; prevBefore: number | null };
@@ -192,7 +192,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
 
   // replaceMessage puts a newer copy of a message wherever it is loaded.
   const replaceMessage = useCallback((m: Message) => {
-    const swap = (ms: Message[]) => (ms.some((x) => x.id === m.id) ? ms.map((x) => (x.id === m.id ? m : x)) : ms);
+    const swap = (ms: Message[]) => (ms.some((x) => x.id === m.id) ? ms.map((x) => (x.id === m.id && !x.deleted ? m : x)) : ms);
     setBase((p) => (p ? { ...p, messages: swap(p.messages) } : p));
     setFiltered((p) => (p ? { ...p, messages: swap(p.messages) } : p));
     setExtra(swap);
@@ -270,7 +270,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
         setRecord({ state: "failed", problem });
         return;
       }
-      const shown = page.events.filter((e) => e.type !== "message.posted" && !e.type.startsWith("joincode.") && !isReaction(e));
+      const shown = page.events.filter((e) => e.type !== "message.posted" && !e.type.startsWith("joincode.") && !updatesMessage(e));
       if (shown.length > 0) setEvents((es) => [...es, ...shown]);
       for (const e of page.events) {
         if (e.type === "agent.renamed") {
@@ -282,7 +282,10 @@ export function useBoard(name: string, filter: Filter): BoardState {
           if (before) renamed.add(before);
         }
         const id = (e.data as { message_id?: string } | undefined)?.message_id;
-        if (isReaction(e) && e.seq > loadedHead.current && id) reacted.add(id);
+        if (updatesMessage(e) && e.seq > loadedHead.current && id) reacted.add(id);
+        const parent = (e.data as { reply_to?: string } | undefined)?.reply_to;
+        if (e.type === "message.posted" && e.seq > loadedHead.current && parent &&
+            knownRef.current.some((m) => m.id === parent && m.can_delete)) reacted.add(parent);
         const answered = (e.data as { answer?: { ask_id?: string } } | undefined)?.answer?.ask_id;
         if (e.type === "message.posted" && answered) reacted.add(answered);
       }
@@ -355,14 +358,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
         reloadBoards();
       },
       unread: (u) => {
-        const gen = progress.current.next();
-        const p = progress.current;
-        const set = (b: Board) => {
-          if (u.board_id ? b.id !== u.board_id : b.name !== u.board) return b;
-          p.note(b.id, gen, u.read_up_to, u.unread);
-          return p.apply(b);
-        };
-        if (u.board_id) p.note(u.board_id, gen, u.read_up_to, u.unread);
+        const set = progress.current.unread(u);
         setBoards((bs) => bs?.map(set) ?? bs);
         setBoard((b) => (b ? set(b) : b));
         // The person's own position is a receipt of messages to them.

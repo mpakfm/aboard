@@ -1,5 +1,8 @@
 "use client";
 
+import { ReadProgress } from "./read-progress";
+import { useChatAttention } from "./tab-attention";
+
 // Settings: one page with a tab for each kind of setting, listed down the left. Profile
 // is who you are (your handle, renamed in place, the server and the sign-in); Agents is
 // how urgent messages reach your busy agents, and what your agents may do for you without
@@ -21,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ApiError, type Board, type Me, type MidturnPolicy, ackBoard, get } from "./api";
+import { ApiError, type Board, type Me, type MidturnPolicy, ackBoard, follow as followBoards, get } from "./api";
 import { Account, Swatch, signedInUntil, useServerName, useTheme } from "./account";
 import { Header, Problem } from "./chrome";
 import { changed } from "./onboarding-data";
@@ -85,19 +88,45 @@ function useFacts() {
 export default function Settings({ onSignOut }: { onSignOut: () => void }) {
   const wide = useWide();
   const [boards, setBoards] = useState<Board[] | null>(null);
+  const inboxCount = useChatAttention(boards);
   const [boardsOpen, setBoardsOpen] = useState(false);
   const facts = useFacts();
   const [asked, setAsked] = useState<SettingsTab | null>(() => tabInAddress());
   // pushed is true while a phone's history holds an entry for the tab picked from the list.
   const pushed = useRef(false);
   useEffect(() => {
-    get<{ boards: Board[] }>("/v1/boards", { lifecycle: "all" }).then((r) => setBoards(r.boards), () => setBoards([]));
+    const progress = new ReadProgress();
+    let live = true;
+    let loading = false;
+    let again = false;
+    const load = async () => {
+      if (loading) { again = true; return; }
+      loading = true;
+      do {
+        again = false;
+        const gen = progress.next();
+        try {
+          const list = await get<{ boards: Board[] }>("/v1/boards", { lifecycle: "all" });
+          const fresh = progress.list(list.boards, gen);
+          if (live && fresh) setBoards(fresh);
+        } catch { if (live) setBoards((bs) => bs ?? []); }
+      } while (live && again);
+      loading = false;
+    };
+    void load();
+    const stop = followBoards({
+      head: load, unavailable: load, error: () => {},
+      unread: (u) => {
+        const set = progress.unread(u);
+        if (live) setBoards((bs) => bs?.map(set) ?? bs);
+      },
+    });
     const follow = () => {
       pushed.current = false;
       setAsked(tabInAddress());
     };
     window.addEventListener("popstate", follow);
-    return () => window.removeEventListener("popstate", follow);
+    return () => { live = false; stop(); window.removeEventListener("popstate", follow); };
   }, []);
   const shown = tabs.filter((t) => t.id === "agents" ? facts.allowance || facts.midturn : t.id === "people" ? facts.showPeople : true);
   // A tab that doesn't apply to this person falls back to Profile, once the reads have answered.
@@ -117,7 +146,7 @@ export default function Settings({ onSignOut }: { onSignOut: () => void }) {
       setAsked(null);
     }
   };
-  const nav = <BoardNav current="" boards={boards} onMarkRead={(b) => void ackBoard(b.name, b.head_seq)} />;
+  const nav = <BoardNav inboxCount={inboxCount} current="" boards={boards} onMarkRead={(b) => void ackBoard(b.name, b.head_seq)} />;
   const panel = (t: SettingsTab) =>
     t === "profile" ? <ProfileSection me={facts.me} onRenamed={(name) => facts.setMe((m) => m && { ...m, name })} />
     : t === "agents" ? <AgentsSection allowance={facts.allowance} midturn={facts.midturn} admin={facts.me?.server_role === "admin"} />

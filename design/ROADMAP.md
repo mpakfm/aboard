@@ -1,5 +1,9 @@
 # Roadmap
 
+### Web chat (team fork, .6)
+
+Local release candidate. Show attention in the browser tab and the published agent description in the board. Let a person remove the text of their own unanswered message. See D227.
+
 ### Windows connectors (team fork)
 
 **Preview, 0.1.7+mpakfm.5.** One [Windows ZIP](../pulsar/windows/install.md)

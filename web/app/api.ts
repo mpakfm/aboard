@@ -215,6 +215,8 @@ export function setMidturn(policy: MidturnPolicy | null, memberId?: string): Pro
 export type Sender = "owner" | "owner_agent" | "other_person" | "other_agent" | "self";
 
 export type Message = {
+  deleted?: boolean;
+  can_delete?: boolean;
   board?: string;
   id: string;
   seq: number;
@@ -614,6 +616,10 @@ export function ackBoard(board: string, upTo: number): Promise<{ board: string; 
   return post(`/v1/boards/${encodeURIComponent(board)}/ack`, { up_to: upTo });
 }
 
+export function deleteMessage(message: string): Promise<Message> {
+  return send<Message>("DELETE", `/v1/messages/${encodeURIComponent(message)}`);
+}
+
 /** react adds the person's reaction to a message, or takes it back, and returns the message. */
 export function react(message: string, name: ReactionName, add: boolean): Promise<Message> {
   return send<Message>(add ? "PUT" : "DELETE", `/v1/messages/${encodeURIComponent(message)}/reactions/${name}`);
@@ -671,7 +677,9 @@ export function follow(on: StreamHandlers): () => void {
       stopped.signal.addEventListener("abort", stop);
       let silence = setTimeout(stop, silentLimit);
       try {
-        const resp = await fetch("/v1/stream", { credentials: "same-origin", signal: conn.signal });
+        // Firefox can leave a second tab waiting for the first, never-ending
+        // response to finish before it starts a request for the same URL.
+        const resp = await fetch("/v1/stream", { cache: "no-store", credentials: "same-origin", signal: conn.signal });
         if (resp.status === 401 || resp.status === 403) {
           on.error(await failure(resp));
           return;

@@ -1105,3 +1105,13 @@ Reading a stored thread or observing a shared process does not identify a live
 recipient. Require a supported way to check the destination at runtime. If the
 route is unknown, withhold the payload and keep the inbox available. The pilot
 checks the actual reply separately from normal queue acknowledgement.
+
+**D227. Web chat and deletion of an unanswered message (team fork).**
+Use the board's live counts for the tab. Show the description from a published
+profile only after checking its board, permanent seat, owner and publisher.
+A person who posted in the wrong place may remove the text before the first
+direct reply. Serialize both actions on the server. Keep the sequence number,
+author, time and file references. Exclude asks, answers and private discussions.
+Append a deletion event, replace the message body in the database view and
+withhold the old post payload on record reads. The original hash-linked history,
+backups and copies already delivered can still contain the text.

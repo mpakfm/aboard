@@ -65,12 +65,22 @@ func (t *tx) InsertMessage(m board.Message) error {
 	return t.exec("UPDATE boards SET message_count = message_count + 1, last_message_at = ? WHERE id = ?", m.At, m.BoardID)
 }
 
+func (t *tx) DeleteMessageText(id, marker string) error {
+	if _, err := t.tx.ExecContext(t.ctx, "INSERT INTO message_deletions (message_id) VALUES (?)", id); err != nil {
+		return err
+	}
+	_, err := t.tx.ExecContext(t.ctx, `UPDATE messages SET body=?, mentions_json='[]', redactions_json='[]', urgent=0, expects_reply=0 WHERE id=?`, marker, id)
+	return err
+}
+
 const messageSelect = `SELECT m.id, m.board_id, m.seq, m.at, m.sender_id, m.to_json, m.body, m.reply_to,
 	m.urgent, m.expects_reply, m.redactions_json, m.mentions_json, s.name, s.kind, s.role, s.owner, s.human_id, s.harness, r.seq,
 	m.thread_root, tr.seq, rs.name, m.recipients_json,
 	(SELECT COUNT(DISTINCT o.human_id) FROM members o WHERE o.board_id = m.board_id AND o.kind = 'agent'), m.about_json, m.ask_json, m.answer_json, m.files_json,
     COALESCE(tr.sender_id,m.sender_id),
-    CASE WHEN target.kind IS NOT 'agent' THEN json_extract(COALESCE(tr.ask_json,m.ask_json),'$.to') END
+    CASE WHEN target.kind IS NOT 'agent' THEN json_extract(COALESCE(tr.ask_json,m.ask_json), '$.to') END,
+    EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = m.id),
+    EXISTS (SELECT 1 FROM messages child WHERE child.reply_to = m.id)
 	FROM messages m JOIN members s ON s.id = m.sender_id LEFT JOIN messages r ON r.id = m.reply_to
 	LEFT JOIN members rs ON rs.id = r.sender_id LEFT JOIN messages tr ON tr.id = m.thread_root
     LEFT JOIN members target ON target.id = json_extract(COALESCE(tr.ask_json,m.ask_json),'$.to')`
@@ -99,7 +109,7 @@ func (t *tx) queryMessages(where string, args ...any) ([]board.Message, error) {
 		var asker string
 		if err := rows.Scan(&m.ID, &m.BoardID, &m.Seq, &m.At, &m.SenderID, &to, &m.Body, &m.ReplyTo,
 			&m.Urgent, &m.ExpectsReply, &red, &men, &m.SenderName, &m.SenderKind, &m.SenderRole, &m.SenderOwner, &m.SenderHuman, &m.SenderHarness, &m.ReplyToSeq,
-			&m.ThreadRoot, &m.ThreadRootSeq, &m.ReplyToFrom, &recipients, &m.AgentOwners, &about, &ask, &answer, &files, &asker, &person); err != nil {
+			&m.ThreadRoot, &m.ThreadRootSeq, &m.ReplyToFrom, &recipients, &m.AgentOwners, &about, &ask, &answer, &files, &asker, &person, &m.Deleted, &m.HasDirectReply); err != nil {
 			return nil, err
 		}
 		if person != nil {
@@ -202,7 +212,7 @@ func unreadWhere(reader board.Member, addressedOnly, mentions bool) (where strin
 		params = []any{name, role, reader.ID, mentions, reader.ID}
 	}
 	visible, args := privateVisibility("m", reader, ordinary, params, "", addressedOnly)
-	return "m.board_id = ? AND m.seq > ? AND m.sender_id <> ? AND " + visible, append([]any{reader.BoardID, reader.Cursor, reader.ID}, args...)
+	return "m.board_id = ? AND m.seq > ? AND m.sender_id <> ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=m.id) AND " + visible, append([]any{reader.BoardID, reader.Cursor, reader.ID}, args...)
 }
 
 // CountUnread counts messages visible after the reader's cursor.
@@ -218,7 +228,7 @@ func needsReplyCountQuery(reader board.Member) (string, []any) {
 	query := `SELECT COUNT(*) FROM messages m
 		WHERE m.board_id = ? AND m.expects_reply AND m.ask_json = 'null' AND m.sender_id <> ?
 		AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)
-		AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = m.id AND r.sender_id = ?)
+		AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = m.id AND r.sender_id = ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=r.id))
 		AND ` + visible
 	return query, append([]any{reader.BoardID, reader.ID, reader.ID, reader.ID}, args...)
 }
@@ -237,7 +247,7 @@ func (t *tx) RepliesWaiting(reader board.Member, limit int) ([]board.Message, in
 	where := `m.board_id = ? AND m.expects_reply AND m.ask_json = 'null'
 		AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)
 		AND NOT EXISTS (SELECT 1 FROM messages r
-			WHERE r.thread_root = COALESCE(m.thread_root, m.id) AND r.seq > m.seq AND r.sender_id = ?)
+			WHERE r.thread_root = COALESCE(m.thread_root, m.id) AND r.seq > m.seq AND r.sender_id = ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=r.id))
 		AND NOT EXISTS (SELECT 1 FROM messages newer
 			WHERE newer.board_id = m.board_id AND newer.sender_id = m.sender_id
 			AND newer.expects_reply AND newer.ask_json = 'null' AND newer.seq > m.seq

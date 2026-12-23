@@ -346,6 +346,8 @@ type Tx interface {
 	// InsertMessage adds a message and counts it on its board (MessageCount,
 	// LastMessageAt).
 	InsertMessage(m Message) error
+	// DeleteMessageText keeps the row at its original sequence.
+	DeleteMessageText(id, marker string) error
 	// InsertReaction adds a member's reaction to a message, which it hasn't made yet.
 	InsertReaction(r Reaction) error
 	// DeleteReaction removes a member's reaction to a message, if there is one.

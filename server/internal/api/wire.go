@@ -102,6 +102,8 @@ type wireAdded struct {
 }
 
 type wireMessage struct {
+	Deleted             bool              `json:"deleted,omitempty"`
+	CanDelete           bool              `json:"can_delete,omitempty"`
 	PrivateAsk          bool              `json:"private_ask,omitempty"`
 	MidturnPeerSenderID *string           `json:"midturn_peer_sender_id,omitempty"`
 	Files               []board.FileRef   `json:"files,omitempty"`
@@ -262,6 +264,7 @@ func messageOf(m board.Message, boardName string, reader board.Member) wireMessa
 		mentions = []board.Mention{}
 	}
 	return wireMessage{
+		Deleted: m.Deleted, CanDelete: m.CanDelete(reader),
 		PrivateAsk:          m.Private != nil,
 		MidturnPeerSenderID: m.MidturnPeerSenderID, Files: m.Files,
 		Ask: askOf(m.Ask), Answer: answerOf(m.Answer),

@@ -19,10 +19,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { ApiError, type Board, type DeliveryWarning, type MidturnPolicy, type Member, type MemberRef, type Message, type Task, addedBy, isArchived, setDelivery } from "./api";
 import { AgentMark } from "./agent-mark";
+import { AgentDescription } from "./agent-description";
 import { RenameAgent } from "./agent-rename";
 import { RemoveAgent, RemovedAgents } from "./agent-removal";
 import { attentionCount } from "./asks";
-import { useRepliesWaitingCount } from "./inbox-replies";
 import { AddAgent, Details } from "./board-details";
 import { LifecycleActions } from "./board-lifecycle";
 import { modeRules, type SettableMode, settableModes } from "./delivery-modes.gen";
@@ -37,7 +37,6 @@ import { LineText, StatusDot } from "./status";
 import { TaskChips, useAgentTasks, useStatus } from "./task-ui";
 import { appliedMode, boardLabel, charterBlocks, count, harnessName, relativeTime, rules } from "./words";
 import { VisibilityControl } from "./visibility";
-import { useOnboardingCount } from "./onboarding-data";
 import { newerFirst } from "./time";
 
 /** sidebarOrder groups the boards the way the sidebar lists them: those with a question waiting, the rest, then the archived. */
@@ -79,11 +78,7 @@ export function useSidebarKeys(current: string, boards: Board[] | null) {
 }
 
 /** BoardNav keeps unanswered questions distinct from messages the person hasn't read. */
-export function BoardNav({ current, boards, onMarkRead }: { current: string; boards: Board[] | null; onMarkRead: (b: Board) => void }) {
-  // Approvals and pairing requests that wait on the person count toward the Inbox too.
-  const onboarding = useOnboardingCount();
-  // So do messages waiting for the person's reply.
-  const replies = useRepliesWaitingCount(boards);
+export function BoardNav({ current, boards, inboxCount, onMarkRead }: { current: string; inboxCount: number; boards: Board[] | null; onMarkRead: (b: Board) => void }) {
   if (boards === null) return <div className="h-11 animate-pulse rounded-control bg-selected motion-reduce:animate-none" aria-label="Loading" />;
   const { archived, needs, others } = sidebarOrder(boards);
   return (
@@ -95,7 +90,7 @@ export function BoardNav({ current, boards, onMarkRead }: { current: string; boa
         <FindRow />
         <a href="/?inbox" aria-current={current === "" ? "page" : undefined} className={cn("group -mx-2.5 flex min-h-11 items-center justify-between rounded-control px-2.5 font-bold text-ink no-underline hover:bg-hover", current === "" && "bg-selected hover:bg-selected")}>
           <span className="flex items-center gap-2">Inbox{current !== "" && <Kbd className="font-normal opacity-0 transition-opacity duration-[140ms] ease-out group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" title={`Shortcut: ${keyLabel("inbox")}`} aria-label={`Shortcut: ${keyLabel("inbox")}`}>{keyLabel("inbox")}</Kbd>}</span>
-          {boards.reduce((n, b) => n + (b.asks_to_me?.blocking ?? 0), onboarding + replies) > 0 && <span className="inbox-count rounded-[6px] bg-attention px-2 py-0.5 text-meta font-bold text-on-accent tabular-nums">{boards.reduce((n, b) => n + (b.asks_to_me?.blocking ?? 0), onboarding + replies)}</span>}
+          {inboxCount > 0 && <span className="inbox-count rounded-[6px] bg-attention px-2 py-0.5 text-meta font-bold text-on-accent tabular-nums">{inboxCount}</span>}
         </a>
       </div>
       {needs.length > 0 && (
@@ -594,12 +589,13 @@ function AgentItem({
         <div
           role="dialog"
           aria-label={`${agent.name}'s details`}
-          className="agent-popover absolute top-full right-0 left-0 z-20 mt-1 flex animate-fade-in flex-col gap-2 rounded-box border border-field-border bg-surface px-3.5 py-3 shadow-float"
+          className="agent-popover relative mt-1 flex animate-fade-in flex-col gap-2 rounded-box border border-field-border bg-surface px-3.5 py-3 shadow-float"
         >
           <p className="flex items-start gap-2 text-meta">
             <StatusDot tone={status.tone} className="mt-[7px]" />
             <span>{status.sentence}</span>
           </p>
+          <AgentDescription agent={agent} />
           <AgentDetails agent={agent} board={board} mine={mine} roleCharter={roleCharter} showOwner={showOwner} />
           {mine && !archived && board && <RenameAgent board={board} agent={agent} refresh={onRemoved} />}
           {agent.can_remove === true && board && <RemoveAgent board={board} agent={agent} onRemoved={onRemoved} />}

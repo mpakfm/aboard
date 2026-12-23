@@ -10,6 +10,7 @@ import { AskAnswers } from "./ask-ui";
 import { Attachments, FileLinks } from "./attachments";
 
 import { ArrowDown, ArrowRight, ChevronRight, CircleQuestionMark, MessageSquare, Reply, Zap } from "lucide-react";
+import { DeleteButton } from "./delete-message";
 import { SenderMark } from "./agent-mark";
 import { Fragment, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -104,6 +105,7 @@ function continues(a: Entry | undefined, b: Entry): boolean {
 /** follows says whether message y, right after x, shares x's header. */
 function follows(x: Message, y: Message): boolean {
   return (
+    !x.deleted && !y.deleted &&
     x.from.name === y.from.name &&
     x.from.kind === y.from.kind &&
     x.to.join() === y.to.join() &&
@@ -512,10 +514,11 @@ function MessageEntry({
       Reply
     </button>
   );
-  const actions = (onReact || replyButton) && (
+  const actions = !m.deleted && (onReact || replyButton) && (
     <span className="flex shrink-0 items-center gap-0.5 self-center">
       {onReact && <ReactButton m={m} onReact={onReact} label={self ? "your message" : m.from.name} />}
       {replyButton}
+      {self && <DeleteButton message={m} />}
     </span>
   );
   // On a touch screen there is no hover: a tap on the message shows its actions in a row
@@ -609,13 +612,13 @@ function MessageEntry({
         )}
         {grouped && lab?.MessageMeta && receipts && <lab.MessageMeta board={receipts.board} message={m} grouped />}
         <p className={cn("body whitespace-pre-wrap break-words", !grouped && "mt-0.5", grouped && "pr-24 pointer-coarse:pr-0")}>
-          <Body m={m} mentions={mentions} />
+          {m.deleted ? <span className="italic text-muted">Message deleted</span> : <Body m={m} mentions={mentions} />}
         </p>
         <Attachments files={m.files} />
         {lab?.MessageFooter && receipts && <lab.MessageFooter board={receipts.board} message={m} />}
         {m.ask && receipts && <AskAnswers message={m} board={receipts.board} readOnly={!onReply} />}
-        <Reactions m={m} me={me} onReact={onReact} />
-        {receipts && wantsReceipts(m) && <ReceiptMark board={receipts.board} seq={m.seq} activity={receipts.activity} />}
+        {!m.deleted && <Reactions m={m} me={me} onReact={onReact} />}
+        {!m.deleted && receipts && wantsReceipts(m) && <ReceiptMark board={receipts.board} seq={m.seq} activity={receipts.activity} />}
         {grouped && actions && <div className="absolute top-0 right-2.5 pointer-coarse:hidden">{actions}</div>}
         {touched && actions && <div className="message-actions mt-1 hidden justify-end pointer-coarse:flex">{actions}</div>}
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { useChatAttention } from "./tab-attention";
+
 // BoardList shows every board the person is on, live, with a few facts to tell them
 // apart: who is on each, how much has been said and when, and its policy. A board made
 // in a terminal appears here without a reload.
@@ -29,6 +31,7 @@ async function factsOf(b: Board): Promise<Facts> {
 
 export default function BoardList({ onSignOut }: { onSignOut: () => void }) {
   const [boards, setBoards] = useState<Board[] | null>(null);
+  const inboxCount = useChatAttention(boards);
   const [facts, setFacts] = useState<Record<string, Facts>>({});
   const [error, setError] = useState<unknown>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -76,13 +79,7 @@ export default function BoardList({ onSignOut }: { onSignOut: () => void }) {
       unavailable: () => void load(),
       unread: (u) => {
         if (!live) return;
-        const gen = progress.next();
-        if (u.board_id) progress.note(u.board_id, gen, u.read_up_to, u.unread);
-        const set = (b: Board) => {
-          if (u.board_id ? b.id !== u.board_id : b.name !== u.board) return b;
-          progress.note(b.id, gen, u.read_up_to, u.unread);
-          return progress.apply(b);
-        };
+        const set = progress.unread(u);
         setBoards((bs) => bs?.map(set) ?? bs);
       },
       error: (e) => live && setError(e),
@@ -104,7 +101,7 @@ export default function BoardList({ onSignOut }: { onSignOut: () => void }) {
       <Header account={<Account onSignOut={onSignOut} />} />
       <main className="mx-auto w-full max-w-[960px] px-4 py-8 sm:px-6">
         <h1 className="mb-4 text-headline font-bold">Your boards</h1>
-        <a href="/?inbox" className="mb-5 inline-flex min-h-11 items-center gap-2 font-bold">Inbox{boards && boards.reduce((n, b) => n + (b.asks_to_me?.blocking ?? 0), 0) > 0 && <span className="rounded-[6px] bg-attention px-2 text-meta text-on-accent tabular-nums">{boards.reduce((n, b) => n + (b.asks_to_me?.blocking ?? 0), 0)}</span>}</a>
+        <a href="/?inbox" className="mb-5 inline-flex min-h-11 items-center gap-2 font-bold">Inbox{inboxCount > 0 && <span className="rounded-[6px] bg-attention px-2 text-meta text-on-accent tabular-nums">{inboxCount}</span>}</a>
         {error !== null && <Problem error={error} />}
         {boards === null && error === null && (
           <div className="h-20 rounded-box bg-selected motion-safe:animate-pulse" role="status" aria-label="Loading your boards" />

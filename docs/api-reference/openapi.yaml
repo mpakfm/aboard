@@ -3178,6 +3178,33 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "501": { $ref: "#/components/responses/Error" }
 
+    delete:
+      tags: [messages]
+      operationId: deleteMessage
+      summary: Remove the text of your unanswered message
+      description: |
+        Only the human author on an active board can delete an ordinary message.
+        The first direct reply closes this option. Asks, answers and private
+        discussions are excluded. The id, author, time, sequence, routing and
+        files remain. The server appends one `message.deleted` event and
+        withholds the original post payload on record reads. Repeating the
+        request returns the same marker. Previously delivered copies remain.
+        Replying or adding a reaction after deletion returns 409 `message_deleted`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The message with a deletion marker
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
   /v1/messages/{message}/replies:
     parameters:
       - $ref: "#/components/parameters/MessageParam"
@@ -5192,6 +5219,9 @@ components:
                 - role_not_found
                 - member_not_found
                 - message_not_found
+                - message_has_replies
+                - message_deleted
+                - message_not_deletable
                 - name_taken
                 - join_code_invalid
                 - join_code_not_found
@@ -7040,6 +7070,12 @@ components:
           type: integer
           nullable: true
           description: The sequence number of `thread_root`.
+        deleted:
+          type: boolean
+          description: The text has been removed. The body contains a marker for older clients.
+        can_delete:
+          type: boolean
+          description: The reader is the human author of an ordinary message with no direct reply. The board must still be active.
         reply_count:
           type: integer
           minimum: 0
@@ -8037,6 +8073,7 @@ components:
         - $ref: "#/components/schemas/BoardTitledEvent"
         - $ref: "#/components/schemas/BoardAgentsAddPeopleChangedEvent"
         - $ref: "#/components/schemas/ReactionAddedEvent"
+        - $ref: "#/components/schemas/MessageDeletedEvent"
         - $ref: "#/components/schemas/ReactionRemovedEvent"
         - $ref: "#/components/schemas/PersonAddedEvent"
         - $ref: "#/components/schemas/AgentRenamedEvent"
@@ -8077,6 +8114,7 @@ components:
           board.titled: "#/components/schemas/BoardTitledEvent"
           board.agents_add_people_changed: "#/components/schemas/BoardAgentsAddPeopleChangedEvent"
           reaction.added: "#/components/schemas/ReactionAddedEvent"
+          message.deleted: "#/components/schemas/MessageDeletedEvent"
           reaction.removed: "#/components/schemas/ReactionRemovedEvent"
           person.added: "#/components/schemas/PersonAddedEvent"
           agent.renamed: "#/components/schemas/AgentRenamedEvent"
@@ -8342,6 +8380,17 @@ components:
           properties:
             type: { type: string, enum: [reaction.added] }
             data: { $ref: "#/components/schemas/ReactionEventData" }
+    MessageDeletedEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventEnvelope"
+        - type: object
+          properties:
+            type: { type: string, enum: [message.deleted] }
+            data:
+              type: object
+              required: [message_id]
+              properties:
+                message_id: { type: string }
     ReactionRemovedEvent:
       allOf:
         - $ref: "#/components/schemas/EventEnvelope"

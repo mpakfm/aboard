@@ -56,6 +56,9 @@ func (s *Service) React(ctx context.Context, p Principal, messageID, name string
 		if err := requireActive(b); err != nil {
 			return err
 		}
+		if add && m.Deleted {
+			return deletedMessage()
+		}
 		existing, err := tx.Reactions([]string{m.ID})
 		if err != nil {
 			return err
@@ -172,8 +175,8 @@ func countReactions(rs []Reaction, me Member) []ReactionCount {
 	return out
 }
 
-// reactionTarget returns the message a reaction event is on.
-func reactionTarget(e events.Event) (string, error) {
+// messageTarget identifies the message changed by a reaction or deletion.
+func messageTarget(e events.Event) (string, error) {
 	var d struct {
 		MessageID string `json:"message_id"`
 	}

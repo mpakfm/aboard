@@ -76,6 +76,12 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 			if err != nil {
 				return err
 			}
+			if orig.Deleted {
+				if !orig.canRead(b, me) {
+					return messageNotFound()
+				}
+				return deletedMessage()
+			}
 			replyToSeq, threadRoot = ptr(orig.Seq), threadRootOf(orig)
 			if orig.Private != nil {
 				private = true
@@ -471,18 +477,18 @@ func (s *Service) Events(ctx context.Context, p Principal, boardName string, aft
 		}
 		for i := range evs {
 			m, ok := msgs[evs[i].Seq]
-			// A reaction is withheld with the message it is on.
-			if evs[i].Type == events.ReactionAdded || evs[i].Type == events.ReactionRemoved {
-				id, err := reactionTarget(evs[i])
+			// Changes are visible to readers of the affected message.
+			if evs[i].Type == events.ReactionAdded || evs[i].Type == events.ReactionRemoved || evs[i].Type == events.MessageDeleted {
+				id, err := messageTarget(evs[i])
 				if err != nil {
 					return err
 				}
 				if m, err = tx.MessageByID(id); err != nil {
-					return fmt.Errorf("message of reaction %d: %w", evs[i].Seq, err)
+					return fmt.Errorf("message of event %d: %w", evs[i].Seq, err)
 				}
 				ok = true
 			}
-			if (evs[i].Type == events.MessagePosted && !ok) || (ok && !m.canReadPayload(b, me)) {
+			if (evs[i].Type == events.MessagePosted && (!ok || m.Deleted)) || (ok && !m.canReadPayload(b, me)) {
 				evs[i].Data, evs[i].DataWithheld = nil, true
 			}
 		}

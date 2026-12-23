@@ -1,5 +1,7 @@
 "use client";
 
+import { useChatAttention } from "./tab-attention";
+
 // BoardView shows one board as a room: the conversation in the centre with the message
 // box below it, the boards to move between on the left, and this board (its agents and
 // people, charter, rules and details) on the right.
@@ -16,6 +18,7 @@ import { Header, Problem } from "./chrome";
 import { TaskBoard, TaskContext, TaskDetail, type WorkBy, WorkTasks, WorkTitle, useTasks } from "./task-ui";
 import { FilePanel, FilesView, useFiles } from "./files";
 import { Brief } from "./brief";
+import { MessageDeletion } from "./delete-message";
 import { Composer } from "./composer";
 import { FilesContext } from "./attachments";
 import { replyRecipients } from "./mentions";
@@ -48,6 +51,7 @@ const rightPanel: Limits = { initial: 300, min: 260, max: 440 };
 export default function BoardView({ name, onSignOut }: { name: string; onSignOut: () => void }) {
   const [filter, setFilter] = useState<Filter>({});
   const s = useBoard(name, filter);
+  const inboxCount = useChatAttention(s.boards);
   const [view, setView] = useState<View>("conversation");
   const [taskPanel, setTaskPanel] = useState<string | null>(null);
   // The last export's message, which the header shows beside the board's labels.
@@ -514,7 +518,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   );
   const boardsNav = (
     <nav aria-label="Boards">
-      {lab?.Nav ? <lab.Nav current={name} boards={s.boards} /> : <BoardNav current={name} boards={s.boards} onMarkRead={markRead} />}
+      {lab?.Nav ? <lab.Nav current={name} boards={s.boards} /> : <BoardNav inboxCount={inboxCount} current={name} boards={s.boards} onMarkRead={markRead} />}
     </nav>
   );
   // Work, grouped by task or by agent, once the board has a task; before that, the board.
@@ -560,7 +564,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   );
   // On a phone, the buttons in the header that open the two sheets. Each carries a
   // marigold dot while something there waits on the person.
-  const boardsWaiting = (s.boards ?? []).some((b) => b.name !== name && attentionCount(b) > 0);
+  const boardsWaiting = inboxCount > 0 || (s.boards ?? []).some((b) => b.name !== name && attentionCount(b) > 0);
   const agentsWaiting = (s.members ?? []).some((m) => m.kind === "agent" && m.presence === "waiting");
   const sheetButton = "relative inline-flex size-11 shrink-0 items-center justify-center rounded-control text-ink transition-colors duration-[140ms] ease-out hover:bg-hover";
   const waitingDot = <span aria-hidden className="absolute top-2 right-2 size-2.5 rounded-full border-2 border-surface bg-status-needs" />;
@@ -668,6 +672,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
                 <Loading />
               </div>
             ) : (
+              <MessageDeletion replace={replace}>
               <Timeline
                 column={column}
                 entries={entries}
@@ -690,6 +695,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
                 resetKey={JSON.stringify(filter)}
                 empty={filterActive(filter) ? <NoMatches clear={() => setFilter({})} /> : <Empty agents={agents.length} />}
               />
+              </MessageDeletion>
             )}
             <div className={column}>
               {isArchived(s.board) && s.board ? (
@@ -700,7 +706,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
                   members={s.members ?? []}
                   roles={roles}
                   me={me}
-                  replyTo={replyTo}
+                  replyTo={replyTo && (byId.get(replyTo.id) ?? replyTo)}
                   replyDefault={replyDefault}
                   files={!replyTo?.private_ask && fileState.list !== null ? files : null}
                   onFilesChanged={fileState.reload}
