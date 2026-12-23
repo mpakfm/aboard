@@ -26,7 +26,7 @@ import { FilterChips, FilterControl } from "./filter";
 import { type Limits, type PanelSize, SidePanel, clampSize, headerRow, stripWidth } from "./panels";
 import { Account } from "./account";
 import { HarnessProvider } from "./agent-mark";
-import { attentionCount } from "./asks";
+import { asksForReply, attentionCount } from "./asks";
 import { Sheet, useWide } from "./sheet";
 import { usePref } from "./prefs";
 import { Finder } from "./finder";
@@ -136,7 +136,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   const repliesTo = useMemo(() => {
     const out = new Map<string, Message[]>();
     for (const m of known) {
-      if (m.reply_to) out.set(m.reply_to, [...(out.get(m.reply_to) ?? []), m]);
+      if (m.reply_to && !m.deleted) out.set(m.reply_to, [...(out.get(m.reply_to) ?? []), m]);
     }
     return out;
   }, [known]);
@@ -147,7 +147,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   const waiting = useMemo(() => {
     const ids = new Set<string>();
     for (const m of known) {
-      if (!m.expects_reply || !s.toMe.has(m.id)) continue;
+      if (!asksForReply(m) || !s.toMe.has(m.id)) continue;
       const replies = repliesTo.get(m.id) ?? [];
       const answered = m.to.includes("all") ? replies.length > 0 : replies.some((r) => r.sender === "self");
       if (!answered) ids.add(m.id);
@@ -160,7 +160,10 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   const answer = useCallback(
     (m: Message) => {
       const replies = repliesTo.get(m.id) ?? [];
-      if (m.ask) return replies.find((r) => r.seq === m.ask!.answer_seq) ?? null;
+      if (m.ask) {
+        const { state, answer_seq } = m.ask;
+        return state === "answered" ? replies.find((r) => r.seq === answer_seq) ?? null : null;
+      }
       return replies.find((r) => r.sender === "self") ?? replies.find((r) => r.from.name !== m.from.name || r.from.kind !== m.from.kind) ?? null;
     },
     [repliesTo],

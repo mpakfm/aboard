@@ -2994,3 +2994,81 @@ test("web chat tab indicates unread and waiting for a reply without counting twi
   await expect(page).toHaveTitle("aboard");
   await expect(badge).toHaveCount(0);
 });
+
+test("withdrawing an ask clears exactly one pending action without a person posting", async ({ page }) => {
+  // Start with no pending actions on other boards, so the global count is exact.
+  const prior = env;
+  const dir = mkdtempSync(join(tmpdir(), "aboard-web-withdraw-"));
+  env = { ...env, HOME: dir, XDG_CONFIG_HOME: join(dir, ".config"), XDG_DATA_HOME: join(dir, ".local/share"), XDG_STATE_HOME: join(dir, ".local/state"), ABOARD_LOCAL_ADDR: `127.0.0.1:${await freePort()}` };
+  try {
+    const b = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--json")).board;
+    aboard("pair", "general", "--board", "news", "--name", "editor", "--new");
+    aboard("say", "--board", "news", "--as", "editor", "--to", "@alex", "One unrelated unread message");
+    await openLink(page, JSON.parse(aboard("open", "--board", b.name, "--json")).url);
+    const ru = await useOverlay(page) === "ru";
+    const news = page.locator('a[href="/?board=news"]');
+    const inbox = await page.context().newPage();
+    await inbox.goto(base() + "/?inbox");
+    await useOverlay(inbox);
+    const ask = (...args: string[]) => JSON.parse(aboard("ask", "--board", b.name, "--as", "writer", "--json", ...args)).message;
+    const first = ask("Which cover?", "Blue", "Green");
+    const second = ask("Which title?");
+    const row = page.locator(`.message[data-id="${first.id}"]`);
+    const other = page.locator(`.message[data-id="${second.id}"]`);
+    const waiting = page.locator('head link[data-attention="waiting"]');
+    const counts = async (n: number) => {
+      for (const badge of [page.locator(".inbox-count"), page.locator(".needs-reply-count [aria-hidden]")]) {
+        if (n) await expect(badge).toHaveText(String(n));
+        else await expect(badge).toHaveCount(0);
+      }
+      await expect(waiting).toHaveCount(n ? 1 : 0);
+      await expect(inbox.locator("[data-ask]")).toHaveCount(n);
+      await expect(inbox.locator('head link[data-attention="waiting"]')).toHaveCount(n ? 1 : 0);
+      await expect(news.locator(".unread-count [aria-hidden]")).toHaveText("1");
+      if (n) await expect(page).toHaveTitle(`(${n}) aboard`);
+      else await expect(page.locator('head link[data-attention="unread"]')).toHaveCount(1);
+    };
+    await counts(2);
+    await expect(row.locator("div.bg-attention")).toBeVisible();
+    await row.locator("div.bg-attention button").click();
+    const draft = page.locator(".composer textarea");
+    await draft.fill("Unsent draft");
+    const reason = "Decision received in the terminal";
+    ask("--withdraw", String(first.seq), reason);
+    const closed = async (target: Locator, id: string, why: string) => {
+      await expect(target.getByText(ru ? "Отозвано" : "Withdrawn", { exact: true })).toBeVisible();
+      await expect(target.locator("div.bg-attention, .answered, .reply-button, .ask-answers button")).toHaveCount(0);
+      await expect(target).not.toContainText(ru ? "Ждёт ответа" : "Asks for a reply");
+      const thread = page.locator(`[data-thread="${id}"]`);
+      const toggle = thread.locator(".thread-toggle");
+      await expect(toggle).toBeVisible();
+      if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+      await expect(thread).toContainText(why);
+      await expect(thread.locator(".thread-reply")).toHaveCount(0);
+    };
+    await counts(1);
+    await closed(row, first.id, reason);
+    await expect(other.locator("div.bg-attention")).toBeVisible();
+    await expect(draft).toHaveValue("Unsent draft");
+    await expect(page.locator(".composer button[type=submit]")).toBeDisabled();
+    await page.reload();
+    await closed(row, first.id, reason);
+    await counts(1);
+    ask("--withdraw", String(second.seq), "No longer needed");
+    await counts(0);
+    await expect(page.locator(".message div.bg-attention, .now button.bg-attention")).toHaveCount(0);
+    await page.reload();
+    await closed(row, first.id, reason);
+    // The second withdrawal reason is an unread thread reply until opened.
+    await closed(other, second.id, "No longer needed");
+    await counts(0);
+    await expect(page.locator(".message div.bg-attention, .now button.bg-attention")).toHaveCount(0);
+    await expect(page).toHaveTitle("(1) aboard");
+    await news.click();
+    await expect(page.getByText("One unrelated unread message", { exact: true })).toBeVisible();
+    await expect(page).toHaveTitle("aboard");
+    await expect(page.locator("head link[data-attention]")).toHaveCount(0);
+  } finally {
+    try { aboard("down"); } finally { env = prior; rmSync(dir, { recursive: true, force: true }); }
+  }
+});

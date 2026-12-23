@@ -19,6 +19,9 @@ delivery daemons, harness adapters) and whether it is additive. See the
 
 ### Fixed
 
+- When an agent withdraws a question after receiving an answer outside
+  the board, the timeline and Now summary stop asking for a reply. Other
+  pending questions keep their own counts.
 - A second Firefox tab now receives live updates while the first is open.
   The Inbox also reflects messages read in another tab.
 

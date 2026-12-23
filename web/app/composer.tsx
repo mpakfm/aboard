@@ -106,6 +106,8 @@ export function Composer({ board, members, roles, me, replyTo, replyDefault, ide
   const defaults = useRef(replyDefault);
   defaults.current = replyDefault;
   const replyId = replyTo?.id ?? null;
+  // Keep a draft addressed to its original target if the ask closes mid-edit.
+  const replyClosed = replyTo?.deleted || replyTo?.ask?.state === "withdrawn";
   const writing = useRef({ board, replyId });
   writing.current = { board, replyId };
   // Every change to the text is kept under the board and thread it is written for.
@@ -182,7 +184,7 @@ export function Composer({ board, members, roles, me, replyTo, replyDefault, ide
   const send = async (e?: FormEvent) => {
     e?.preventDefault();
     const text = body.trim();
-    if (!text || busy || !drafts.ready || replyTo?.deleted) return;
+    if (!text || busy || !drafts.ready || replyClosed) return;
     if (!key.current) key.current = crypto.randomUUID();
     setBusy(true);
     setProblem(null);
@@ -289,7 +291,7 @@ export function Composer({ board, members, roles, me, replyTo, replyDefault, ide
         <div className="mb-2 flex items-center gap-2 text-meta text-muted">
           <p className="min-w-0 flex-1 truncate">
             Replying to <strong className="text-ink">{replyTo.sender === "self" ? "your message" : replyTo.from.name}</strong>:{" "}
-            {replyTo.deleted ? "Message deleted" : replyTo.body}
+            {replyTo.deleted ? "Message deleted" : replyClosed ? "Withdrawn" : replyTo.body}
           </p>
           <button
             type="button"
@@ -481,7 +483,7 @@ export function Composer({ board, members, roles, me, replyTo, replyDefault, ide
           </span>
         </div>
         {files !== null && <AttachButton files={files} d={drafts} />}
-        <Button type="submit" disabled={busy || body.trim() === "" || !drafts.ready || replyTo?.deleted} className="focus-visible:outline-offset-0">
+        <Button type="submit" disabled={busy || body.trim() === "" || !drafts.ready || replyClosed} className="focus-visible:outline-offset-0">
           {busy ? "Posting…" : "Post"}
         </Button>
       </div>

@@ -63,10 +63,10 @@ export function AskAnswers({ message, board, keyboard = false, readOnly = false,
     return () => window.removeEventListener("keydown", key);
   });
   if (!ask) return null;
-  if (sent) return <p className="py-2 text-meta text-muted" role="status">Sent to {message.from.name}: &ldquo;{sent.body}&rdquo;</p>;
+  if (sent && ask.state !== "withdrawn") return <p className="py-2 text-meta text-muted" role="status">Sent to {message.from.name}: &ldquo;{sent.body}&rdquo;</p>;
   const choice = "flex min-h-12 w-full items-center gap-3 rounded-control border border-rule bg-surface px-3.5 py-2 text-left transition-colors duration-[140ms] ease-out hover:border-field-border hover:bg-hover disabled:opacity-60";
   return <div className="ask-answers mt-3 flex max-w-[640px] flex-col gap-2">
-    {ask.going_with && <p className="text-meta text-muted">{ask.state === "went_with" ? "Went with" : "Going with"} {ask.going_with}{ask.going_at && ` · ${clockTime(ask.going_at)}`}{ask.state !== "went_with" && " unless you say"}</p>}
+    {ask.going_with && (ask.state === "open" || ask.state === "went_with") && <p className="text-meta text-muted">{ask.state === "went_with" ? "Went with" : "Going with"} {ask.going_with}{ask.going_at && ` · ${clockTime(ask.going_at)}`}{ask.state !== "went_with" && " unless you say"}</p>}
     {ask.state === "withdrawn" ? <p className="text-meta text-muted">Withdrawn</p> : ask.state === "answered" && <p className="text-meta text-muted">Answered{ask.answer_option ? ` · ${ask.options[ask.answer_option - 1]}` : " in words"}</p>}
     <ol className="flex flex-col gap-2" aria-label="Answers">
       {ask.options.map((option, i) => <li key={`${i}-${option}`}>

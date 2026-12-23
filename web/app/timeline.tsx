@@ -6,6 +6,7 @@
 
 import { lab } from "aboard-lab";
 import { TaskChips, TaskLinks } from "./task-ui";
+import { asksForReply } from "./asks";
 import { AskAnswers } from "./ask-ui";
 import { Attachments, FileLinks } from "./attachments";
 
@@ -424,7 +425,7 @@ function Kind({ m, nested }: { m: Message; nested: boolean }) {
       </span>
     );
   }
-  if (m.expects_reply) {
+  if (asksForReply(m)) {
     return (
       <span title="Asks for a reply">
         <CircleQuestionMark className={cn(glyph, "text-ink")} strokeWidth={1.75} aria-label="Asks for a reply" />
@@ -504,7 +505,7 @@ function MessageEntry({
       ? [m.from.role && `Role ${m.from.role}`, m.from.harness && `Harness ${m.from.harness}`].filter(Boolean).join(", ")
       : undefined;
   const outlined = standsAlone(m) && !answer && (!m.ask || m.ask.state === "open");
-  const replyButton = !waiting && onReply && (
+  const replyButton = !waiting && m.ask?.state !== "withdrawn" && onReply && (
     <button
       type="button"
       onClick={onReply}
@@ -585,7 +586,7 @@ function MessageEntry({
               <span>{recipients(m.to)}</span>
               {!threaded && !nested && <span className="ml-2 inline-flex"><TaskChips tags={m.about} /></span>}
               {m.urgent && <span className="ml-2 text-meta text-muted">Urgent</span>}
-              {m.expects_reply &&
+              {(answer || asksForReply(m)) &&
                 (answer ? (
                   <button
                     type="button"
@@ -762,7 +763,7 @@ function ThreadBlock({
               );
             })}
           </ol>
-          {!thread.filtered && onReply && (
+          {!thread.filtered && root.ask?.state !== "withdrawn" && onReply && (
             <button
               type="button"
               className="thread-reply -ml-1.5 min-h-9 pointer-coarse:min-h-11 rounded-control px-1.5 text-meta text-link hover:underline"

@@ -547,3 +547,8 @@ Show a published description in the expanded agent card, as plain text.
 Put Delete message beside the author's actions with a confirmation that explains
 what copies can remain. Keep the original row and replace its text with
 “Message deleted”. Disable reply and reaction controls on that row.
+
+For a structured ask, use its current state for the question indicator, the
+conversation banner and the Now summary. An author can withdraw an ask after
+receiving an answer elsewhere. Keep the withdrawal and its reason in the
+thread. Clear that one pending action without crediting anyone with a reply.

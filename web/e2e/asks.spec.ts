@@ -174,20 +174,28 @@ test("a board owner cannot read an ask between two other people", async ({ page 
   expect((addressed.asks as { id: string }[]).some((m) => m.id === ask.id)).toBe(true);
 });
 
-test("Worth a look derives an old blocker from the real task and ask", async ({ page }) => {
+test("Worth a look shows an old blocker only for a visible ask", async ({ page }) => {
   const board = "asks-worth-a-look";
   await openBoard(page, board);
   const invite = await api(ownerToken(), "POST", "/v1/invites", {});
   await api("", "POST", "/v1/connect", { invite: invite.invite, handle: "jacob", key_name: "web-fixture" });
   await api(ownerToken(), "POST", `/v1/boards/${board}/people`, { handle: "jacob" });
-  const task = await api(seatToken(board), "POST", `/v1/boards/${board}/tasks`, { title: "A decision waiting on Jacob", start: true });
+  await api(ownerToken(), "POST", "/v1/join", { board, role: "member", name: "verifier" });
+  const task = await api(seatToken(board), "POST", `/v1/boards/${board}/tasks`, { title: "Release decision", start: true });
   await api(seatToken(board), "POST", `/v1/boards/${board}/messages`, { body: "Jacob should pick the release", to: ["@jacob"], ask: { options: ["Ship", "Hold"] } });
+  const visible = await api(seatToken(board), "POST", `/v1/boards/${board}/messages`, { body: "Check the build", to: ["@verifier"], ask: {} });
+  // Both block the task. The board owner cannot see the human recipient's private ask.
+  const view = await api(ownerToken(), "GET", `/v1/boards/${board}/tasks/${task.ref}`);
+  expect(view.blocked_count).toBe(2);
+  expect(view.blocked_on).toEqual([expect.objectContaining({ ask_id: visible.id })]);
   await page.clock.setFixedTime(new Date(Date.now() + 3 * 3_600_000 + 60_000));
   await page.getByRole("link", { name: /^Inbox/ }).click();
-  const notice = page.getByRole("list", { name: "Worth a look", exact: true }).getByRole("link", { name: new RegExp(`${task.ref} blocked on jacob for 3h`) });
+  const notices = page.getByRole("list", { name: "Worth a look", exact: true });
+  const notice = notices.getByRole("link", { name: new RegExp(`${task.ref} blocked on verifier for 3h`) });
   await expect(notice).toBeVisible();
+  await expect(notices).not.toContainText("blocked on jacob");
   await notice.click();
-  await expect(page.getByRole("heading", { name: "A decision waiting on Jacob", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Release decision", exact: true })).toBeVisible();
 });
 
 test("historical ask links and failed lookups never advance a person's cursor", async ({ page }) => {
