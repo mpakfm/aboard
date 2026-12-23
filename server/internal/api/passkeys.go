@@ -69,7 +69,7 @@ func installPasskeys(mux *http.ServeMux, o Options, limits signInLimits) error {
 		return e
 	}
 	dir = filepath.Clean(dir)
-	if e = os.MkdirAll(dir, 0o700); e != nil {
+	if e := os.MkdirAll(dir, 0o700); e != nil {
 		return e
 	}
 	p := &pkEndpoint{options: o, wa: w, limits: limits, path: filepath.Join(dir, "credentials.json"), flows: map[string]pkFlow{}, keys: map[string]pkUser{}}
