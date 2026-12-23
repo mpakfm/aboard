@@ -8,7 +8,7 @@ import Settings from "./settings";
 import BoardList from "./board-list";
 import BoardView from "./board-view";
 import Inbox from "./inbox";
-import { Header, Problem } from "./chrome";
+import { Header, Mark, Problem } from "./chrome";
 import Login, { ConfirmSignIn, SignedInNotice } from "./login";
 
 // The UI is one static page: /?board=NAME shows a board, / the list of boards. aboard
@@ -60,7 +60,16 @@ export default function Page() {
       </div>
     );
   }
-  if (started === undefined) return null;
+  // The static HTML must paint something before the scripts and the session
+  // arrive. No account data or sign-in form until start has settled.
+  if (started === undefined) {
+    return (
+      <div data-startup="" role="status" aria-busy="true" className="flex min-h-dvh items-center justify-center gap-3 text-title font-bold">
+        <Mark className="size-8 motion-safe:animate-pulse" />
+        aboard
+      </div>
+    );
+  }
   const signedIn = (session: Session, board = started.board) => {
     setSignedOut(false);
     setNotice(session);

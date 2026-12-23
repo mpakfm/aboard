@@ -1349,6 +1349,7 @@ test("the desktop room scrolls its timeline and panels without moving the page",
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   const shortComposer = await page.getByRole("button", { name: "Post", exact: true }).boundingBox();
   expect(shortComposer!.y + shortComposer!.height).toBeLessThanOrEqual(500);
+  expect(await timeline.evaluate((el) => el.clientHeight)).toBeGreaterThan(60);
 });
 
 test("the person's read position moves only with what they saw, and receipts say who has a message", async ({ page }) => {
@@ -1402,9 +1403,9 @@ test("the person's read position moves only with what they saw, and receipts say
   // inbox takes it, then received; the mark lists who, on hover.
   aboard("say", "--as", "writer", "--board", board, "--to", "@reviewer", "Please check the intro.");
   const toReviewer = page.locator(".message", { hasText: "Please check the intro." }).locator(".receipt-mark");
-  await expect(toReviewer).toHaveText("Pending");
+  await expect(toReviewer).toHaveText("@reviewer · Pending");
   aboard("inbox", "--as", "reviewer", "--board", board);
-  await expect(toReviewer).toHaveText("Received");
+  await expect(toReviewer).toHaveText("@reviewer · Received");
   await hoverUntil(page, toReviewer, async () => {
     await expect(page.locator(".receipt-list")).toHaveText("reviewer: received", { timeout: 2000 });
   });
@@ -1412,7 +1413,7 @@ test("the person's read position moves only with what they saw, and receipts say
 
   // A message to the person is read once the page has shown it; one to everyone has no mark.
   aboard("say", "--as", "writer", "--board", board, "--to", "@alex", "Can you decide on the title?");
-  await expect(page.locator(".message", { hasText: "Can you decide on the title?" }).locator(".receipt-mark")).toHaveText("Read");
+  await expect(page.locator(".message", { hasText: "Can you decide on the title?" }).locator(".receipt-mark")).toHaveText("@alex · Read");
   await expect(page.locator(".message", { hasText: "Step 30 of the plan" }).locator(".receipt-mark")).toHaveCount(0);
 
   // The other board opens with "New since you last looked" where the server's position
@@ -1581,7 +1582,7 @@ test("each agent shows its delivery mode and its mid-turn setting, and its perso
   });
   await page.reload();
   const mark = page.locator(".message", { hasText: "Urgent: check the intro." }).locator(".receipt-mark");
-  await expect(mark).toHaveText("Queued");
+  await expect(mark).toHaveText(`@${kimAgent} · Queued`);
   await expect(mark).toHaveAttribute("aria-label", new RegExp(`${kimAgent}: queued, arrives at the end of its turn`));
 });
 
@@ -2312,7 +2313,7 @@ test("an agent's reply to the person opens its thread, so the person reads it an
   expect(reply.to).toEqual(["@alex"]);
   const shown = page.locator(`[data-thread="${root.id}"] .message`, { hasText: "Diagram first, then the text." });
   await expect(shown).toBeVisible();
-  await expect(shown.locator(".receipt-mark")).toHaveText("Read");
+  await expect(shown.locator(".receipt-mark")).toHaveText("@alex · Read");
   await expect.poll(() => unreadOn(board)).toBe(0);
   expect(aboard("read", "--receipts", String(reply.seq), "--as", "writer", "--board", board)).toMatch(/alex\s+read/);
 });
@@ -2327,9 +2328,9 @@ test("a message to a person is never pending, and a mixed one is pending for its
 
   // Agent to agent: pending until the recipient's inbox takes it, then received.
   aboard("say", "--as", "writer", "--board", board, "--to", "@reviewer", "Agent to agent note.");
-  await expect(mark("Agent to agent note.")).toHaveText("Pending");
+  await expect(mark("Agent to agent note.")).toHaveText("@reviewer · Pending");
   aboard("inbox", "--as", "reviewer", "--board", board);
-  await expect(mark("Agent to agent note.")).toHaveText("Received");
+  await expect(mark("Agent to agent note.")).toHaveText("@reviewer · Received");
 
   // Agent to person: never pending. It reads "Unread" while the person's read position is
   // before it, and "Read" once it has passed.
@@ -2338,24 +2339,24 @@ test("a message to a person is never pending, and a mixed one is pending for its
   aboard("say", "--as", "writer", "--board", board, "--to", "@alex", "Brief is up for you.");
   aboard("say", "--as", "writer", "--board", board, "--to", "@alex,@reviewer", "Mixed note for you both.");
   await expect(page.getByText("Mixed note for you both.")).toBeVisible();
-  await expect(mark("Brief is up for you.")).toHaveText(/^(Unread|Read)$/);
+  await expect(mark("Brief is up for you.")).toHaveText(/^@alex · (Unread|Read)$/);
 
   // Mixed: the mark speaks for the agent. The person never makes it pending, and the
   // hover lists them as unread or read.
-  await expect(mark("Mixed note for you both.")).toHaveText("Pending");
+  await expect(mark("Mixed note for you both.")).toHaveText("@reviewer · Pending");
   await hoverUntil(page, mark("Mixed note for you both."), async () => {
     await expect(page.locator(".receipt-list")).toContainText(/alex: (unread|read)/, { timeout: 2000 });
     await expect(page.locator(".receipt-list")).toContainText("reviewer: pending", { timeout: 2000 });
   });
   await page.mouse.move(0, 0);
   aboard("inbox", "--as", "reviewer", "--board", board);
-  await expect(mark("Mixed note for you both.")).toHaveText("Received");
+  await expect(mark("Mixed note for you both.")).toHaveText("@reviewer · Received");
 
   // Once the person reads the board, the message to them reads "Read".
   const markAll = page.getByRole("button", { name: "Mark all as read", exact: true });
   if (await markAll.count()) await markAll.click();
   await expect.poll(() => unreadOn(board)).toBe(0);
-  await expect(mark("Brief is up for you.")).toHaveText("Read");
+  await expect(mark("Brief is up for you.")).toHaveText("@alex · Read");
 });
 
 test("Mark all as read moves the person's read position to the newest message, and what arrives after stays unread", async ({ page }) => {
@@ -2376,7 +2377,7 @@ test("Mark all as read moves the person's read position to the newest message, a
   const newest = page.locator(".message", { hasText: "Last new one, also for you." });
   await expect(newest).toBeVisible();
   await expect(page.locator(".new-divider + .message")).toContainText("First new one, for you.");
-  await expect(newest.locator(".receipt-mark")).toHaveText("Unread");
+  await expect(newest.locator(".receipt-mark")).toHaveText("@alex · Unread");
   const nav = page.getByRole("navigation", { name: "Boards" });
   const link = nav.locator(`a[href="/?board=${board}"]`);
   await expect(link.locator(".unread-count [aria-hidden]")).toHaveText(/\d+/);
@@ -2388,7 +2389,7 @@ test("Mark all as read moves the person's read position to the newest message, a
   await expect(link.locator(".unread-count")).toHaveCount(0);
   await expect(page.locator(".new-divider")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mark all as read", exact: true })).toHaveCount(0);
-  await expect(newest.locator(".receipt-mark")).toHaveText("Read");
+  await expect(newest.locator(".receipt-mark")).toHaveText("@alex · Read");
   expect(unreadOn(board)).toBe(0);
   for (const m of [first, last]) {
     expect(aboard("read", "--receipts", String(m.seq), "--as", "writer", "--board", board)).toMatch(/alex\s+read/);
@@ -3150,4 +3151,131 @@ test("withdrawing an ask clears exactly one pending action without a person post
   } finally {
     try { aboard("down"); } finally { env = prior; rmSync(dir, { recursive: true, force: true }); }
   }
+});
+
+test("a slow mobile connection shows the board mark before any JavaScript arrives", async ({ page }) => {
+  aboard("up");
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release!: () => void;
+  const gate = new Promise<void>((ok) => { release = ok; });
+  await page.route("**/_next/static/chunks/*.js", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  const splash = page.locator("[data-startup]");
+  try {
+    await page.goto(base(), { waitUntil: "commit" });
+    await expect(splash).toBeVisible();
+    await expect(splash).toHaveText("aboard");
+    await expect(splash.locator("svg")).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(splash).toHaveCount(0);
+  await expect(page.locator("input[name=key]")).toBeVisible();
+});
+
+test("mobile shows a recipient and offers to clear only the current board across a reading gap", async ({ page }) => {
+  const { board: { name: board } } = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Mobile receipts", "--json"));
+  const other = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Other mobile board", "--json")).board.name;
+  aboard("say", "--as", "writer", "--board", other, "On another board");
+  const otherUnread = unreadOn(other);
+  expect(otherUnread).toBeGreaterThan(0);
+  for (let i = 1; i <= 39; i++) {
+    aboard("say", "--as", "writer", "--board", board, "--to", "@alex", "Update " + i + " from the afternoon discussion.");
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  const last = page.locator(".message", { hasText: "Update 39 " });
+  await expect(last.locator(".receipt-mark")).toHaveText("@alex · Unread");
+  const mark = page.getByRole("button", { name: "Mark all as read", exact: true });
+  await expect(mark).toBeVisible();
+  await expect(page.getByRole("button", { name: "First unread", exact: true })).toContainText("39");
+  expect(unreadOn(board)).toBe(39);
+  await mark.click();
+  await expect(mark).toHaveCount(0);
+  await expect(last.locator(".receipt-mark")).toHaveText("@alex · Read");
+  await expect.poll(() => unreadOn(board)).toBe(0);
+  expect(unreadOn(other)).toBe(otherUnread);
+});
+
+test("scrolling through 48 unread messages mixed with own posts crosses the newest page", async ({ page }) => {
+  aboard("up");
+  const board = (await newBoard("Long discussion")).name;
+  const me = ownerKey();
+  const pat = await person("pat");
+  await api(me, "POST", `/v1/boards/${board}/people`, { handle: "pat" });
+  for (let i = 1; i <= 48; i++) {
+    await api(pat, "POST", `/v1/boards/${board}/messages`, { body: `Update ${i} in the long discussion`, to: ["all"] });
+    if (i % 4 === 0) await api(me, "POST", `/v1/boards/${board}/messages`, { body: "My own post " + i, to: ["all"] });
+  }
+  expect(unreadOn(board)).toBe(48);
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  const rows = page.locator(".message[data-seq]");
+  await expect(page.getByText("My own post 48")).toBeInViewport();
+  expect(unreadOn(board)).toBe(48);
+  // A person who scrolls back should not have to guess that an earlier page is missing.
+  await page.locator(".timeline").evaluate((el) => { el.scrollTop = 0; });
+  await expect(rows).toHaveCount(60);
+  for (let i = 0; i < 60; i++) await rows.nth(i).scrollIntoViewIfNeeded();
+  await expect.poll(() => unreadOn(board)).toBe(0);
+  await expect(page.locator("nav [aria-current=page] .unread-count")).toHaveCount(0);
+});
+
+test("first unread on a phone jumps across pages without reading the whole gap", async ({ page }) => {
+  aboard("up");
+  const { name: board } = await newBoard("Long mobile discussion");
+  const me = ownerKey();
+  const pat = await person("pat");
+  const path = `/v1/boards/${board}`;
+  await api(me, "POST", path + "/people", { handle: "pat" });
+  for (let i = 1; i <= 40; i++) await api(me, "POST", path + "/messages", { body: "Old note " + i, to: ["all"] });
+  aboard("read", "--mark-read", "--board", board);
+  for (let i = 1; i <= 60; i++) {
+    await api(pat, "POST", path + "/messages", { body: `Mobile update ${i} in a longer discussion`, to: ["@alex"] });
+  }
+  await page.setViewportSize({ width: 393, height: 806 });
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  const jump = page.getByRole("button", { name: "First unread", exact: true });
+  await expect(jump).toContainText("60");
+  await jump.click();
+  await expect(page.getByText("Mobile update 1 in a longer discussion")).toBeInViewport();
+  await expect.poll(() => unreadOn(board)).toBeLessThan(60);
+  expect(unreadOn(board)).toBeGreaterThan(0);
+});
+
+test("first unread reveals the collapsed reply holding the count without acknowledging hidden replies", async ({ page }) => {
+  const { board: { name: board } } = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Hidden replies", "--json"));
+  const say = (...args: string[]) => JSON.parse(aboard("say", "--as", "writer", "--board", board, ...args, "--json")).message;
+  const first = say("First thread");
+  const second = say("Second thread");
+  aboard("read", "--mark-read", "--board", board);
+  say("--reply", first.id, "--to", "all", "Hidden reply one");
+  say("--reply", second.id, "--to", "all", "Hidden reply two");
+  say("Later update");
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  await expect(page.getByText("Later update")).toBeInViewport();
+  expect(unreadOn(board)).toBe(3);
+  const jump = page.getByRole("button", { name: "First unread", exact: true });
+  await jump.click({ timeout: 5000 });
+  await expect(page.getByText("Hidden reply one", { exact: true })).toBeInViewport();
+  await expect(page.getByText("Hidden reply two", { exact: true })).toHaveCount(0);
+  await expect.poll(() => unreadOn(board)).toBe(2);
+  await jump.click();
+  await expect(page.getByText("Hidden reply two", { exact: true })).toBeInViewport();
+  await expect.poll(() => unreadOn(board)).toBe(0);
+});
+
+test("reading elsewhere unblocks later visible messages in an already open tab", async ({ page }) => {
+  const { board: { name: board } } = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Two devices", "--json"));
+  const say = (...args: string[]) => JSON.parse(aboard("say", "--as", "writer", "--board", board, ...args, "--json")).message;
+  const root = say("Root visible on both devices");
+  say("--reply", root.id, "--to", "all", "Read on another device");
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  await expect.poll(() => unreadOn(board)).toBe(1);
+  aboard("read", "--mark-read", "--board", board);
+  await expect(page.locator("nav [aria-current=page] .unread-count")).toHaveCount(0);
+  say("A message visible here");
+  await expect(page.getByText("A message visible here")).toBeInViewport();
+  await expect.poll(() => unreadOn(board)).toBe(0);
 });

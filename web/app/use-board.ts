@@ -49,8 +49,8 @@ export type BoardState = {
   messages: Message[] | null;
   /** shown is what the timeline shows: messages, or the filter's matches. */
   shown: Message[] | null;
-  /** hasEarlier is true when messages older than the first one shown exist. */
-  hasEarlier: boolean;
+  /** earlierBefore bounds the loaded pages, excluding individual rows opened from links. */
+  earlierBefore: number | null;
   events: BoardEvent[];
   record: RecordCheck;
   /**
@@ -427,14 +427,29 @@ export function useBoard(name: string, filter: Filter): BoardState {
   const view = active ? filtered : base;
   const prevBefore = view?.prevBefore ?? null;
 
+  const paging = useRef(new Set<string>());
   const loadEarlier = useCallback(() => {
     if (prevBefore === null) return;
+    // Multiple scroll events and a click can ask for the same page.
+    const key = filterKey + ":" + prevBefore;
+    if (paging.current.has(key)) return;
+    paging.current.add(key);
     const query = filterKey ? (JSON.parse(filterKey) as Record<string, string | boolean | undefined>) : {};
     const set = filterKey ? setFiltered : setBase;
     run(async () => {
-      const page = await get<MessagePage>(`${path}/messages`, { ...query, newest: true, before: prevBefore, limit: PAGE });
-      if (!live.current) return;
-      set((p) => ({ messages: [...page.messages, ...(p?.messages ?? [])], prevBefore: page.prev_before }));
+      try {
+        const page = await get<MessagePage>(`${path}/messages`, { ...query, newest: true, before: prevBefore, limit: PAGE });
+        if (!live.current) return;
+        set((p) => {
+          if (!p || p.prevBefore !== prevBefore) return p;
+          // A file link may already have loaded one row outside these pages.
+          const bySeq = new Map(p.messages.map((m) => [m.seq, m]));
+          for (const m of page.messages) bySeq.set(m.seq, m);
+          return { messages: [...bySeq.values()].sort((a, b) => a.seq - b.seq), prevBefore: page.prev_before };
+        });
+      } finally {
+        paging.current.delete(key);
+      }
     });
   }, [path, prevBefore, filterKey, run]);
 
@@ -533,7 +548,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
     me,
     messages: base?.messages ?? null,
     shown: view?.messages ?? null,
-    hasEarlier: prevBefore !== null,
+    earlierBefore: prevBefore,
     events,
     record,
     known,

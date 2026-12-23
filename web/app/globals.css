@@ -193,6 +193,14 @@ dialog.finder::backdrop {
   }
 }
 
+/* A narrow centre column can wrap the read controls and room details over
+   several lines. Leave room for the timeline and composer on short screens.
+   An expanded brief and its editor already manage their own scrolling. */
+.board-main > :first-child:not(:has(.brief:is([data-editing], [data-open]))) {
+  max-height: 42%;
+  overflow-y: auto;
+}
+
 /* On a phone, reading the whole brief or writing it takes the board's column (D219):
    the conversation and the message box step aside, so the brief has the room (and, while
    writing, the room the on-screen keyboard leaves) and scrolls inside it, instead of a

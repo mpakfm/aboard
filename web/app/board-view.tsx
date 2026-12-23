@@ -247,9 +247,8 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
       // A thread whose first message is still loading shows once it arrives.
       if (root) out.push({ kind: "message", seq: root.seq, m: root, thread: thread(root, only) });
     }
-    const msgs = s.shown ?? [];
     if (showEvents && s.board && !filter.toMe) {
-      const from = s.hasEarlier ? (msgs[0]?.seq ?? 0) : 0;
+      const from = s.earlierBefore ?? 0;
       const creator = s.board.created_by.name;
       for (const e of s.events) {
         if (e.seq < from || !eventMatches(e, filter.from, filter.role)) continue;
@@ -258,7 +257,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
       }
     }
     return out.sort((a, b) => a.seq - b.seq);
-  }, [s.shown, s.rootless, s.events, s.board, s.hasEarlier, byId, thread, showEvents, people.length, filter, authNames]);
+  }, [s.shown, s.rootless, s.events, s.board, s.earlierBefore, byId, thread, showEvents, people.length, filter, authNames]);
 
   // An open thread's replies have been seen.
   useEffect(() => {
@@ -274,27 +273,31 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
     return next?.seq ?? null;
   }, [entries, lastSeen]);
 
-  // A cumulative cursor may pass only a contiguous stretch of presented messages.
-  // An unloaded first unread message or a collapsed reply holds it back.
-  const { ack } = s;
+  // The divider stays at the opening position, but another tab or device can
+  // advance the server cursor. Never require rows it already acknowledged.
+  const cursor = Math.max(lastSeen, s.board?.read_up_to ?? 0);
+  const unreadRows = useMemo(() => (s.messages ?? []).filter((m) => m.seq > cursor), [s.messages, cursor]);
+  // firstUnread is the first visible message after the opening cursor. A gap
+  // in event numbers alone is not evidence that a message is missing.
+  const missingEarlier = s.earlierBefore !== null && !!s.firstUnread &&
+    s.firstUnread < s.earlierBefore && cursor < s.earlierBefore - 1;
+  const reading = shownView === "conversation" && !filterActive(filter) &&
+    s.readFrom !== null && s.firstUnread !== null && !new URLSearchParams(window.location.search).has("message");
+  const { ack, loadEarlier } = s;
   const presented = useRef(new Set<number>());
   const onSeen = useCallback(
     (seq: number) => {
-      // A message permalink may show isolated history with unloaded messages between it and the newest page.
-      if (new URLSearchParams(window.location.search).has("message")) return;
-      if (shownView !== "conversation" || filterActive(filter) || document.visibilityState !== "visible" || s.readFrom === null || s.firstUnread === null) return;
+      if (!reading || document.visibilityState !== "visible") return;
       presented.current.add(seq);
-      const from = s.readFrom;
-      const unread = (s.messages ?? []).filter((m) => m.seq > from);
-      if (s.firstUnread > 0 && unread[0]?.seq !== s.firstUnread) return;
-      let through = s.readFrom;
-      for (const m of unread) {
+      if (missingEarlier) return;
+      let through = cursor;
+      for (const m of unreadRows) {
         if (!presented.current.has(m.seq)) break;
         through = m.seq;
       }
-      if (through > s.readFrom) ack(through);
+      if (through > cursor) ack(through);
     },
-    [shownView, filter, ack, s.messages, s.readFrom, s.firstUnread],
+    [reading, ack, cursor, unreadRows, missingEarlier],
   );
   const receiptsAt = useMemo(() => ({ board: name, activity: s.activity }), [name, s.activity]);
 
@@ -308,18 +311,37 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   );
 
   // Showing a message opens its thread first, then scrolls to it once it is on the page.
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ id: string; behavior?: ScrollBehavior } | null>(null);
   const onShow = useCallback(
-    (id: string) => {
+    (id: string, behavior?: ScrollBehavior) => {
       const m = byId.get(id);
       if (m?.thread_root) prefs.setOpen(m.thread_root, true);
-      setPending(id);
+      setPending({ id, behavior });
     },
     [byId, prefs],
   );
   useEffect(() => {
-    if (pending && showMessage(pending)) setPending(null);
+    if (pending && showMessage(pending.id, pending.behavior)) setPending(null);
   }, [pending, entries]);
+
+  // Let the reader reach the row holding the count, including a reply in
+  // a closed thread. Jumping only presents it; onSeen still decides the ack.
+  const [seeking, setSeeking] = useState(false);
+  const nextRow = unreadRows[0];
+  useEffect(() => { if (s.error) setSeeking(false); }, [s.error]);
+  useEffect(() => {
+    if (!seeking) return;
+    if (reading && s.board?.unread) {
+      if (missingEarlier) {
+        loadEarlier();
+        return;
+      }
+      // Smooth scrolling would present intermediate rows and can be
+      // interrupted by the timeline following the newest loaded page.
+      if (nextRow) onShow(nextRow.id, "instant");
+    }
+    setSeeking(false);
+  }, [seeking, reading, s.board?.unread, missingEarlier, loadEarlier, nextRow, onShow]);
 
   const linkedMessage = useRef<string | null>(null);
   useEffect(() => {
@@ -329,11 +351,11 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
     linkedMessage.current = id;
     const seq = Number(new URLSearchParams(window.location.search).get("seq"));
     if (!Number.isSafeInteger(seq) || seq < 1) return;
-    s.loadMessage(id, seq).then(() => setPending(id), setPostError);
+    s.loadMessage(id, seq).then(() => setPending({ id }), setPostError);
   }, [s.messages, s.loadMessage]);
   useEffect(() => {
     if (!pending) return;
-    const m = byId.get(pending);
+    const m = byId.get(pending.id);
     if (m?.thread_root && prefs.open(m.thread_root) !== true) prefs.setOpen(m.thread_root, true);
   }, [pending, byId, prefs]);
 
@@ -566,6 +588,21 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
       <div className={cn(workBy === "task" && tasks.some((t) => t.state === "open" || t.state === "in_progress") && "border-t border-rule pt-6")}>{panel(true, workBy === "agent" && tasks.length > 0)}</div>
     </div>
   );
+  const roomUnread = loading ? 0 : s.board?.unread ?? 0;
+  const readControls = (mobile: boolean) => roomUnread > 0 && (
+    <div className={cn("shrink-0 items-center text-meta", mobile
+      ? "flex max-w-full flex-wrap justify-center self-center min-[821px]:hidden"
+      : "ml-auto hidden max-w-full flex-wrap max-xl:order-last min-[821px]:flex")}>
+      {reading && nextRow && (
+        <button type="button" className="first-unread inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-link hover:bg-hover"
+          onClick={() => setSeeking(true)} disabled={seeking}>
+          First unread
+          <span aria-hidden className="rounded-control bg-selected px-1.5 font-bold tabular-nums text-ink">{roomUnread}</span>
+        </button>
+      )}
+      <MarkAllRead onClick={() => { if (s.board) markRead(s.board); }} />
+    </div>
+  );
   // On a phone, the buttons in the header that open the two sheets. Each carries a
   // marigold dot while something there waits on the person.
   const boardsWaiting = inboxCount > 0 || (s.boards ?? []).some((b) => b.name !== name && attentionCount(b) > 0);
@@ -637,9 +674,9 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
                   <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-link hover:underline pointer-coarse:hidden" onClick={() => setKeysOpen(true)}><Kbd>{keyLabel("help")}</Kbd>All keys</button>
                 </p>
               )}
-              <div className={cn(headerRow, "items-start justify-between gap-x-4 py-2.5")}>
+              <div className={cn(headerRow, "items-start justify-between gap-x-4 py-2.5", roomUnread > 0 && "flex-wrap [&>.now]:basis-48")}>
                 <NowLine parts={loading ? null : now} onShow={onShow} />
-                {!loading && s.board && (s.board.unread ?? 0) > 0 && <MarkAllRead onClick={() => markRead(s.board!)} />}
+                {readControls(false)}
                 <FilterControl
                   filter={filter}
                   setFilter={setFilter}
@@ -670,6 +707,9 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
             {taskState.error !== null && <div className={column}><Problem error={taskState.error} /></div>}
             {fileState.error !== null && <div className={column}><Problem error={fileState.error} /></div>}
             <div id="view-conversation" role={views.length > 1 ? "tabpanel" : undefined} aria-labelledby={views.length > 1 ? "tab-conversation" : undefined} className={cn("min-h-0 flex-1 flex-col", shownView === "conversation" ? "flex" : "hidden")}>
+            {/* The mobile layout collapses the room details. Keep this explicit
+                action with the conversation, away from the hidden header. */}
+            {readControls(true)}
             {filter.task && <p className={`${column} flex min-h-11 flex-wrap items-center gap-2 text-meta text-muted`}>Narrowed to {filter.task}<button type="button" onClick={() => setFilter((f) => ({ ...f, task: undefined }))} className="min-h-11 text-link underline decoration-1 underline-offset-[3px] hover:no-underline">Show everything</button></p>}
             {loading ? (
               <div className={cn(column, "min-h-0 flex-1")}>
@@ -681,8 +721,9 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
                 column={column}
                 entries={entries}
                 dividerSeq={filterActive(filter) ? null : dividerSeq}
-                hasEarlier={s.hasEarlier}
-                loadEarlier={s.loadEarlier}
+                hasEarlier={s.earlierBefore !== null}
+                loadEarlier={loadEarlier}
+                loadUnreadOnScroll={reading && missingEarlier && roomUnread > 0}
                 quote={quote}
                 answer={answer}
                 identity={identity}
@@ -721,7 +762,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
                     // A reply opens its thread and is shown there; anything else is newest.
                     if (m.thread_root) {
                       prefs.setOpen(m.thread_root, true);
-                      setPending(m.id);
+                      setPending({ id: m.id });
                     } else setStick((n) => n + 1);
                     s.refresh();
                   }}
@@ -827,11 +868,11 @@ function MarkAllRead({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
-      className="mark-all-read ml-auto inline-flex min-h-11 shrink-0 items-center gap-2 rounded-control px-3 text-muted transition-colors duration-[140ms] ease-out hover:bg-hover hover:text-ink"
+      className="mark-all-read inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-control px-2 text-muted transition-colors duration-[140ms] ease-out hover:bg-hover hover:text-ink"
       onClick={onClick}
     >
       <CheckCheck className="size-4" strokeWidth={1.5} aria-hidden />
-      <span className="sr-only sm:not-sr-only">Mark all as read</span>
+      <span>Mark all as read</span>
     </button>
   );
 }

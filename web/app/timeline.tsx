@@ -56,6 +56,7 @@ type Props = {
   dividerSeq: number | null;
   hasEarlier: boolean;
   loadEarlier: () => void;
+  loadUnreadOnScroll: boolean;
   /** quote finds the message a reply answers, if it is loaded. */
   quote: (m: Message) => string | null;
   /** answer finds the first reply to a message that asks for one, if it is loaded. */
@@ -122,6 +123,7 @@ export function Timeline({
   dividerSeq,
   hasEarlier,
   loadEarlier,
+  loadUnreadOnScroll,
   quote,
   answer,
   identity,
@@ -276,6 +278,9 @@ export function Timeline({
     const bottom = el.scrollHeight - el.scrollTop - el.clientHeight - strip < nearBottom;
     atBottom.current = bottom;
     setShowJump(!bottom);
+    // Older unread messages can be outside the newest page even when
+    // the count is under a page (the reader's own posts occupy rows too).
+    if (!bottom && loadUnreadOnScroll && el.scrollTop < 80) loadEarlier();
     if (bottom) {
       setUnseen(0);
     }
@@ -388,10 +393,10 @@ function useNow(): number {
  * showMessage scrolls to a message and marks it briefly, as when following "answered
  * by". It returns false when the message isn't on the page, as inside a closed thread.
  */
-export function showMessage(id: string): boolean {
+export function showMessage(id: string, behavior: ScrollBehavior = "smooth"): boolean {
   const el = document.querySelector<HTMLElement>(`[data-id="${id}"]`);
   if (!el) return false;
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.scrollIntoView({ behavior, block: "center" });
   el.classList.remove("flash");
   void el.offsetWidth;
   el.classList.add("flash");

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-source_js=${1:-../web/out/_next/static/chunks/33q1t6ayz36em.js}
-printf '%s  %s\n' 22e91a767b1dfab4701394f2e01b82f862e0f0eb4a5f3331a92bec0ebc139699 "$source_js" | sha256sum -c -
+source_js=${1:-../web/out/_next/static/chunks/3r447_w5w-2r0.js}
+printf '%s  %s\n' 7054f56ecc194777737752bd47174eb1d6f3eddfc2d68ea66e239b3f72d3fd26 "$source_js" | sha256sum -c -
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cp -r ru sound passkeys.js "$tmp/"

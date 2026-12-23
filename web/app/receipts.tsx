@@ -83,6 +83,10 @@ export function ReceiptMark({ board, seq, activity }: { board: string; seq: numb
   const rs = receipts?.recipients ?? [];
   if (rs.length === 0) return <div ref={ref} className="receipts" />;
   const summary = summaryOf(rs);
+  // A person's own agents also send to other people. Show whose state the
+  // mark describes even on a touch screen, where there is no hover.
+  const agents = rs.filter((r) => r.member.kind === "agent");
+  const recipient = agents.length === 1 ? agents[0] : rs.length === 1 ? rs[0] : null;
   const details = rs.map((r) => `${r.member.name}: ${stateOf(r)}`);
   return (
     <div ref={ref} className="receipts mt-1 flex">
@@ -90,7 +94,7 @@ export function ReceiptMark({ board, seq, activity }: { board: string; seq: numb
         <TooltipTrigger asChild>
           <button
             type="button"
-            className="receipt-mark -ml-1 inline-flex h-6 items-center gap-1 rounded-[6px] px-1 text-meta text-muted transition-colors duration-[140ms] ease-out hover:bg-hover"
+            className="receipt-mark -ml-1 inline-flex min-h-6 min-w-0 items-center gap-1 rounded-[6px] px-1 text-meta text-muted transition-colors duration-[140ms] ease-out hover:bg-hover"
             data-done={summary.done || undefined}
             aria-label={`${summary.text}. ${details.join("; ")}`}
           >
@@ -101,7 +105,9 @@ export function ReceiptMark({ board, seq, activity }: { board: string; seq: numb
             ) : (
               <Check className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
             )}
-            <span aria-hidden>{summary.text}</span>
+            <span aria-hidden className="min-w-0 text-left [overflow-wrap:anywhere]">
+              {recipient && <>@{recipient.member.name} · </>}{summary.text}
+            </span>
           </button>
         </TooltipTrigger>
         <TooltipContent>

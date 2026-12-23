@@ -1,5 +1,13 @@
 # Roadmap
 
+### Web chat startup and read status (team fork)
+
+In progress. Show a waiting state before scripts arrive and name the recipient
+beside a receipt. Scrolling back loads earlier unread pages. First unread opens
+the blocking row even inside a collapsed thread. Open tabs follow reading on
+another device. The [web chat](../pulsar/web-chat.md) keeps D194's contiguous
+read rule and offers Mark all as read outside the collapsed mobile header.
+
 ### Web chat (team fork, .6)
 
 **Team release 0.1.7+mpakfm.6.** The [web chat](../pulsar/web-chat.md) renders Markdown in messages and replies, shows pending actions in the browser tab and displays published agent descriptions. People can remove their own text before the first direct reply. See D227 and D228.
