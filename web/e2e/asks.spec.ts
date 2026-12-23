@@ -517,6 +517,10 @@ test("Inbox shows asks while board details and replies are still loading", async
   const board = "asks-progressive";
   await openBoard(page, board);
   await makeAsk(board, "Show this decision immediately");
+  // The board itself needs its first list response to render the Inbox link.
+  // Delay the Inbox's requests only after the link is ready.
+  const inbox = page.getByRole("link", { name: /^Inbox/ });
+  await expect(inbox).toBeVisible();
   let release!: () => void;
   const held = new Promise<void>((done) => { release = done; });
   await page.route(/\/v1\/(?:boards\?lifecycle=all|me\/replies-waiting|boards\/[^/]+\/(?:members|tasks))/, async (route) => {
@@ -524,7 +528,7 @@ test("Inbox shows asks while board details and replies are still loading", async
     await route.continue();
   });
   try {
-    await page.getByRole("link", { name: /^Inbox/ }).click();
+    await inbox.click();
     await expect(page.getByRole("group", { name: "Needs you asks" })).toContainText("Show this decision immediately", { timeout: 3000 });
     await expect(page.getByText("Loading asks…", { exact: true })).toHaveCount(0);
   } finally { release(); }
