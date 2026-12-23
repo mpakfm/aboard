@@ -25,6 +25,8 @@ delivery daemons, harness adapters) and whether it is additive. See the
 
 ### Fixed
 
+- The tmux launcher can replace a finished window even when tmux leaves
+  the pane PID empty. This prevents a false duplicate session on restart.
 - Web Push skips queued notifications for messages already deleted when
   the server checks delivery.
 - When a launcher reports that Claude Code has stopped, the delivery daemon

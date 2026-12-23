@@ -42,6 +42,15 @@ func TestTmuxLauncherPassesTheKit(t *testing.T) {
 }
 
 func TestReplacingADeadWindowDoesNotSignalItsReusedPanePID(t *testing.T) {
+	testReplacingADeadWindow(t, false)
+}
+
+func TestReplacingADeadWindowWithoutAPanePID(t *testing.T) {
+	testReplacingADeadWindow(t, true)
+}
+
+func testReplacingADeadWindow(t *testing.T, omitPID bool) {
+	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "aboard-tmux-dead-")
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +79,11 @@ func TestReplacingADeadWindowDoesNotSignalItsReusedPanePID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env = append(env, "REAL_TMUX="+realTmux, "REUSED_PID="+strconv.Itoa(victim.Process.Pid))
+	reportedPID := strconv.Itoa(victim.Process.Pid)
+	if omitPID {
+		reportedPID = ""
+	}
+	env = append(env, "REAL_TMUX="+realTmux, "DEAD_PID="+reportedPID)
 	l := tmux.Launcher{Env: env}
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
@@ -101,9 +114,16 @@ func TestReplacingADeadWindowDoesNotSignalItsReusedPanePID(t *testing.T) {
 		case <-tick.C:
 		}
 	}
-	// Model PID reuse at the external tmux boundary, keeping the real window/server.
+	// Keep the real window and server. Older tmux reports a possibly reused PID,
+	// while 3.8a leaves that column empty once the pane is dead.
 	shim := filepath.Join(dir, "tmux")
-	script := "#!/bin/sh\nif [ \"$3\" = list-windows ]; then\n  \"$REAL_TMUX\" \"$@\" | awk -v pid=\"$REUSED_PID\" '{if ($4 == 1) $3 = pid; print}'\nelse\n  exec \"$REAL_TMUX\" \"$@\"\nfi\n"
+	script := `#!/bin/sh
+if [ "$3" = list-windows ]; then
+  "$REAL_TMUX" "$@" | awk -F '[ ]' -v pid="$DEAD_PID" '{if ($4 == 1) $3 = pid; print}'
+else
+  exec "$REAL_TMUX" "$@"
+fi
+`
 	if err := os.WriteFile(shim, []byte(script), 0o700); err != nil { //nolint:gosec // the owned tmux stand-in must be executable
 		t.Fatal(err)
 	}

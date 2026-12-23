@@ -185,7 +185,9 @@ func (l Launcher) windows(ctx context.Context, swarm string) ([]window, error) {
 	}
 	var wins []window
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		f := strings.Fields(line)
+		// tmux 3.8a leaves pane_pid blank for a dead pane. Keep that
+		// column so the session and window are still found on restart.
+		f := strings.Split(line, " ")
 		if len(f) != 5 {
 			continue
 		}
