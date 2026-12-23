@@ -157,9 +157,15 @@ func TestResumedClaudeSessionWakesBeforeItsFirstTurn(t *testing.T) {
 	eventually(t, 5*time.Second, "the message to be acknowledged", func() bool { return back.unread() == 0 })
 
 	back.hook("end", `"reason":"prompt_input_exit"`)
-	e.claudeSessionFrom(reviewer.id, "resume")
+	current := e.claudeSessionFrom(reviewer.id, "resume")
 	released := resumeWait()
-	back.hook("prompt", `"prompt":"hello"`)
+	// Each resume has its own ABOARD_BOOT. A late prompt from the previous
+	// process must not release the current process's waiter.
+	back.hook("prompt", `"prompt":"late prompt"`)
+	if !released.running(300 * time.Millisecond) {
+		t.Fatalf("the old prompt released the new waiter\n%s", released.wait(time.Second))
+	}
+	current.hook("prompt", `"prompt":"hello"`)
 	if got := released.wait(5 * time.Second); got.code != 0 || strings.TrimSpace(got.stderr) != "" {
 		t.Fatalf("a prompt should release the resume waiter quietly\n%s", got)
 	}

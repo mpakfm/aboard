@@ -21,6 +21,10 @@ delivery daemons, harness adapters) and whether it is additive. See the
 
 ### Fixed
 
+- When a launcher reports that Claude Code has stopped, the delivery daemon
+  checks the registered process immediately. A quick `swarm up` can now start a
+  new conversation if the saved one is missing. A late stop from an older
+  process still leaves a live replacement alone.
 - When an agent withdraws a question after receiving an answer outside
   the board, the timeline and Now summary stop asking for a reply. Other
   pending questions keep their own counts.

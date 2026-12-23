@@ -196,7 +196,7 @@ test("Worth a look shows an old blocker only for a visible ask", async ({ page }
   const notices = page.getByRole("list", { name: "Worth a look", exact: true });
   const notice = notices.getByRole("link", { name: new RegExp(`${task.ref} blocked on verifier for 3h`) });
   await expect(notice).toBeVisible();
-  await expect(notices).not.toContainText("blocked on jacob");
+  await expect(notices).not.toContainText(/jacob/i);
   await notice.click();
   await expect(page.getByRole("heading", { name: "Release decision", exact: true })).toBeVisible();
 });
