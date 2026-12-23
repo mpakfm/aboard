@@ -44,7 +44,8 @@ the envelope and the hash chain.
   text. Raw secrets never reach the log.
 - Read positions and acknowledgements, an agent's and a person's, are not events. A
   message's receipts (pending, received by an agent, read by a person) are computed
-  from its recipients' read positions when asked, so they add no events either.
+  from its recipients' read positions and individual reads when asked, so they
+  add no events either.
 - The event and its read-model updates are written in one transaction.
 
 `aboard audit verify` checks, for every event it reads: `seq` has no gaps, `prev_hash`

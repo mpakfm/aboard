@@ -1122,3 +1122,23 @@ The same message may be read as a chat reply, a terminal transcript or part of
 an export. Keep the original text and the server's addressing decisions for
 all three. Render only known React elements. An author cannot load a tracking
 image or add HTML to another person's browser.
+
+**D229. Opening one message from Web Push (team fork, refines D194).**
+
+Receiving or dismissing a notification never reads a message. The service
+worker opens a same-origin link to the board, message id and sequence. The
+page loads that row with the current credentials, opens its thread and waits
+until the target is on screen in a visible conversation. It acknowledges
+that one id through the public API. The link grants no access.
+
+People can read out of order. Keep such reads beyond the board cursor as
+bookkeeping keyed by membership and sequence. Counts and receipts include
+them immediately. When the contiguous read position catches up, fold these
+marks into it and remove redundant rows. A second click is idempotent.
+The existing unread stream updates other devices. Reading never resolves a
+question or changes an agent's inbox, and adds no event to the board log.
+
+The push queue holds references only. Just before dispatch, check the exact
+browser session, recipient, membership and message visibility, and derive
+the preview from the current stored message. An individual device can hide
+previews. Text displayed by the OS can survive later deletion.

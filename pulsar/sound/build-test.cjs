@@ -21,16 +21,16 @@ test('restores opted-in push after formatting changes in both languages', async 
   const build = () => spawnSync('python3',['-O',path.join(dir,'build.py')],{encoding:'utf8'});
   const result = build();
   assert.equal(result.status,0,result.stderr);
-  for (const lang of langs) {
+  for (const lang of langs) for (const mode of ['on','hidden']) {
     const listeners = {}, posts = [];
     const el = () => ({style:{},append(){},setAttribute(){},querySelector:el});
     const context = {
       AudioContext:class {}, MutationObserver:class {observe(){}},
       addEventListener(name,fn){listeners[name]=fn},
       document:{cookie:'aboard_lang='+lang,head:el(),createElement:el,querySelector:()=>null,addEventListener(){}},
-      localStorage:{getItem:k=>k==='aboard:direct-sound:test:push'?'on':'off',setItem(){}},
+      localStorage:{getItem:k=>k==='aboard:direct-sound:test:push'?mode:'off',setItem(){}},
       Notification:{permission:'granted'},PushManager:class {},
-      navigator:{serviceWorker:{register:async()=>{},ready:{pushManager:{getSubscription:async()=>({endpoint:'test'})}}}},
+      navigator:{serviceWorker:{register:async()=>{},ready:{pushManager:{getSubscription:async()=>({toJSON:()=>({endpoint:'test'})})}}}},
       fetch:async(url,options)=>{
         if(url==='/notify/device') posts.push([options.method,options.body]);
         return {ok:true,json:async()=>url==='/v1/me'?{kind:'human',id:'test'}:{person:{id:'test'}}};
@@ -40,7 +40,8 @@ test('restores opted-in push after formatting changes in both languages', async 
     vm.runInNewContext(fs.readFileSync(path.join(dir,lang+'.js'),'utf8'),context);
     listeners['ab:head']({detail:{board:'demo',seq:1}});
     await new Promise(resolve=>setImmediate(resolve));
-    assert.deepEqual(posts,[['POST','{"endpoint":"test"}']],lang);
+    const body = JSON.stringify({endpoint:'test',hidePreview:mode==='hidden'});
+    assert.deepEqual(posts,[['POST',body]],lang);
   }
   const ru = path.join(dir,'ru.js');
   fs.writeFileSync(ru,'previous');

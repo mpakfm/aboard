@@ -212,6 +212,10 @@ func unreadWhere(reader board.Member, addressedOnly, mentions bool) (where strin
 		params = []any{name, role, reader.ID, mentions, reader.ID}
 	}
 	visible, args := privateVisibility("m", reader, ordinary, params, "", addressedOnly)
+	if reader.Kind == "human" {
+		visible += " AND NOT EXISTS (SELECT 1 FROM message_reads r WHERE r.member_id = ? AND r.seq = m.seq)"
+		args = append(args, reader.ID)
+	}
 	return "m.board_id = ? AND m.seq > ? AND m.sender_id <> ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=m.id) AND " + visible, append([]any{reader.BoardID, reader.Cursor, reader.ID}, args...)
 }
 

@@ -12,13 +12,13 @@ import (
 )
 
 // A member's read position on a board is how far through the board's event log they
-// have acknowledged. An agent's moves with its inbox; a person's with AckBoard, which
-// clients call for what they showed the person. Like presence it is bookkeeping, never
-// an event, and it never moves back.
+// have acknowledged. An agent's moves with its inbox. A person's advances with
+// AckBoard or when individual reads close a gap. Like presence it is bookkeeping,
+// never an event, and it never moves back.
 
 // Position is a member's read position on a board and how many messages after it are
-// unread: for a person, every message after it they didn't send (people read every
-// message); for an agent, its unread inbox.
+// unread. A person's count excludes their own messages and individual reads.
+// An agent's count is its unread inbox.
 type Position struct {
 	ReadUpTo int64
 	Unread   int64
@@ -75,6 +75,12 @@ func (s *Service) AckBoard(ctx context.Context, p Principal, boardName string, u
 		owner = me.HumanID
 		kind = me.Kind
 		me.Cursor = max(me.Cursor, upTo)
+		if moved && me.Kind == "human" {
+			me.Cursor, err = tx.MergeMessageReads(me)
+			if err != nil {
+				return err
+			}
+		}
 		pos, err := positionOf(tx, me, readsAll(b, me))
 		out = Acked{Board: b.Name, Position: pos}
 		return err
@@ -85,6 +91,45 @@ func (s *Service) AckBoard(ctx context.Context, p Principal, boardName string, u
 			key = positionKey(id, owner)
 		}
 		s.notify.Changed(key)
+	}
+	return out, err
+}
+
+// MarkMessageRead acknowledges a single visible row. Earlier unread messages
+// keep the cursor where it was, even if the caller opened the newest message.
+func (s *Service) MarkMessageRead(ctx context.Context, p Principal, id string) (Acked, error) {
+	if err := requireHuman(p); err != nil {
+		return Acked{}, err
+	}
+	var out Acked
+	var changed string
+	err := s.writeBookkeepingAs(ctx, p, func(tx Tx) error {
+		m, b, me, err := s.visibleMessage(tx, p, id)
+		if err != nil {
+			return err
+		}
+		if m.Deleted || !m.canReadPayload(b, me) {
+			return messageNotFound()
+		}
+		if m.Seq > me.Cursor && m.SenderID != me.ID {
+			added, err := tx.MarkMessageRead(me.ID, m.Seq)
+			if err != nil {
+				return err
+			}
+			if added {
+				changed = positionKey(b.ID, me.HumanID)
+				me.Cursor, err = tx.MergeMessageReads(me)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		out.Board = b.Name
+		out.Position, err = positionOf(tx, me, readsAll(b, me))
+		return err
+	})
+	if err == nil && changed != "" {
+		s.notify.Changed(changed)
 	}
 	return out, err
 }
@@ -243,6 +288,10 @@ func (s *Service) Receipts(ctx context.Context, p Principal, boardName string, s
 					rc.State = ReceiptReceived
 				}
 			} else if r.Cursor >= m.Seq {
+				rc.State = ReceiptRead
+			} else if read, err := tx.HasMessageRead(r.ID, m.Seq); err != nil {
+				return err
+			} else if read {
 				rc.State = ReceiptRead
 			}
 			if p.Agent != nil && !b.Policy.ShowHarness {

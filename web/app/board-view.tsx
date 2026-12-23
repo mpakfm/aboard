@@ -100,7 +100,11 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
     else setSheet("right");
   }, [rightPref, setRight, wide]);
   // A board opened from the Inbox says so in its link, and offers the way back.
-  const [fromInbox] = useState(() => new URLSearchParams(window.location.search).get("from") === "inbox");
+  const [link] = useState(() => new URLSearchParams(window.location.search));
+  const fromInbox = link.get("from") === "inbox";
+  const targetID = link.get("message");
+  const targetSeq = Number(link.get("seq"));
+  const fromPush = link.get("from") === "push";
   const [keysOpen, setKeysOpen] = useState(false);
   // What a panel shows in the conversation closes its sheet, so the person sees it.
   const toConversation = useCallback(() => setSheet(null), []);
@@ -281,13 +285,29 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   // in event numbers alone is not evidence that a message is missing.
   const missingEarlier = s.earlierBefore !== null && !!s.firstUnread &&
     s.firstUnread < s.earlierBefore && cursor < s.earlierBefore - 1;
-  const reading = shownView === "conversation" && !filterActive(filter) &&
-    s.readFrom !== null && s.firstUnread !== null && !new URLSearchParams(window.location.search).has("message");
-  const { ack, loadEarlier } = s;
+  const inConversation = shownView === "conversation" && !filterActive(filter) &&
+    s.readFrom !== null && s.firstUnread !== null;
+  const reading = inConversation && !link.has("message");
+  const { ack, ackOne, loadEarlier } = s;
+  const openedPush = useRef(false);
   const presented = useRef(new Set<number>());
   const onSeen = useCallback(
     (seq: number) => {
-      if (!reading || document.visibilityState !== "visible") return;
+      if (!inConversation || document.visibilityState !== "visible") return;
+      // A permalink can show an isolated row outside the loaded pages.
+      // Only a displayed notification target may be read across that gap.
+      if (!reading) {
+        if (fromPush && targetID && seq === targetSeq && !openedPush.current) {
+          const target = byId.get(targetID);
+          if (target?.seq !== seq || target.deleted) return;
+          openedPush.current = true;
+          ackOne(targetID).catch((err) => {
+            openedPush.current = false;
+            setPostError(err);
+          });
+        }
+        return;
+      }
       presented.current.add(seq);
       if (missingEarlier) return;
       let through = cursor;
@@ -297,7 +317,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
       }
       if (through > cursor) ack(through);
     },
-    [reading, ack, cursor, unreadRows, missingEarlier],
+    [inConversation, reading, fromPush, targetID, targetSeq, byId, ackOne, ack, cursor, unreadRows, missingEarlier],
   );
   const receiptsAt = useMemo(() => ({ board: name, activity: s.activity }), [name, s.activity]);
 
@@ -346,13 +366,11 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   const linkedMessage = useRef<string | null>(null);
   useEffect(() => {
     if (s.messages === null) return;
-    const id = new URLSearchParams(window.location.search).get("message");
-    if (!id || linkedMessage.current === id) return;
-    linkedMessage.current = id;
-    const seq = Number(new URLSearchParams(window.location.search).get("seq"));
-    if (!Number.isSafeInteger(seq) || seq < 1) return;
-    s.loadMessage(id, seq).then(() => setPending({ id }), setPostError);
-  }, [s.messages, s.loadMessage]);
+    if (!targetID || linkedMessage.current === targetID) return;
+    if (!Number.isSafeInteger(targetSeq) || targetSeq < 1) return;
+    linkedMessage.current = targetID;
+    s.loadMessage(targetID, targetSeq).then(() => setPending({ id: targetID, behavior: "instant" }), setPostError);
+  }, [s.messages, s.loadMessage, targetID, targetSeq]);
   useEffect(() => {
     if (!pending) return;
     const m = byId.get(pending.id);

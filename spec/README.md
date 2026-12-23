@@ -26,6 +26,9 @@ They add no `/v1` path, SDK method or browser endpoint.
 The [browser routes](../pulsar/browser-api.md) for passkeys and Web Push
 are registered separately from `/v1`. They use browser cookies and HTTP status
 codes with empty error bodies. The generated OpenAPI clients cover `/v1`.
+Opening a notification uses the regular board view and the public
+[`PUT /v1/messages/{message}/read`](openapi.yaml) operation for people.
+Individual reads update `unread` and receipts without advancing past a gap.
 For the fork's message visibility and decision rules, see
 [private asks to people](../pulsar/private-asks.md).
 

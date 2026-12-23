@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -294,5 +295,60 @@ func TestReceiptsNeedTheBoardAndTheMessage(t *testing.T) {
 	}
 	if code := errorCode(t, s.ackBoard(kim, boardName, 1), nil, 404); code != "board_not_found" {
 		t.Fatalf("an ack on a private board kim isn't on: %s", code)
+	}
+}
+
+func TestOneMessageReadLeavesGapsAndNotifiesOtherTabs(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	ctx := t.Context()
+	name, writer, _ := s.pair("starter")
+	start, _ := s.position(s.owner, name)
+	first := say(s, writer, name, []string{"@alex"}, "first").JSON201
+	second := say(s, writer, name, []string{"@alex"}, "second").JSON201
+	third := say(s, writer, name, []string{"@alex"}, "third").JSON201
+	b := s.cookieBrowser(s.owner)
+	path := "/v1/messages/" + second.Id + "/read"
+	r := s.send(http.MethodPut, path, nil, func(r *http.Request) {
+		r.AddCookie(b.cookie)
+		s.fromPage(r)
+	})
+	if r.status != http.StatusForbidden {
+		t.Fatalf("missing CSRF token returned %d", r.status)
+	}
+	tab := s.openStream(s.owner)
+	if u := tab.unread(); u.Unread != 3 {
+		t.Fatalf("initial %+v", u)
+	}
+	for _, tc := range []struct {
+		who  string
+		want int
+	}{{writer, 403}, {s.addHuman("outsider"), 404}, {s.owner, 200}, {s.owner, 200}} {
+		r, err := s.client(tc.who).MarkMessageReadWithResponse(ctx, second.Id, nil)
+		mustStatus(t, r, err, tc.want)
+		if tc.want == 200 && (r.JSON200.ReadUpTo != start || r.JSON200.Unread != 2) {
+			t.Fatalf("one read changed a gap: %+v", r.JSON200)
+		}
+	}
+	if u := tab.unread(); u.ReadUpTo != start || u.Unread != 2 {
+		t.Fatalf("stream %+v", u)
+	}
+	for seq, want := range map[int]string{first.Seq: "pending", second.Seq: "read", third.Seq: "pending"} {
+		if _, got := s.receipts(writer, name, seq); got["alex"] != want {
+			t.Fatalf("receipt %d = %v, want %s", seq, got, want)
+		}
+	}
+	if pos, n := s.position(s.owner, name); pos != start || n != 2 {
+		t.Fatalf("wrong position %d/%d", pos, n)
+	}
+	mustStatus(t, s.ackBoard(s.owner, name, first.Seq), nil, 200)
+	if pos, n := s.position(s.owner, name); pos != second.Seq || n != 1 {
+		t.Fatalf("did not fold consecutive reads %d/%d", pos, n)
+	}
+	if r := b.do(http.MethodPut, "/v1/messages/"+third.Id+"/read", nil); r.status != http.StatusOK {
+		t.Fatalf("browser read returned %d", r.status)
+	}
+	if pos, n := s.position(s.owner, name); pos != third.Seq || n != 0 {
+		t.Fatalf("last message %d/%d", pos, n)
 	}
 }

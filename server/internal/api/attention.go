@@ -25,6 +25,14 @@ func (h *handlers) AckBoard(ctx context.Context, req AckBoardRequestObject) (Ack
 	})
 }
 
+func (h *handlers) MarkMessageRead(ctx context.Context, req MarkMessageReadRequestObject) (MarkMessageReadResponseObject, error) {
+	pos, err := h.svc.MarkMessageRead(ctx, principal(ctx), req.Message)
+	if err != nil {
+		return nil, err
+	}
+	return MarkMessageRead200JSONResponse{Board: pos.Board, ReadUpTo: int(pos.Position.ReadUpTo), Unread: int(pos.Position.Unread)}, nil
+}
+
 type wireReceipt struct {
 	MidturnHint *string        `json:"midturn_hint,omitempty"`
 	Queued      *QueuedReceipt `json:"queued,omitempty"`

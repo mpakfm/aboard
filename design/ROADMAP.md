@@ -1,5 +1,11 @@
 # Roadmap
 
+### Web Push and reading one message (team fork)
+
+In progress. Show the sender and a short preview, open the exact row on a
+click and acknowledge only that message after it becomes visible (D229).
+Keep unread counts and read receipts consistent across devices.
+
 ### Web chat startup and read status (team fork)
 
 In progress. Show a waiting state before scripts arrive and name the recipient

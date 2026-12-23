@@ -37,7 +37,7 @@ export type Board = {
   visibility: Visibility;
   /** on_board is false for an open board the person sees but hasn't joined. */
   on_board: boolean;
-  /** read_up_to is how far the person has read the board; unread counts the messages after it they didn't send. Absent when they aren't on it. */
+  /** read_up_to is the contiguous position. Unread excludes own posts and individual reads. Both are absent off-board. */
   read_up_to?: number;
   unread?: number;
   /** needs_reply counts questions to this person without their own direct reply. */
@@ -608,11 +608,17 @@ export async function send<T>(method: "PUT" | "DELETE" | "POST", path: string, k
   throw await failure(resp);
 }
 
+export type ReadPosition = { board: string; read_up_to: number; unread: number };
+
+export function markMessageRead(message: string): Promise<ReadPosition> {
+  return send<ReadPosition>("PUT", `/v1/messages/${encodeURIComponent(message)}/read`);
+}
+
 /**
  * ackBoard moves the person's read position on a board forward to upTo, for what the
  * page showed them. It never moves back.
  */
-export function ackBoard(board: string, upTo: number): Promise<{ board: string; read_up_to: number; unread: number }> {
+export function ackBoard(board: string, upTo: number): Promise<ReadPosition> {
   return post(`/v1/boards/${encodeURIComponent(board)}/ack`, { up_to: upTo });
 }
 

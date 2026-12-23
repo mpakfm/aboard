@@ -2,8 +2,12 @@ package api_test
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -337,5 +341,71 @@ func TestLoginCodesAreNeverSavedForRepeats(t *testing.T) {
 	}
 	if codes[0] == codes[1] {
 		t.Fatal("the same Idempotency-Key gave the same login code twice")
+	}
+}
+
+// A legacy tab can renew a subscription without undoing an explicit privacy choice.
+func TestPushDevicePreviewPreference(t *testing.T) {
+	t.Parallel()
+	const origin = "https://team.example"
+	dir := t.TempDir()
+	s := newTestServer(t, func(o *api.Options) {
+		o.PublicOrigin, o.PushDir = origin, dir
+	})
+	post := func(path string, data any, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, origin+path, strings.NewReader(string(raw)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		if cookie != nil {
+			req.AddCookie(cookie)
+			req.Header.Set("X-Aboard-CSRF", csrf)
+		}
+		w := httptest.NewRecorder()
+		s.srv.Config.Handler.ServeHTTP(w, req)
+		return w
+	}
+	login := post("/v1/browser-sessions", map[string]string{"code": s.loginCode(s.owner)}, nil, "")
+	var session struct {
+		CSRF string `json:"csrf_token"`
+	}
+	if login.Code != 201 || json.Unmarshal(login.Body.Bytes(), &session) != nil || session.CSRF == "" {
+		t.Fatal("no browser session")
+	}
+	cookie := login.Result().Cookies()[0]
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const endpoint = "https://web.push.apple.com/synthetic"
+	sub := map[string]any{"endpoint": endpoint, "keys": map[string]string{
+		"p256dh": base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()),
+		"auth":   base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
+	}}
+	for _, tc := range []struct {
+		pref any
+		want bool
+	}{{nil, false}, {true, true}, {nil, true}, {false, false}} {
+		delete(sub, "hidePreview")
+		if tc.pref != nil {
+			sub["hidePreview"] = tc.pref
+		}
+		if w := post("/notify/device", sub, cookie, session.CSRF); w.Code != 204 {
+			t.Fatalf("binding device returned %d", w.Code)
+		}
+		var registry struct {
+			Devices map[string]struct{ HidePreview bool }
+		}
+		raw, err := fs.ReadFile(os.DirFS(dir), "push.json")
+		if err != nil || json.Unmarshal(raw, &registry) != nil {
+			t.Fatal("cannot read device registry")
+		}
+		if got, ok := registry.Devices[endpoint]; !ok || got.HidePreview != tc.want {
+			t.Errorf("after %v: got %t, want %t", tc.pref, got.HidePreview, tc.want)
+		}
 	}
 }

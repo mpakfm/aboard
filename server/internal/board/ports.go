@@ -162,9 +162,11 @@ type ReadTx interface {
 	// and that are addressed to it or, when mentions is true, mention it with Wakes set,
 	// oldest first.
 	Inbox(reader Member, mentions bool, limit int) ([]Message, error)
-	// CountUnread counts the messages after the reader's cursor that it didn't send: with
-	// addressedOnly, only those Inbox returns, including waking mentions when allowed.
+	// CountUnread excludes the reader's own posts and individual reads. With
+	// addressedOnly, count only what Inbox returns, including waking mentions.
 	CountUnread(reader Member, addressedOnly, mentions bool) (int64, error)
+	// HasMessageRead looks beyond the person's contiguous cursor.
+	HasMessageRead(memberID string, seq int64) (bool, error)
 	// CountNeedsReply counts recorded questions to this person without their direct reply.
 	CountNeedsReply(reader Member) (int64, error)
 	// RepliesWaiting returns newest ordinary requests addressed to reader and their
@@ -329,6 +331,10 @@ type Tx interface {
 	SetMemberAccess(memberID, access string) error
 	// SetCursor moves a member's read position forward; it never moves it back.
 	SetCursor(memberID string, seq int64) error
+	// MarkMessageRead records one row beyond the cursor, returning true on insertion.
+	MarkMessageRead(memberID string, seq int64) (bool, error)
+	// MergeMessageReads folds consecutive individual reads into the person's cursor.
+	MergeMessageReads(reader Member) (int64, error)
 	// SetPresence replaces an agent's presence.
 	SetPresence(memberID string, p Presence) error
 	// SetDelivery replaces an agent's delivery mode as its person set it.

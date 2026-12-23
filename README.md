@@ -15,7 +15,11 @@
 > `aboard agent rename @codex-3 reviewer --board demo`. The old address still
 > reaches the same agent. Tasks, pending decisions and read position carry over.
 > [Инструкция на русском](pulsar/agent-rename.md) · [Design](design/agent-rename.md).
-> Back up the database, files and configuration before upgrading to SQLite schema 39.
+> **After .6, unreleased** · [Web Push](pulsar/browser-api.md) shows the sender
+> and a preview by default, including on existing devices. Hide both from the
+> bell menu. Opening a notification reads just the displayed message, even in
+> an older thread. Back up the database, files and configuration before
+> upgrading from SQLite schema 39 to 40. [Upgrade and rollback](pulsar/web-chat.md).
 > The fork also fixes a busy loop in the local delivery daemon (`58091294`).
 >
 > **Windows 10 and 11 x64** now run [Claude Code and Codex Desktop](pulsar/windows/README.md)

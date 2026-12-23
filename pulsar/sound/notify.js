@@ -1,4 +1,4 @@
- let pushOn=false,restoreFailed=false;
+ let pushOn=false,hidePreview=false,restoreFailed=false;
  const modeKey=()=>pref()+':push';
  const supported=()=>('serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window);
  const panel=document.createElement('dialog');
@@ -7,27 +7,32 @@
  const style=document.createElement('style');style.textContent='#ab-notice-panel::backdrop{background:#0005}#ab-notice-panel button{display:block;width:100%;padding:11px 9px;border-radius:10px;border:1px solid var(--rule,GrayText);text-align:left;margin-top:8px;cursor:pointer;min-height:44px}#ab-notice-panel button[aria-pressed=true]{background:var(--selected,ButtonFace);font-weight:bold}#ab-notice-panel button[aria-pressed=true]::before{content:"✓ "}#ab-notice-panel [disabled]{opacity:.55}';document.head.append(style);
  function el(tag,caption){const v=document.createElement(tag);v.textContent=caption;panel.append(v);return v}
  const title=el('h2',text('Личные обращения','Direct messages'));title.id='ab-notice-heading';title.style.cssText='font-size:19px;font-weight:700';
- const hint=el('p',text('Сообщения вам и упоминания во всех комнатах. На экране блокировки текст и имя отправителя скрыты.','Messages to you and mentions in all rooms. Message text and sender stay hidden on the lock screen.'));hint.style.cssText='font-size:14px;line-height:1.45;margin:9px 0 15px';
- const pushBtn=el('button',text('Уведомления на экране блокировки','Notify even when locked'));
+ const hint=el('p',text('Сообщения вам и упоминания во всех комнатах. Имя и начало сообщения могут быть видны на экране блокировки.','Direct messages and mentions in all rooms. The sender and preview may appear on the lock screen.'));hint.style.cssText='font-size:14px;line-height:1.45;margin:9px 0 15px';
+ const pushBtn=el('button',text('Уведомления с текстом','Notifications with previews'));
+ const hiddenBtn=el('button',text('Скрывать имя и текст','Hide sender and message'));
  const soundBtn=el('button',text('Звук только в открытом приложении','Sound only while open'));
  const offBtn=el('button',text('Выключить','Turn off'));
  const info=el('p','');info.setAttribute('role','status');info.style.cssText='font-size:14px;line-height:1.45;margin-top:12px';
  const close=el('button',text('Закрыть','Close'));close.style.textAlign='center';close.onclick=()=>panel.close();
- const readyPush=()=>{try{return localStorage.getItem(modeKey())==='on'}catch{return false}};
+ const savedMode=()=>{try{return localStorage.getItem(modeKey())}catch{return null}};
+ const readyPush=()=>['on','hidden'].includes(savedMode());
  function mark(){
-  pushBtn.setAttribute('aria-pressed',String(pushOn));soundBtn.setAttribute('aria-pressed',String(enabled&&!pushOn));offBtn.setAttribute('aria-pressed',String(!enabled&&!pushOn));
+  pushBtn.setAttribute('aria-pressed',String(pushOn&&!hidePreview));
+  hiddenBtn.setAttribute('aria-pressed',String(pushOn&&hidePreview));
+  soundBtn.setAttribute('aria-pressed',String(enabled&&!pushOn));offBtn.setAttribute('aria-pressed',String(!enabled&&!pushOn));
   bell.setAttribute('aria-pressed',String(enabled||pushOn));bell.querySelector('.mute').style.display=enabled||pushOn?'none':'';
   bell.title=text('Настроить уведомления','Notification settings');bell.setAttribute('aria-label',bell.title);
  }
  async function registration(){await navigator.serviceWorker.register('/aboard-notify.js',{scope:'/'});return navigator.serviceWorker.ready}
- async function updateDevice(method,sub){
+ async function updateDevice(method,sub,hidden=false){
   const session=await get('/v1/me/browser-session');if(!me||session.person.id!==me.id)throw Error('session');
-  const r=await fetch('/notify/device',{method,credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/json','X-Aboard-CSRF':session.csrf_token},body:JSON.stringify(sub)});
+  const body=JSON.stringify(method==='POST'?{...sub.toJSON(),hidePreview:hidden}:sub);
+  const r=await fetch('/notify/device',{method,credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/json','X-Aboard-CSRF':session.csrf_token},body});
   if(!r.ok)throw Error('HTTP '+r.status)
  }
- function remember(push,sound){
-  pushOn=push;enabled=sound;restoreFailed=false;epoch++;pending.clear();
-  try{localStorage.setItem(modeKey(),push?'on':'off');localStorage.setItem(pref(),sound?'on':'off')}catch{}
+ function remember(push,sound,hidden=false){
+  pushOn=push;hidePreview=hidden;enabled=sound;restoreFailed=false;epoch++;pending.clear();
+  try{localStorage.setItem(modeKey(),push?(hidden?'hidden':'on'):'off');localStorage.setItem(pref(),sound?'on':'off')}catch{}
   draw();mark()
  }
  async function restore(){
@@ -35,19 +40,22 @@
   try{
    const reg=await registration(),sub=await reg.pushManager.getSubscription();
    if(!sub)throw Error();
-   await updateDevice('POST',sub);remember(true,false)
+   const hidden=savedMode()==='hidden';
+   await updateDevice('POST',sub,hidden);remember(true,false,hidden)
   }catch{restoreFailed=true}
  }
  let busy=false;
- function lock(flag){busy=flag;for(const b of [offBtn,pushBtn,soundBtn])b.disabled=flag}
+ function lock(flag){busy=flag;for(const b of [offBtn,pushBtn,hiddenBtn,soundBtn])b.disabled=flag}
  function status(){
   if(!supported())return text('Для фоновых уведомлений откройте приложение с главного экрана в поддерживаемом браузере.','For push, open the installed app in a supported browser.');
   if(Notification.permission==='denied')return text('Уведомления запрещены. Разрешите их для Aboard в настройках браузера и телефона.','Allow notifications for Aboard in your browser and system settings.');
-  if(restoreFailed)return text('Подписку нужно обновить. Нажмите первую кнопку.','Tap the first button to renew your subscription.');
+  if(restoreFailed)return text('Для обновления подписки выберите уведомления с текстом или без него.','To renew, choose notifications with or without previews.');
   return text('Громкость уведомлений на заблокированном экране задаёт телефон.','Lock screen alert volume is set by your device.')
  }
  bell.onclick=()=>{if(!me)return;if(!panel.isConnected)document.body.append(panel);mark();if(!busy)info.textContent=status();panel.showModal()};
- pushBtn.onclick=async()=>{
+ pushBtn.onclick=()=>enablePush(false);
+ hiddenBtn.onclick=()=>enablePush(true);
+ async function enablePush(hidden){
   if(!supported()||Notification.permission==='denied'){info.textContent=status();return}
   lock(true);info.textContent=text('Подключаем уведомления…','Setting up notifications…');
   try{
@@ -57,7 +65,7 @@
    const applicationServerKey=Uint8Array.from(atob(bin),ch=>ch.charCodeAt(0));
    let sub=await reg.pushManager.getSubscription();
    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey});
-   await updateDevice('POST',sub);remember(true,false);
+   await updateDevice('POST',sub,hidden);remember(true,false,hidden);
    info.textContent=text('Уведомления включены. Проверьте сигнал на телефоне.','Notifications on. Check your device for a test notification.');
    await reg.showNotification('Aboard',{body:text('Уведомления включены','Notifications enabled'),tag:'aboard-test',icon:'/icon-192.png',silent:false})
   }catch{info.textContent=text('Не удалось включить уведомления. Проверьте разрешения и соединение.','Unable to enable push. Check permissions and connection.')}finally{lock(false)}

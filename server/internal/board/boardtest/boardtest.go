@@ -55,6 +55,7 @@ func Run(t *testing.T, open func(t *testing.T) board.Store) {
 		{"InboxSkipsOwnAndAlreadyReadMessages", inboxSkipsOwnAndAlreadyReadMessages},
 		{"InboxHoldsMessagesThatMentionTheReader", inboxHoldsMessagesThatMentionTheReader},
 		{"CountUnreadCountsWhatInboxOrTheTimelineHasLeft", countUnreadCountsWhatInboxOrTheTimelineHasLeft},
+		{"IndividualReadsRespectGaps", individualReadsRespectGaps},
 		{"QuestionsUseRecordedRecipientsAndOnlyTheirDirectReply", questionsUseRecordedRecipientsAndOnlyTheirDirectReply},
 		{"RepliesWaitingUseRecordedRecipientsAndLatestRequests", repliesWaitingUseRecordedRecipientsAndLatestRequests},
 		{"MessageRecipientsRoundTrip", messageRecipientsRoundTrip},
@@ -1789,6 +1790,46 @@ func questionsUseRecordedRecipientsAndOnlyTheirDirectReply(t *testing.T, st boar
 		return tx.InsertMessage(board.Message{ID: "own_reply", BoardID: "brd_docs", Seq: 10, At: at, SenderID: c.alex.ID, To: []string{"all"}, ReplyTo: &questionID})
 	})
 	check(1)
+}
+
+func individualReadsRespectGaps(t *testing.T, st board.Store) {
+	person := newConversation(t, st).alex
+	// Messages 1 and 4 are the person's own. Open 5, then 2, then 3.
+	// No marker may cross the unread gap at 3. Reading 3 closes it.
+	for _, step := range []struct{ seq, through, unread int64 }{{5, 0, 2}, {2, 2, 1}, {3, 5, 0}} {
+		write(t, st, func(tx board.Tx) error {
+			if added, err := tx.MarkMessageRead(person.ID, step.seq); err != nil || !added {
+				t.Fatalf("read #%d: added %v, error %v", step.seq, added, err)
+			}
+			through, err := tx.MergeMessageReads(person)
+			if err != nil {
+				return err
+			}
+			if through != step.through {
+				t.Errorf("after #%d, got cursor %d, want %d", step.seq, through, step.through)
+			}
+			return nil
+		})
+		read(t, st, func(tx board.ReadTx) error {
+			got, err := tx.MemberByID(person.ID)
+			if err != nil {
+				return err
+			}
+			person = got
+			count, err := tx.CountUnread(person, false, false)
+			if err != nil {
+				return err
+			}
+			if count != step.unread || person.Cursor != step.through {
+				t.Errorf("after #%d, cursor %d and unread %d, want %d and %d", step.seq, person.Cursor, count, step.through, step.unread)
+			}
+			marked, err := tx.HasMessageRead(person.ID, 5)
+			if marked != (step.through < 5) {
+				t.Errorf("unexpected marker for #5 after #%d", step.seq)
+			}
+			return err
+		})
+	}
 }
 
 func countUnreadCountsWhatInboxOrTheTimelineHasLeft(t *testing.T, st board.Store) {

@@ -243,9 +243,11 @@ export function Timeline({
     const observer = new IntersectionObserver((observed) => {
       if (document.visibilityState !== "visible") return;
       for (const row of observed) {
-        if (row.isIntersecting) onSeen(Number((row.target as HTMLElement).dataset.seq));
+        if (row.isIntersecting && row.intersectionRect.height > 0 && row.intersectionRect.width > 0) {
+          onSeen(Number((row.target as HTMLElement).dataset.seq));
+        }
       }
-    }, { root: el });
+    }, { root: el, threshold: [0, 0.001] });
     const observe = () => {
       observer.disconnect();
       for (const row of el.querySelectorAll<HTMLElement>(".message[data-seq]")) observer.observe(row);
@@ -396,7 +398,8 @@ function useNow(): number {
 export function showMessage(id: string, behavior: ScrollBehavior = "smooth"): boolean {
   const el = document.querySelector<HTMLElement>(`[data-id="${id}"]`);
   if (!el) return false;
-  el.scrollIntoView({ behavior, block: "center" });
+  const viewport = el.closest(".timeline");
+  el.scrollIntoView({ behavior, block: viewport && el.offsetHeight > viewport.clientHeight ? "start" : "center" });
   el.classList.remove("flash");
   void el.offsetWidth;
   el.classList.add("flash");

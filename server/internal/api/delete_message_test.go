@@ -31,6 +31,7 @@ func TestDeleteMessage(t *testing.T) {
 			t.Fatal("incorrect deleted message", result.raw)
 		}
 	}
+	s.want(s.call("PUT", target+"/read", s.owner, nil, ""), 404, "message_not_found")
 	replay := post()
 	s.want(replay, 201, "")
 	if replay.body["deleted"] != true || strings.Contains(replay.raw, "wrong-room-unique") {

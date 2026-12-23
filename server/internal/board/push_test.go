@@ -25,12 +25,20 @@ func TestPushEligibility(t *testing.T) {
 		}
 		return m
 	}
-	can := func(m board.Message) bool { return w.svc.PushEligible(ctx, s.Session.ID, s.Person.ID, m) }
+	can := func(m board.Message) bool {
+		_, ok := w.svc.PreparePush(ctx, s.Session.ID, s.Person.ID, m.PushTarget())
+		return ok
+	}
 	direct := send(w.agent, "@alex", "direct")
 	if !can(direct) || !can(send(w.agent, "all", "hello @alex")) {
 		t.Fatal("missing directed notification")
 	}
-	if can(send(w.agent, "all", "general")) || can(send(w.owner, "all", "@alex own")) || w.svc.PushEligible(ctx, s.Session.ID, "wrong", direct) {
+	notice, ok := w.svc.PreparePush(ctx, s.Session.ID, s.Person.ID, board.Message{ID: direct.ID, BoardID: direct.BoardID, Recipients: direct.Recipients, Body: "stale"}.PushTarget())
+	if !ok || notice.Body != "direct" || notice.Board != w.board || notice.Sender == "" || notice.Seq != direct.Seq || notice.ID != direct.ID {
+		t.Fatalf("wrong notification %+v", notice)
+	}
+	_, wrong := w.svc.PreparePush(ctx, s.Session.ID, "wrong", direct.PushTarget())
+	if can(send(w.agent, "all", "general")) || can(send(w.owner, "all", "@alex own")) || wrong {
 		t.Fatal("false notification")
 	}
 	if _, err = w.svc.SignOut(ctx, w.auth(t, s.Token)); err != nil {
@@ -61,7 +69,10 @@ func TestPrivateAskPushOnlyWhileWaitingForItsAddressee(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	can := func(s board.StartedSession) bool { return w.svc.PushEligible(ctx, s.Session.ID, s.Person.ID, m) }
+	can := func(s board.StartedSession) bool {
+		_, ok := w.svc.PreparePush(ctx, s.Session.ID, s.Person.ID, m.PushTarget())
+		return ok
+	}
 	if !can(maya) || can(sam) || len(m.Mentions) != 0 {
 		t.Fatal("private mention changed push delivery")
 	}
@@ -90,7 +101,7 @@ func TestDeletedMessageDoesNotSendQueuedPush(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eligible := func() bool { return w.svc.PushEligible(ctx, s.Session.ID, s.Person.ID, m) }
+	eligible := func() bool { _, ok := w.svc.PreparePush(ctx, s.Session.ID, s.Person.ID, m.PushTarget()); return ok }
 	if !eligible() {
 		t.Fatal("missing direct notification")
 	}

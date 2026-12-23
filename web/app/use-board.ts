@@ -16,6 +16,8 @@ import {
   type MessagePage,
   type PresenceEvent,
   type ReplyPage,
+  type ReadPosition,
+  markMessageRead,
   ackBoard,
   follow,
   get,
@@ -72,6 +74,8 @@ export type BoardState = {
   replace: (m: Message) => void;
   /** ack marks the board read up to seq for the person: call it only for what they saw. */
   ack: (seq: number) => void;
+  /** ackOne acknowledges one displayed message without reading a gap above it. */
+  ackOne: (id: string) => Promise<void>;
   /**
    * markAllRead moves the person's read position on b to its newest message as the page
    * knows it now, so whatever arrives after the click stays unread.
@@ -455,6 +459,23 @@ export function useBoard(name: string, filter: Filter): BoardState {
 
   const refresh = useCallback(() => run(catchUp), [run, catchUp]);
 
+  // Every read shares the same ordering against other responses and the stream.
+  const applyPosition = useCallback((id: string, gen: number, r: ReadPosition) => {
+    progress.current.note(id, gen, r.read_up_to, r.unread);
+    const set = (b: Board) => (b.id === id ? progress.current.apply(b) : b);
+    setBoards((bs) => bs?.map(set) ?? bs);
+    setBoard((b) => (b ? set(b) : b));
+  }, []);
+
+  const ackOne = useCallback(async (message: string) => {
+    const gen = progress.current.next();
+    const r = await markMessageRead(message);
+    const id = boardId.current;
+    if (!live.current || !id || r.board !== name) return;
+    applyPosition(id, gen, r);
+    setActivity((n) => n + 1);
+  }, [name, applyPosition]);
+
   const ack = useCallback(
     (seq: number) => {
       if (seq <= acked.current || (board?.read_up_to ?? 0) >= seq) return;
@@ -465,10 +486,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
         // that arrived since is newer and stays.
         const id = boardId.current;
         if (!live.current || !id) return;
-        progress.current.note(id, gen, r.read_up_to, r.unread);
-        const set = (b: Board) => (b.id === id ? progress.current.apply(b) : b);
-        setBoards((bs) => bs?.map(set) ?? bs);
-        setBoard((b) => (b ? set(b) : b));
+        applyPosition(id, gen, r);
       }, (e) => {
         // A lost login is reported as for any other request; anything else is tried
         // again the next time something is seen.
@@ -476,7 +494,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
         acked.current = 0;
       });
     },
-    [name, board?.read_up_to],
+    [name, board?.read_up_to, applyPosition],
   );
 
   const markAllRead = useCallback(async (b: Board) => {
@@ -488,10 +506,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
     const gen = progress.current.next();
     const r = await ackBoard(b.name, upTo);
     if (!live.current) return;
-    progress.current.note(b.id, gen, r.read_up_to, r.unread);
-    const set = (x: Board) => (x.id === b.id ? progress.current.apply(x) : x);
-    setBoards((bs) => bs?.map(set) ?? bs);
-    setBoard((x) => (x ? set(x) : x));
+    applyPosition(b.id, gen, r);
     if (!here) return;
     // The page reads on from the new position: no divider above what was marked, and
     // every message after it loads live, so none is held back as unloaded.
@@ -499,7 +514,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
     setReadFrom((f) => Math.max(f ?? 0, r.read_up_to));
     setFirstUnread(0);
     setActivity((n) => n + 1);
-  }, []);
+  }, [applyPosition]);
 
   const known = useMemo(() => {
     const out = new Map<string, Message>();
@@ -561,6 +576,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
     refresh,
     replace: replaceMessage,
     ack,
+    ackOne,
     markAllRead,
     activity,
     readFrom,

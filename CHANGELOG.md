@@ -6,6 +6,31 @@ under `spec/`, each saying what changed, who is affected (CLI scripts, API clien
 delivery daemons, harness adapters) and whether it is additive. See the
 [release process](engineering/release.md).
 
+## Unreleased
+
+### Added
+
+- Web Push shows the sender and a short preview, including on previously
+  subscribed devices. The bell menu can hide both on this device. A click
+  opens the message in its board and thread. Only that displayed message
+  becomes read. Earlier unread messages and pending questions stay put.
+
+### Fixed
+
+- Scrolling back loads older unread pages. First unread reveals a hidden
+  reply. Open tabs follow reading on another device.
+
+### Contract changes
+
+- [OpenAPI](spec/openapi.yaml) adds `PUT /v1/messages/{message}/read`
+  for people. Existing board counts, unread stream updates and receipts
+  reflect individual reads, even when the contiguous cursor has not moved.
+  Existing CLI clients, agent inboxes and delivery daemons need no changes.
+- [Browser subscriptions](pulsar/browser-api.md) accept an optional
+  `hidePreview` flag. The worker accepts both old and new notifications.
+  Back up before upgrading to SQLite schema 40. [Rollback](pulsar/web-chat.md)
+  requires the previous database and server together.
+
 ## 0.1.7+mpakfm.6
 
 ### Added

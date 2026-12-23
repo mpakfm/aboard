@@ -3279,3 +3279,30 @@ test("reading elsewhere unblocks later visible messages in an already open tab",
   await expect(page.getByText("A message visible here")).toBeInViewport();
   await expect.poll(() => unreadOn(board)).toBe(0);
 });
+
+test("push opens an older folded reply and reads only that row across tabs", async ({ page }) => {
+  const { board: { name: board } } = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Push target", "--json"));
+  const say = (...args: string[]) => JSON.parse(aboard("say", "--as", "writer", "--board", board, ...args, "--json")).message;
+  const root = say("Archived discussion");
+  const reply = say("--reply", root.id, "--to", "@alex", "Exact push target");
+  const token = agentToken("writer", board);
+  for (let i = 0; i < 53; i++) await api(token, "POST", `/v1/boards/${board}/messages`, { body: "Another message " + i, to: ["all"] });
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  const badge = page.locator("nav [aria-current=page] .unread-count [aria-hidden]");
+  await expect(badge).toHaveText("55");
+  const app = await page.context().newPage();
+  await app.setViewportSize({ width: 390, height: 844 });
+  const href = `${base()}/?board=${board}&message=${reply.id}&seq=${reply.seq}`;
+  await app.goto(href);
+  await expect(app.getByText("Exact push target", { exact: true })).toBeVisible();
+  expect(unreadOn(board)).toBe(55);
+  await app.goto(href + "&from=push");
+  const target = app.locator(`[data-id="${reply.id}"]`);
+  await expect(target).toBeInViewport();
+  await expect(badge).toHaveText("54");
+  await expect(target.locator(".receipt-mark")).toHaveText("@alex · Read");
+  await app.reload();
+  await expect(target).toBeInViewport();
+  expect(unreadOn(board)).toBe(54);
+  await app.close();
+});

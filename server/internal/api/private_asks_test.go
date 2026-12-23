@@ -69,6 +69,11 @@ func TestPrivateHumanAsk(t *testing.T) {
 					}
 				}
 				check(true)
+				s.want(s.call("PUT", "/v1/messages/"+id+"/read", other, nil, ""), 404, "message_not_found")
+				s.want(s.call("PUT", "/v1/messages/"+id+"/read", s.owner, nil, ""), 200, "")
+				if waiting := jsonAt(get(s.owner, path).body, "asks_to_me", "blocking"); waiting != float64(1) {
+					t.Fatalf("reading a question must leave it waiting: %v", waiting)
+				}
 				s.want(s.call("PUT", "/v1/messages/"+id+"/reactions/check", other, nil, ""), 404, "message_not_found")
 				s.want(s.call("PUT", "/v1/messages/"+id+"/reactions/check", s.owner, nil, ""), 200, "")
 				s.want(post(author.token, map[string]any{"reply_to": id, "body": "PRIVATE-self", "answer": map[string]any{"option": 1}}), 403, "not_asked")
