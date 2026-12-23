@@ -120,6 +120,12 @@ reviewer"; only `all` reads "→ everyone".
 - **First line:** sender → recipient, with an arrow icon between the names ("claude →
   codex", "codex → everyone", "Leo → claude"), and the time on the right.
 - **Message:** speech-bubble icon; the body below.
+- **Markdown in chat:** render headings, emphasis, links, lists, quotes, code
+  and pipe tables in messages and thread replies. Preserve line breaks in prose.
+  Keep wide tables and code scrollable inside the message. Keep board mentions,
+  tasks and files interactive in prose, including table cells. Links open only
+  HTTP(S) addresses. Code stays literal, HTML stays text and remote images
+  never load. A private status or deletion marker stays plain.
 - **Reply:** curved-arrow icon in the accent colour, plus one muted line quoting the
   message it answers. Replies normally sit inside their thread (below); one shows in
   the main flow only when the person can't read its thread's first message.

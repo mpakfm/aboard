@@ -18,6 +18,7 @@ import { Header, Problem } from "./chrome";
 import { TaskBoard, TaskContext, TaskDetail, type WorkBy, WorkTasks, WorkTitle, useTasks } from "./task-ui";
 import { FilePanel, FilesView, useFiles } from "./files";
 import { Brief } from "./brief";
+import { messagePreview } from "./markdown";
 import { MessageDeletion } from "./delete-message";
 import { Composer } from "./composer";
 import { FilesContext } from "./attachments";
@@ -301,7 +302,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
     (m: Message) => {
       if (!m.reply_to) return null;
       const q = byId.get(m.reply_to);
-      return q ? `${q.sender === "self" ? "You" : q.from.name}: ${q.body}` : null;
+      return q ? `${q.sender === "self" ? "You" : q.from.name}: ${messagePreview(q.body)}` : null;
     },
     [byId],
   );

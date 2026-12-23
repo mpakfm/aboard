@@ -8,14 +8,12 @@ import { CornerDownLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { type Board, type Message, type MessagePage, type ReplyPage, ackBoard, get, post, repliesWaiting } from "./api";
-import { askSummary } from "./asks";
 import { Attachments } from "./attachments";
 import { Problem } from "./chrome";
 import { keyLabel, pressed, typing } from "./keys";
 import { Kbd } from "./keys-sheet";
 import { SenderMark } from "./agent-mark";
-import { plainInline } from "./brief";
-import { Markdown } from "./markdown";
+import { Markdown, messagePreview } from "./markdown";
 import { andList, identityOf, relativeTime } from "./words";
 
 /** repliesChanged is the event a sent reply raises, so every count of replies waiting reads again. */
@@ -68,7 +66,7 @@ export function ReplyRow({ m, board, age, selected, onRead }: { m: Message; boar
   return <li><button type="button" data-reply={m.id} onClick={onRead} aria-current={selected ? "true" : undefined} className={cn("grid min-h-14 w-full grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3 rounded-control px-2.5 py-3 text-left transition-colors duration-[140ms] ease-out hover:bg-hover active:bg-selected", selected && "bg-selected hover:bg-selected")}>
     <SenderMark name={m.from.name} kind={m.from.kind} harness={m.from.harness} identity={identityOf(`${m.from.kind}:${m.from.name}`)} className="mt-0.5 size-7" />
     <span className="flex min-w-0 flex-col">
-      <span className="flex min-w-0 items-baseline gap-3"><span className={cn("min-w-0 flex-1 truncate", selected && "font-bold")}>{plainInline(askSummary(m.body))}</span><span className="shrink-0 text-meta text-muted tabular-nums">{age}</span></span>
+      <span className="flex min-w-0 items-baseline gap-3"><span className={cn("min-w-0 flex-1 truncate", selected && "font-bold")}>{messagePreview(m.body)}</span><span className="shrink-0 text-meta text-muted tabular-nums">{age}</span></span>
       <span className="truncate text-meta text-muted">{board} · {whoWaits(m)}</span>
     </span>
   </button></li>;
@@ -125,7 +123,7 @@ export function ReplyDetail({ m, me, onBoard, boardTitle, boardHref, status, now
   return <article className="flex max-w-[640px] flex-col gap-5">
     <p className="text-meta text-muted"><a href={boardHref} onClick={onLeave} className="tap">{boardTitle}</a></p>
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><SenderMark name={m.from.name} kind={m.from.kind} harness={m.from.harness} identity={identityOf(`${m.from.kind}:${m.from.name}`)} /><strong>{m.from.name}</strong><span className="text-meta text-muted">{m.from.kind === "agent" && m.from.owner && `(${m.from.owner}'s agent) `}waits for your reply · {relativeTime(m.at, now)}</span>{status}</p>
-    <div className="flex flex-col gap-2"><Markdown text={m.body} className="reply-waiting-body text-now" /><Attachments board={board} files={m.files} /></div>
+    <div className="flex flex-col gap-2"><Markdown text={m.body} chat className="reply-waiting-body text-now" /><Attachments board={board} files={m.files} /></div>
     <form className="flex max-w-[640px] flex-col gap-2 rounded-control border border-field-border bg-surface p-2.5" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       <label htmlFor={`reply-${m.id}`} className="flex items-center gap-2 text-meta text-muted">Your reply, sent to {toWords}<Kbd>{keyLabel("reply")}</Kbd></label>
       <textarea id={`reply-${m.id}`} ref={box} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {

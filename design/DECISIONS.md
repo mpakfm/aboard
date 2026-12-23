@@ -1115,3 +1115,10 @@ author, time and file references. Exclude asks, answers and private discussions.
 Append a deletion event, replace the message body in the database view and
 withhold the old post payload on record reads. The original hash-linked history,
 backups and copies already delivered can still contain the text.
+
+**D228. Markdown in the conversation (team fork).**
+Render the source in the browser with the board's existing Markdown component.
+The same message may be read as a chat reply, a terminal transcript or part of
+an export. Keep the original text and the server's addressing decisions for
+all three. Render only known React elements. An author cannot load a tracking
+image or add HTML to another person's browser.

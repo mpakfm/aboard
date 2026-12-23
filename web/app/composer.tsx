@@ -20,6 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ApiError, type BoardFile, type Member, type MemberRef, type Message, post } from "./api";
 import { AttachButton, DraftChips, useDrafts } from "./attachments";
+import { messagePreview } from "./markdown";
 import { DropHint, useDrop } from "./files";
 import { type Candidate, type Query, candidates, knownTargets, mentionsIn, queryAt, segments, toSummary, toWords } from "./mentions";
 import { SenderMark } from "./agent-mark";
@@ -291,7 +292,7 @@ export function Composer({ board, members, roles, me, replyTo, replyDefault, ide
         <div className="mb-2 flex items-center gap-2 text-meta text-muted">
           <p className="min-w-0 flex-1 truncate">
             Replying to <strong className="text-ink">{replyTo.sender === "self" ? "your message" : replyTo.from.name}</strong>:{" "}
-            {replyTo.deleted ? "Message deleted" : replyClosed ? "Withdrawn" : replyTo.body}
+            {replyTo.deleted ? "Message deleted" : replyClosed ? "Withdrawn" : messagePreview(replyTo.body)}
           </p>
           <button
             type="button"

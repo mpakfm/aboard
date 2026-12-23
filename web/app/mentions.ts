@@ -94,6 +94,8 @@ export type Segment = { text: string; target?: string };
  * unchanged.
  */
 export function segments(text: string, known: Set<string>): Segment[] {
+  // Markdown passes each run of prose separately, including every table cell.
+  if (!known.size || !text.includes("@")) return text ? [{ text }] : [];
   const out: Segment[] = [];
   const skip = skipped(text);
   let last = 0;

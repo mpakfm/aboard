@@ -11,7 +11,8 @@ import { type AskList, type Board, type Me, type Member, type Message, type Repl
 import { Account } from "./account";
 import { AskAnswers, askChanged } from "./ask-ui";
 import { Attachments } from "./attachments";
-import { type BoardFacts, askSummary, attentionCount, orderedAsks, worthALook } from "./asks";
+import { type BoardFacts, attentionCount, orderedAsks, worthALook } from "./asks";
+import { Markdown, messagePreview } from "./markdown";
 import { Sheet, useBackEntry, useWide } from "./sheet";
 import { StatusWord, agentStatus, blocksOf } from "./status";
 import { Header, Problem } from "./chrome";
@@ -309,7 +310,7 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
     return <li key={m.id}><button type="button" data-ask={m.id} onClick={() => read(m)} aria-current={selected ? "true" : undefined} className={cn("grid min-h-14 w-full grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3 rounded-control px-2.5 py-3 text-left transition-colors duration-[140ms] ease-out hover:bg-hover active:bg-selected", selected && "bg-selected hover:bg-selected")}>
       <SenderMark name={m.from.name} kind={m.from.kind} harness={m.from.harness} identity={identityOf(`${m.from.kind}:${m.from.name}`)} className="mt-0.5 size-7" />
       <span className="flex min-w-0 flex-col">
-        <span className="flex min-w-0 items-baseline gap-3"><span className={cn("min-w-0 flex-1 truncate", selected && "font-bold")}>{askSummary(m.body)}</span><span className="shrink-0 text-meta text-muted tabular-nums">{age(m.at, now)}</span></span>
+        <span className="flex min-w-0 items-baseline gap-3"><span className={cn("min-w-0 flex-1 truncate", selected && "font-bold")}>{messagePreview(m.body)}</span><span className="shrink-0 text-meta text-muted tabular-nums">{age(m.at, now)}</span></span>
         <span className="truncate text-meta text-muted">{boardTitle(m.board)} · {m.from.name} · {ask.blocking ? "blocking" : `going with ${ask.going_with}${ask.going_at ? ` at ${clockTime(ask.going_at)}` : ""}`}</span>
       </span>
     </button></li>;
@@ -323,7 +324,6 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
     <h2 className={cn("glass glass-page z-[1] px-2.5 lg:sticky lg:top-0 pb-2 text-meta font-bold", first ? "pt-3" : "pt-7 text-muted")}>{title}</h2>
     <ul aria-label={title} className="flex flex-col gap-1">{list.map((i) => <OnboardingRow key={i.id} item={i} ob={ob} now={now} selected={wide && obItem?.id === i.id} onRead={() => readOb(i.id)} />)}</ul>
   </>;
-  const rest = current ? askDetail(current.body) : "";
   const moveKeys = <>
     <span className="inline-flex items-center gap-1.5 pointer-coarse:hidden"><Kbd>{keyLabel("next")}</Kbd><Kbd>{keyLabel("previous")}</Kbd>to move</span>
     <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-link hover:underline pointer-coarse:hidden" onClick={() => setKeysOpen(true)}><Kbd>{keyLabel("help")}</Kbd>All keys</button>
@@ -379,7 +379,7 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
             const status = askerStatus(current);
             return <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><SenderMark name={current.from.name} kind={current.from.kind} harness={current.from.harness} identity={identityOf(`${current.from.kind}:${current.from.name}`)} /><strong>{current.from.name}</strong><span className="text-meta text-muted">{current.from.owner && `(${current.from.owner}'s agent) `}asks you · {relativeTime(current.at, now)}</span>{status && <StatusWord status={status} dot className="asker-status" />}</p>;
           })()}
-          <div className="flex flex-col gap-2"><h2 className="text-headline font-bold break-words">{askSummary(current.body)}</h2>{rest && <p className="text-now whitespace-pre-wrap break-words">{rest}</p>}<Attachments board={current.board!} files={current.files} /></div>
+          <div className="flex flex-col gap-2"><Markdown text={current.body} chat headline className="text-now" /><Attachments board={current.board!} files={current.files} /></div>
           <AskAnswers message={current} board={current.board!} keyboard onAnswered={answered} />
           <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-meta text-muted">
             <a href={boardHref} onClick={leave} className="inline-flex min-h-11 items-center gap-1.5">Open on the board<CornerDownLeft className="size-3 pointer-coarse:hidden" aria-label="Enter" /></a>
@@ -398,10 +398,4 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
 function age(at: string, now: number): string {
   const words = relativeTime(at, now);
   return words === "just now" ? "now" : words.replace(/ ago$/, "");
-}
-
-/** askDetail is an ask's text after its first line, which the Inbox shows as its summary. */
-function askDetail(body: string): string {
-  const cut = body.indexOf("\n");
-  return cut < 0 ? "" : body.slice(cut + 1).trim();
 }

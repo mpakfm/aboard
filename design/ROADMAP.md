@@ -2,7 +2,7 @@
 
 ### Web chat (team fork, .6)
 
-Local release candidate. Show attention in the browser tab and the published agent description in the board. Let a person remove the text of their own unanswered message. See D227.
+Local release candidate. Show attention in the browser tab and the published agent description in the board. Let a person remove the text of their own unanswered message. Format Markdown in messages and replies. See D227 and D228.
 
 ### Windows connectors (team fork)
 

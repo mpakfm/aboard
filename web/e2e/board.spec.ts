@@ -924,6 +924,85 @@ test("a login an older page kept in storage moves into a cookie once", async ({ 
   await expect(page.locator(".board-row", { hasText: "Upgrade check" })).toBeVisible();
 });
 
+test("chat Markdown formats an existing report and a live reply without changing the source", async ({ page }) => {
+  const b = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--json")).board;
+  const note = join(home, "report.md");
+  writeFileSync(note, "# Source");
+  aboard("file", "put", note, "--name", "report.md", "--board", b.name, "--as", "writer");
+  const task = JSON.parse(aboard("task", "new", "--board", b.name, "--as", "writer", "--json", "Review the report")).task;
+  const text = [
+    "## План на день",
+    "**Проверка** до обеда",
+    "Вторая строка",
+    "• **Срок** завтра",
+    "• *Сводка* и ~~черновик~~",
+    "",
+    "| Приоритет | Задача | Следующий шаг |",
+    "|:---:|---|---|",
+    `| 🔴 | **${task.ref}** | @alex, открыть report.md |`,
+    "| 🟡 | `a\\|b` | [Описание](https://example.org/doc#one) |",
+    "",
+    "> Проверить вместе",
+    "```text",
+    "**literal** @alex [example](https://example.org/) report.md",
+    "```",
+  ].join("\n");
+  const root = JSON.parse(aboard("say", "--board", b.name, "--as", "writer", "--to", "@alex", "--json", text)).message;
+  await openLink(page, JSON.parse(aboard("open", "--board", b.name, "--json")).url);
+  await useOverlay(page);
+  const body = page.locator(`.message[data-id="${root.id}"] .body`);
+  await expect(body.getByRole("heading", { name: "План на день" })).toBeVisible();
+  await expect(body.locator("p").first()).toHaveText("Проверка до обеда\nВторая строка", { useInnerText: true });
+  await expect(body.locator("ul li strong")).toHaveText("Срок");
+  await expect(body.locator("em")).toHaveText("Сводка");
+  await expect(body.locator("del")).toHaveText("черновик");
+  await expect(body.locator("blockquote")).toHaveText("Проверить вместе");
+  await expect(body.locator("th")).toHaveText(["Приоритет", "Задача", "Следующий шаг"]);
+  await expect(body.locator("td").first()).toHaveCSS("text-align", "center");
+  await expect(body.locator("td strong button")).toHaveText(task.ref);
+  await expect(body.locator(".mention")).toHaveText("@alex");
+  await expect(body.locator(".file-link")).toHaveText("report.md");
+  await expect(body.locator("td code")).toHaveText("a|b");
+  await expect(body.locator("pre code")).toHaveText("**literal** @alex [example](https://example.org/) report.md");
+  await expect(body.locator("pre :is(a,button,strong)")).toHaveCount(0);
+  const link = body.getByRole("link", { name: "Описание" });
+  await expect(link).toHaveAttribute("href", "https://example.org/doc#one");
+  await expect(link).toHaveAttribute("rel", /noreferrer/);
+  const message = page.locator(`.message[data-id="${root.id}"]`);
+  await message.hover();
+  await message.locator(".reply-button").click();
+  await expect(page.locator(".composer")).toContainText("План на день");
+  await expect(page.locator(".composer")).not.toContainText("##");
+  await page.locator(".composer textarea").press("Escape");
+  const reply = [
+    "**Все готово**",
+    "3. Проверить",
+    "4. Завершить",
+    "",
+    "A | B | C | D | E | F | G | H | I",
+    "---|---|---|---|---|---|---|---|---",
+    "Один | Два | Три | Четыре | Пять | Шесть | Семь | Восемь | Девять",
+    "",
+    "[bad](javascript:alert) [local](file:///tmp/test) ![photo](https://example.org/pixel)",
+  ].join("\n");
+  await api(ownerKey(), "POST", `/v1/boards/${b.name}/messages`, { body: reply, reply_to: root.id });
+  const thread = page.locator(`[data-thread="${root.id}"]`);
+  const toggle = thread.locator(".thread-toggle");
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  const response = thread.locator(".reply .body");
+  await expect(response.locator("strong")).toHaveText("Все готово");
+  await expect(response.locator("ol")).toHaveAttribute("start", "3");
+  await expect(response.locator("img, a, script")).toHaveCount(0);
+  await expect(response).toContainText("[bad](javascript:alert)");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const table = response.getByRole("region").filter({ has: page.locator("table") });
+  await expect(table).toBeVisible();
+  await expect.poll(() => table.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+  expect(await page.locator(".timeline").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  const messages = await api(ownerKey(), "GET", `/v1/boards/${b.name}/messages`);
+  expect(messages.messages).toEqual(expect.arrayContaining([expect.objectContaining({ body: text }), expect.objectContaining({ body: reply })]));
+});
+
 test("a hostile message is shown as text and runs nothing", async ({ page }) => {
   const pair = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Hostile", "--json"));
   const board: string = pair.board.name;

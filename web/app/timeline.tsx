@@ -9,6 +9,7 @@ import { TaskChips, TaskLinks } from "./task-ui";
 import { asksForReply } from "./asks";
 import { AskAnswers } from "./ask-ui";
 import { Attachments, FileLinks } from "./attachments";
+import { Markdown } from "./markdown";
 
 import { ArrowDown, ArrowRight, ChevronRight, CircleQuestionMark, MessageSquare, Reply, Zap } from "lucide-react";
 import { DeleteButton } from "./delete-message";
@@ -612,9 +613,9 @@ function MessageEntry({
           </p>
         )}
         {grouped && lab?.MessageMeta && receipts && <lab.MessageMeta board={receipts.board} message={m} grouped />}
-        <p className={cn("body whitespace-pre-wrap break-words", !grouped && "mt-0.5", grouped && "pr-24 pointer-coarse:pr-0")}>
+        <div className={cn("body min-w-0 break-words", !grouped && "mt-0.5", grouped && "pr-24 pointer-coarse:pr-0")}>
           {m.deleted ? <span className="italic text-muted">Message deleted</span> : <Body m={m} mentions={mentions} />}
-        </p>
+        </div>
         <Attachments files={m.files} />
         {lab?.MessageFooter && receipts && <lab.MessageFooter board={receipts.board} message={m} />}
         {m.ask && receipts && <AskAnswers message={m} board={receipts.board} readOnly={!onReply} />}
@@ -782,12 +783,12 @@ function ThreadBlock({
 type Mentions = { onMention: (target: string) => void };
 
 /**
- * Body is a message's text as written, with each mention the server recorded when it
- * was posted marked as a button that shows the member or role in the board panel, and
- * each board file's path as a link that opens the file. The text stays text, never HTML.
+ * Body adds board actions to Markdown prose, including list items and table
+ * cells. Only mentions recorded at posting time can open a member or role.
  */
 function Body({ m, mentions }: { m: Message; mentions: Mentions }) {
-  return segments(m.body, mentionedTargets(m)).map((s, i) =>
+  const targets = mentionedTargets(m);
+  const prose = (text: string) => segments(text, targets).map((s, i) =>
     s.target ? (
       <button
         key={i}
@@ -807,6 +808,7 @@ function Body({ m, mentions }: { m: Message; mentions: Mentions }) {
       </Fragment>
     ),
   );
+  return <Markdown text={m.body} chat prose={prose} />;
 }
 
 function EventLine({ e, line, now, arrived }: { e: BoardEvent; line: string; now: number; arrived: boolean }) {

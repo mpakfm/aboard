@@ -86,11 +86,14 @@ test("a numbered timeline option sends its words and option as a real reply", as
 test("Inbox puts blocking asks first and accepts a numbered keyboard answer", async ({ page }) => {
   const board = "asks-keyboard";
   await openBoard(page, board);
-  const blocking = await makeAsk(board, "Which release do you want?");
+  const blocking = await makeAsk(board, "Which **release** do you want?\n\nBuild | Status\n---|---\nA | Ready");
   const going = await makeAsk(board, "I'll keep checking", { going_with: "keep checking", going_at: new Date(Date.now() + 3_600_000).toISOString() });
   await page.getByRole("link", { name: /^Inbox/ }).click();
   const choices = page.getByRole("group", { name: "Needs you asks" }).getByRole("button");
   await expect(choices.first()).toContainText("Which release do you want?");
+  const detail = page.getByRole("region", { name: "The selected ask" });
+  await expect(detail.getByRole("heading").locator("strong")).toHaveText("release");
+  await expect(detail.getByRole("cell", { name: "Ready" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Answer with option 2: Hold it", exact: true })).toBeVisible();
   await page.keyboard.press("2");
   await expect.poll(async () => (await currentAsk(blocking.id)).state).toBe("answered");

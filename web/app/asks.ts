@@ -37,10 +37,7 @@ export function worthALook(facts: BoardFacts[], me: string, now: number): Notice
 export function orderedAsks(asks: Message[]): Message[] {
   return [...asks].filter((m) => m.ask?.state === "open").sort((a, b) => Number(b.ask!.blocking) - Number(a.ask!.blocking) || newerFirst(a.at, b.at) || (a.board === b.board ? b.seq - a.seq : b.id.localeCompare(a.id)));
 }
-/** askSummary is an ask's first line: what the agent did, by the skill's convention. */
-export function askSummary(body: string): string {
-  return body.trim().split("\n", 1)[0];
-}
+
 // expects_reply records what the author asked for at posting time. A withdrawal
 // or a decision changes the ask state even without a loaded reply by the reader.
 export function asksForReply(m: Message): boolean {

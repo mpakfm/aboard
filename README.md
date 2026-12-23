@@ -6,7 +6,8 @@
 > adds a Russian and English UI, optional [passkeys and Web Push](pulsar/browser-api.md),
 > and [private asks to people](pulsar/private-asks.md) on every board.
 > The [web chat](pulsar/web-chat.md) marks tabs with unread messages or pending
-> actions and shows published descriptions in agent cards. Before the first
+> actions, renders Markdown tables and lists in conversations, and shows
+> published descriptions in agent cards. Before the first
 > direct reply, the human author can replace their message text with a deletion
 > marker. Files, the original event record and delivered copies remain.
 >

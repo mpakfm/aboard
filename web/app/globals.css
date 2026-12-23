@@ -253,3 +253,71 @@ dialog.finder::backdrop {
 .brief kbd {
   font-family: inherit;
 }
+
+/* Message text has to fit a thread inside a narrow timeline. Only the table
+   or the code block scrolls sideways. Keep short messages at normal chat size. */
+.chat-markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-markdown p {
+  white-space: pre-wrap;
+}
+.chat-markdown :is(h3, h4, h5) {
+  line-height: 1.35;
+  padding-top: 0;
+}
+.chat-markdown h4 {
+  font-size: 17px;
+}
+.chat-markdown h5 {
+  font-size: 15px;
+}
+.chat-markdown > * + :is(h3, h4, h5) {
+  margin-top: 0.6em;
+}
+.chat-markdown :is(strong, th) {
+  font-weight: 600;
+}
+.chat-markdown :is(pre, :not(pre) > code) {
+  background: var(--selected);
+}
+.chat-markdown pre {
+  max-width: 100%;
+  white-space: pre;
+}
+.chat-markdown :not(pre) > code {
+  padding: 0.08em 0.32em;
+  border-radius: 4px;
+}
+.chat-markdown [role="region"] {
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+}
+.chat-markdown table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
+}
+.chat-markdown :is(th, td) {
+  padding: 0.5rem 0.75rem;
+  border-width: 0 0 1px;
+}
+.chat-markdown th {
+  white-space: nowrap;
+}
+.chat-markdown tr:last-child td {
+  border-bottom: 0;
+}
+.chat-markdown tbody tr:hover {
+  background: var(--hover);
+}
+@media (max-width: 640px) {
+  .chat-markdown :is(th, td) {
+    padding: 0.4rem;
+  }
+  .chat-markdown th {
+    white-space: normal;
+  }
+}
