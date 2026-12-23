@@ -15,7 +15,11 @@ func TestPushEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	send := func(actor, to, body string) board.Message {
-		m, e := w.svc.PostMessage(ctx, w.auth(t, actor), w.board, board.NewMessage{To: []string{to}, Body: body})
+		p, e := w.svc.Authenticate(ctx, actor)
+		if e != nil {
+			t.Fatal(e)
+		}
+		m, e := w.svc.PostMessage(ctx, p, w.board, board.NewMessage{To: []string{to}, Body: body})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -67,5 +71,33 @@ func TestPrivateAskPushOnlyWhileWaitingForItsAddressee(t *testing.T) {
 	}
 	if can(maya) {
 		t.Fatal("queued push woke recipient after answer")
+	}
+}
+
+func TestDeletedMessageDoesNotSendQueuedPush(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	w := newTeamWorld(t)
+	code, err := w.svc.CreateLoginCode(ctx, w.maya)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := w.svc.StartBrowserSession(ctx, board.SessionStart{Code: code.Code})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := w.svc.PostMessage(ctx, w.sam, w.board, board.NewMessage{To: []string{"@maya"}, Body: "Wrong board"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eligible := func() bool { return w.svc.PushEligible(ctx, s.Session.ID, s.Person.ID, m) }
+	if !eligible() {
+		t.Fatal("missing direct notification")
+	}
+	if _, err := w.svc.DeleteMessage(ctx, w.sam, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if eligible() {
+		t.Fatal("queued push survived deletion")
 	}
 }

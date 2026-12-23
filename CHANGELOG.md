@@ -21,6 +21,8 @@ delivery daemons, harness adapters) and whether it is additive. See the
 
 ### Fixed
 
+- Web Push skips queued notifications for messages already deleted when
+  the server checks delivery.
 - When a launcher reports that Claude Code has stopped, the delivery daemon
   checks the registered process immediately. A quick `swarm up` can now start a
   new conversation if the saved one is missing. A late stop from an older
