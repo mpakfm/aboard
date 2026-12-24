@@ -3283,6 +3283,8 @@ test("first unread on a phone jumps across pages without reading the whole gap",
 });
 
 test("first unread reveals the collapsed reply holding the count without acknowledging hidden replies", async ({ page }) => {
+  // At this height the first reply is outside the viewport when pinned to the bottom.
+  await page.setViewportSize({ width: 1280, height: 720 });
   const { board: { name: board } } = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Hidden replies", "--json"));
   const say = (...args: string[]) => JSON.parse(aboard("say", "--as", "writer", "--board", board, ...args, "--json")).message;
   const first = say("First thread");

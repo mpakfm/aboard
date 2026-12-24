@@ -50,6 +50,8 @@ export type Entry =
   | { kind: "message"; seq: number; m: Message; thread?: Thread }
   | { kind: "event"; seq: number; e: BoardEvent; line: string };
 
+export type MessageTarget = { id: string; behavior?: ScrollBehavior };
+
 type Props = {
   entries: Entry[];
   /** dividerSeq is the first entry that is new since the person last looked. */
@@ -77,6 +79,9 @@ type Props = {
   onToggle: (root: string, open: boolean) => void;
   /** onShow scrolls to a message, opening its thread first if it is closed. */
   onShow: (id: string) => void;
+  /** A target stays pending until its row is mounted in this timeline. */
+  target: MessageTarget | null;
+  onShown: () => void;
   /** onSeen runs for each message row presented on screen. */
   onSeen: (seq: number) => void;
   /** receipts says where to read the receipts of the person's messages; null shows none. */
@@ -134,6 +139,8 @@ export function Timeline({
   me,
   onToggle,
   onShow,
+  target,
+  onShown,
   onSeen,
   receipts,
   stick,
@@ -214,6 +221,27 @@ export function Timeline({
       messages: messageCount,
     };
   }, [entries, newestSeq, messageCount, pin]);
+
+  // Opening a thread resizes the timeline. For an instant jump the final
+  // position is known here, before ResizeObserver can pin us back to the
+  // bottom. Animated jumps still report their position through onScroll.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !target || !el.clientHeight) return;
+    const row = el.querySelector<HTMLElement>(`[data-id="${CSS.escape(target.id)}"]`);
+    if (!row) return;
+    const behavior = target.behavior ?? "smooth";
+    row.scrollIntoView({ behavior, block: row.offsetHeight > el.clientHeight ? "start" : "center" });
+    if (behavior === "instant") {
+      pinned.current = null;
+      holdDivider.current = false;
+      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 1;
+    }
+    row.classList.remove("flash");
+    void row.offsetWidth;
+    row.classList.add("flash");
+    onShown();
+  }, [target, entries, onShown]);
 
   // At the bottom, stay there when the content grows after it was drawn (a receipt or a
   // reaction filling in) or the timeline changes height (the Jump strip, a resized window),
@@ -389,21 +417,6 @@ function useNow(): number {
     return () => clearInterval(t);
   }, []);
   return now;
-}
-
-/**
- * showMessage scrolls to a message and marks it briefly, as when following "answered
- * by". It returns false when the message isn't on the page, as inside a closed thread.
- */
-export function showMessage(id: string, behavior: ScrollBehavior = "smooth"): boolean {
-  const el = document.querySelector<HTMLElement>(`[data-id="${id}"]`);
-  if (!el) return false;
-  const viewport = el.closest(".timeline");
-  el.scrollIntoView({ behavior, block: viewport && el.offsetHeight > viewport.clientHeight ? "start" : "center" });
-  el.classList.remove("flash");
-  void el.offsetWidth;
-  el.classList.add("flash");
-  return true;
 }
 
 function NewDivider() {

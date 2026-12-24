@@ -34,7 +34,7 @@ import { Finder } from "./finder";
 import { Kbd, KeysSheet } from "./keys-sheet";
 import { keyLabel, pressed, typing } from "./keys";
 import { BoardNav, BoardPanel, type Reveal, useSidebarKeys } from "./sidebars";
-import { type Entry, type Thread, Timeline, showMessage } from "./timeline";
+import { type Entry, type Thread, Timeline, type MessageTarget } from "./timeline";
 import { threadsOf, useThreadPrefs } from "./threads";
 import { type Filter, filterActive, useBoard } from "./use-board";
 import { PairingLine } from "./pairing-line";
@@ -331,7 +331,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   );
 
   // Showing a message opens its thread first, then scrolls to it once it is on the page.
-  const [pending, setPending] = useState<{ id: string; behavior?: ScrollBehavior } | null>(null);
+  const [pending, setPending] = useState<MessageTarget | null>(null);
   const onShow = useCallback(
     (id: string, behavior?: ScrollBehavior) => {
       const m = byId.get(id);
@@ -340,9 +340,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
     },
     [byId, prefs],
   );
-  useEffect(() => {
-    if (pending && showMessage(pending.id, pending.behavior)) setPending(null);
-  }, [pending, entries]);
+  const onShown = useCallback(() => setPending(null), []);
 
   // Let the reader reach the row holding the count, including a reply in
   // a closed thread. Jumping only presents it; onSeen still decides the ack.
@@ -752,6 +750,8 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
                 me={me}
                 onToggle={onToggle}
                 onShow={onShow}
+                target={pending}
+                onShown={onShown}
                 onSeen={onSeen}
                 receipts={receiptsAt}
                 stick={stick}
