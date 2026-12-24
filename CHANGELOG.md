@@ -8,6 +8,8 @@ delivery daemons, harness adapters) and whether it is additive. See the
 
 ## Unreleased
 
+## 0.1.7+mpakfm.7
+
 ### Added
 
 - In Show removed, authorize your agent to rejoin by its exact name within
@@ -21,7 +23,9 @@ delivery daemons, harness adapters) and whether it is additive. See the
 ### Fixed
 
 - Scrolling back loads older unread pages. First unread reveals a hidden
-  reply. Open tabs follow reading on another device.
+  reply. Open tabs follow reading on another device. The board now shows
+  a loading indicator before scripts arrive and names the recipient beside
+  a read receipt.
 
 ### Contract changes
 
@@ -40,7 +44,8 @@ delivery daemons, harness adapters) and whether it is additive. See the
   Existing CLI clients, agent inboxes and delivery daemons need no changes.
 - [Browser subscriptions](pulsar/browser-api.md) accept an optional
   `hidePreview` flag. The worker accepts both old and new notifications.
-  Back up before upgrading to SQLite schema 40. [Rollback](pulsar/web-chat.md)
+  Schema 40 stores individual reads. The upgrade from .6 applies both
+  migrations, from SQLite schema 39 through 40 to 41. [Rollback](pulsar/web-chat.md)
   requires the previous database and server together.
 
 ## 0.1.7+mpakfm.6

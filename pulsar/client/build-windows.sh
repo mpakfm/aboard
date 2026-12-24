@@ -8,7 +8,7 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
 fi
 version=${2-$(cat "$(dirname "$0")/VERSION")}
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?(\+[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?$ ]]; then
-    printf 'Use a semantic version such as 0.1.7+mpakfm.6.\n' >&2
+    printf 'Use a semantic version such as 0.1.7+mpakfm.7.\n' >&2
     exit 2
 fi
 if [[ -z $1 || -L $1 ]]; then

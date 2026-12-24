@@ -2,18 +2,18 @@
 
 ### Restore your agent (team fork)
 
-Implemented locally. Authorize one named reconnect from Show removed, preserving
+**Team release 0.1.7+mpakfm.7.** Authorize one named reconnect from Show removed, preserving
 the same identity and history. See D230 and the [web guide](../pulsar/web-chat.md).
 
 ### Web Push and reading one message (team fork)
 
-In progress. Show the sender and a short preview, open the exact row on a
+**Team release 0.1.7+mpakfm.7.** Show the sender and a short preview, open the exact row on a
 click and acknowledge only that message after it becomes visible (D229).
 Keep unread counts and read receipts consistent across devices.
 
 ### Web chat startup and read status (team fork)
 
-In progress. Show a waiting state before scripts arrive and name the recipient
+**Team release 0.1.7+mpakfm.7.** Show a waiting state before scripts arrive and name the recipient
 beside a receipt. Scrolling back loads earlier unread pages. First unread opens
 the blocking row even inside a collapsed thread. Open tabs follow reading on
 another device. The [web chat](../pulsar/web-chat.md) keeps D194's contiguous
@@ -25,7 +25,7 @@ read rule and offers Mark all as read outside the collapsed mobile header.
 
 ### Windows connectors (team fork)
 
-**Preview, 0.1.7+mpakfm.6.** One [Windows ZIP](../pulsar/windows/install.md)
+**Preview, 0.1.7+mpakfm.7.** One [Windows ZIP](../pulsar/windows/install.md)
 for Claude Code and Codex Desktop. The [pilot results](../pulsar/windows/README.md#результаты-пилотов)
 cover native Windows 10 and 11, separate from the [two-thread fixture](../e2e/windows/README.md#codex).
 Open checks include delayed Claude wake, live Desktop routing and restart,

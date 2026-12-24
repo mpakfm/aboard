@@ -1,6 +1,6 @@
 # Поставка Windows x64
 
-Командный CLI `0.1.7+mpakfm.6`. Один и тот же проверенный архив подходит
+Командный CLI `0.1.7+mpakfm.7`. Один и тот же проверенный архив подходит
 для обоих приложений. [Инструкция для пользователя](install.md) входит в ZIP
 под именем `START-HERE.md`. [Матрица проверок](acceptance.md) разделяет
 опыт с приложениями и автоматические проверки.
@@ -24,7 +24,7 @@ python3 pulsar/client/pack-windows.py "$scratch/package" "$scratch/public"
 задачи CI, идентификатор в `BUILD.txt` с коммитом и `SHA256SUMS` с файлами.
 У артефакта Actions ограничен срок хранения. Для долговременной раздачи
 приложите к утверждённому GitHub Release те же ZIP и `.sha256`. Укажите сумму
-в описании. Тег команды `mpakfm-0.1.7.6` не запускает выпуск upstream `v*`.
+в описании. Тег команды `mpakfm-0.1.7.7` не запускает выпуск upstream `v*`.
 В Git попадают только исходники и документация.
 
 ## Размещение на сайте
@@ -34,8 +34,8 @@ python3 pulsar/client/pack-windows.py "$scratch/package" "$scratch/public"
 [`/client/*`](../client/routes.caddy) на домене сервиса.
 
 ```text
-/client/windows/mpakfm-0.1.7.6/aboard-windows-amd64.zip
-/client/windows/mpakfm-0.1.7.6/aboard-windows-amd64.zip.sha256
+/client/windows/mpakfm-0.1.7.7/aboard-windows-amd64.zip
+/client/windows/mpakfm-0.1.7.7/aboard-windows-amd64.zip.sha256
 ```
 
 1. Сверьте права и свободное место. Подготовьте новый каталог вне корня
