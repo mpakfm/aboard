@@ -14,17 +14,18 @@ import (
 // Replay identifies the data held by an immutable cached response. The adapter
 // supplies identifiers, never authority; the read transaction checks the caller again.
 type Replay struct {
-	FileWrite  bool
-	Tasks      bool
-	AddPeople  bool
-	Handle     string
-	Name       string
-	ID         string
-	MessageID  string
-	JoinCode   string
-	OwnSeat    bool
-	Lifecycle  string
-	DeleteDone bool
+	FileWrite      bool
+	Tasks          bool
+	AddPeople      bool
+	Handle         string
+	Name           string
+	ID             string
+	MessageID      string
+	ReplyDismissal bool
+	JoinCode       string
+	OwnSeat        bool
+	Lifecycle      string
+	DeleteDone     bool
 	// AgentRemoval is an agent removed from the board Name names (by name or id).
 	AgentRemoval bool
 	// PruneAll is a prune across the server, which only a server admin may see again.
@@ -166,6 +167,9 @@ func (s *Service) BoardReplay(ctx context.Context, p Principal, in Replay) (*Rea
 		}
 		if strings.HasPrefix(in.MessageID, "msg_") {
 			m, b, me, err := s.visibleMessage(tx, p, in.MessageID)
+			if err == nil && in.ReplyDismissal && !m.hasReplyReminder(me) {
+				return messageNotFound()
+			}
 			if err != nil || (m.Private == nil && !m.Deleted) {
 				return err
 			}

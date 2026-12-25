@@ -231,10 +231,11 @@ func needsReplyCountQuery(reader board.Member) (sqlText string, params []any) {
 	visible, args := visibleTo(reader, true)
 	query := `SELECT COUNT(*) FROM messages m
 		WHERE m.board_id = ? AND m.expects_reply AND m.ask_json = 'null' AND m.sender_id <> ?
+		AND NOT EXISTS (SELECT 1 FROM reply_dismissals d WHERE d.member_id = ? AND d.message_id = m.id)
 		AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)
 		AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = m.id AND r.sender_id = ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=r.id))
 		AND ` + visible
-	return query, append([]any{reader.BoardID, reader.ID, reader.ID, reader.ID}, args...)
+	return query, append([]any{reader.BoardID, reader.ID, reader.ID, reader.ID, reader.ID}, args...)
 }
 
 // CountNeedsReply uses recorded recipient ids so a reused name cannot inherit questions.
@@ -249,6 +250,7 @@ func (t *tx) CountNeedsReply(reader board.Member) (int64, error) {
 // addressed person has not answered, irrespective of their read position.
 func (t *tx) RepliesWaiting(reader board.Member, limit int) ([]board.Message, int64, error) {
 	where := `m.board_id = ? AND m.expects_reply AND m.ask_json = 'null'
+		AND NOT EXISTS (SELECT 1 FROM reply_dismissals d WHERE d.member_id = ? AND d.message_id = m.id)
 		AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)
 		AND NOT EXISTS (SELECT 1 FROM messages r
 			WHERE r.thread_root = COALESCE(m.thread_root, m.id) AND r.seq > m.seq AND r.sender_id = ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=r.id))
@@ -257,7 +259,7 @@ func (t *tx) RepliesWaiting(reader board.Member, limit int) ([]board.Message, in
 			AND newer.expects_reply AND newer.ask_json = 'null' AND newer.seq > m.seq
 			AND COALESCE(newer.thread_root, newer.id) = COALESCE(m.thread_root, m.id)
 			AND EXISTS (SELECT 1 FROM json_each(newer.recipients_json) WHERE value = ?))`
-	args := []any{reader.BoardID, reader.ID, reader.ID, reader.ID}
+	args := []any{reader.BoardID, reader.ID, reader.ID, reader.ID, reader.ID}
 	visible, params := visibleTo(reader, true)
 	where += " AND " + visible
 	args = append(args, params...)

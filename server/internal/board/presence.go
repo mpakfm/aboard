@@ -174,9 +174,15 @@ func (s *Service) presenceOn(ctx context.Context, boardIDs []string, p Principal
 			}
 			positions[id] = Position{}
 			if fields&positionField != 0 {
-				if positions[id], err = positionOf(tx, me, false); err != nil {
+				pos, err := positionOf(tx, me, false)
+				if err != nil {
 					return err
 				}
+				pos.ReplyRevision, err = tx.ReplyRevision(me.ID)
+				if err != nil {
+					return err
+				}
+				positions[id] = pos
 			}
 			if fields&(presenceField|receiptField) == 0 {
 				continue

@@ -389,6 +389,7 @@ func checkBoardReplay(ctx context.Context, svc *board.Service, method, path stri
 			in.MessageID = result.ID
 		}
 	case len(parts) >= 3 && parts[0] == "v1" && parts[1] == "messages":
+		in.ReplyDismissal = len(parts) == 4 && parts[3] == "reply-dismissal"
 		in.MessageID = parts[2]
 	case path == "/v1/me/inbox/ack" || path == "/v1/me/presence":
 		in.OwnSeat = true

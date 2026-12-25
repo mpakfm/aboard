@@ -143,11 +143,11 @@ go test -p 2 ./server/internal/{api,board,delivery,delivery/sqlitejournal}
 bash pulsar/build-ui.sh
 ```
 
-Скрипт проверяет обработчик Web Push, SHA-256 исходного модуля
-`1ljo6qcimmfrb.js`, восстановление подписки и ссылки в шапке.
+Для текущей ветки скрипт проверяет обработчик Web Push, SHA-256 исходного модуля
+`0wv4ksn_cctcc.js`, восстановление подписки и ссылки в шапке.
 Если модуль уже собран, можно передать абсолютный путь к нему первым
 аргументом. Результат в `pulsar/dist`. Прокси выбирает `ru.js` или `en.js`
-при запросе `/_next/static/chunks/1ljo6qcimmfrb.js` и отдаёт
+при запросе `/_next/static/chunks/0wv4ksn_cctcc.js` и отдаёт
 `manifest.webmanifest`. При обновлении upstream проверьте имя модуля,
 селекторы и точки вставки до изменения контрольной суммы.
 

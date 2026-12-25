@@ -174,6 +174,9 @@ type ReadTx interface {
 	// total before limit. Only the newest request per sender/thread remains, until
 	// a later thread reply from reader. Recorded recipient ids determine eligibility.
 	RepliesWaiting(reader Member, limit int) ([]Message, int64, error)
+	// DismissedReplies and ReplyRevision belong to this membership alone.
+	DismissedReplies(memberID string, messageIDs []string) (map[string]bool, error)
+	ReplyRevision(memberID string) (int64, error)
 	// MessageByID finds a message, with its sender and the seq of the message it replies to.
 	MessageByID(id string) (Message, error)
 	// MessagesBySeq returns the board's messages among seqs, keyed by seq.
@@ -336,6 +339,8 @@ type Tx interface {
 	SetCursor(memberID string, seq int64) error
 	// MarkMessageRead records one row beyond the cursor, returning true on insertion.
 	MarkMessageRead(memberID string, seq int64) (bool, error)
+	// DismissReply returns true only for the first dismissal by this member.
+	DismissReply(memberID, messageID string) (bool, error)
 	// MergeMessageReads folds consecutive individual reads into the person's cursor.
 	MergeMessageReads(reader Member) (int64, error)
 	// SetPresence replaces an agent's presence.

@@ -176,7 +176,7 @@ func streamEvents(u board.Update, ticked bool) []byte {
 		writeEvent(&buf, "read", readEvent{Board: rc.Board, BoardID: rc.BoardID, Agent: rc.Agent, MemberID: rc.MemberID, ReadUpTo: rc.Cursor})
 	}
 	for _, uc := range u.Unread {
-		writeEvent(&buf, "unread", unreadEvent{Board: uc.Board, BoardID: uc.BoardID, ReadUpTo: uc.Position.ReadUpTo, Unread: uc.Position.Unread})
+		writeEvent(&buf, "unread", unreadEvent{Board: uc.Board, BoardID: uc.BoardID, ReadUpTo: uc.Position.ReadUpTo, Unread: uc.Position.Unread, ReplyRevision: uc.Position.ReplyRevision})
 	}
 	if ticked {
 		buf.WriteString(": keepalive\n\n")

@@ -32,3 +32,22 @@ test('restore controls, removal reasons and audit events match the interface lan
     assert.ok(js.includes('aboard join --board '));
   }
 });
+
+test('reply reminders, the Now line and failures match the interface language', () => {
+  const bundle = (lang) => fs.readFileSync(path.join(__dirname, '../sound', lang + '.js'), 'utf8');
+  const ru = bundle('ru'), en = bundle('en');
+  for (const [source, translated] of [
+    ['Dismiss for me', 'Снять у меня'],
+    ['Only remove your reminder.', 'Убрать напоминание только у вас.'],
+    ['Could not dismiss this reminder.', 'Не удалось снять напоминание.'],
+    ['} asked you a question', '} ждёт вашего ответа'],
+    ['} waiting for your reply', '} без вашего ответа'],
+    ['} replied`', '} · есть ответ`'],
+    ['Answered by ${', 'Ответ от ${'],
+  ]) {
+    assert.ok(en.includes(source), source);
+    assert.ok(ru.includes(translated), translated);
+    assert.ok(!ru.includes(source), source);
+  }
+  assert.ok(ru.includes('вопрос вопроса вопросов'));
+});

@@ -7,7 +7,7 @@
 import { CornerDownLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { type Board, type Message, type MessagePage, type ReplyPage, ackBoard, get, post, repliesWaiting } from "./api";
+import { type Board, type Message, type MessagePage, type ReplyPage, ackBoard, get, post, repliesChanged, repliesWaiting } from "./api";
 import { Attachments } from "./attachments";
 import { Problem } from "./chrome";
 import { keyLabel, pressed, typing } from "./keys";
@@ -16,8 +16,7 @@ import { SenderMark } from "./agent-mark";
 import { Markdown, messagePreview } from "./markdown";
 import { andList, identityOf, relativeTime } from "./words";
 
-/** repliesChanged is the event a sent reply raises, so every count of replies waiting reads again. */
-export const repliesChanged = "aboard:replies-changed";
+import { DismissReply } from "./dismiss-reply";
 
 /** whoWaits names the sender and, for an agent, the person it works for. */
 export function whoWaits(m: Message): string {
@@ -76,7 +75,7 @@ export function ReplyRow({ m, board, age, selected, onRead }: { m: Message; boar
  * ReplyDetail shows a message waiting for a reply, whole, with a box to reply in place.
  * R moves to the box, the send key sends, and Escape leaves the box keeping the text.
  */
-export function ReplyDetail({ m, me, onBoard, boardTitle, boardHref, status, now, onLeave, onSent, keys }: { m: Message; me: string; onBoard: (name: string) => boolean; boardTitle: string; boardHref: string; status: ReactNode; now: number; onLeave: () => void; onSent: (reply: Message) => void; keys: ReactNode }) {
+export function ReplyDetail({ m, me, onBoard, boardTitle, boardHref, status, now, onLeave, onSent, onDismiss, keys }: { m: Message; me: string; onBoard: (name: string) => boolean; boardTitle: string; boardHref: string; status: ReactNode; now: number; onLeave: () => void; onSent: (reply: Message) => void; onDismiss: () => void; keys: ReactNode }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -132,6 +131,7 @@ export function ReplyDetail({ m, me, onBoard, boardTitle, boardHref, status, now
       }} rows={3} className="w-full resize-y rounded-control border border-field-border bg-surface px-2.5 py-1.5 text-ink" disabled={busy} />
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" disabled={busy || !text.trim()} className="inline-flex min-h-11 items-center gap-2 rounded-control border border-accent-strong bg-accent px-3.5 font-bold text-on-accent disabled:border-rule disabled:bg-selected disabled:text-muted">{busy ? "Sending…" : `Send to ${toWords}`}{!busy && <span aria-hidden className="font-normal opacity-80 pointer-coarse:hidden">{keyLabel("send")}</span>}</button>
+        <DismissReply message={m} disabled={busy || text.length > 0} onDismiss={onDismiss} />
         <span className="text-meta text-muted pointer-coarse:hidden">{keyLabel("leave")} leaves the box</span>
       </div>
     </form>

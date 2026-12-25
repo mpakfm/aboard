@@ -40,7 +40,7 @@ export type Board = {
   /** read_up_to is the contiguous position. Unread excludes own posts and individual reads. Both are absent off-board. */
   read_up_to?: number;
   unread?: number;
-  /** needs_reply counts questions to this person without their own direct reply. */
+  /** needs_reply excludes direct replies and reminders dismissed by this person. */
   needs_reply?: number | null;
   asks_to_me?: { blocking: number; going_with: number };
   /** lifecycle is archived for a read-only board; absent means active. */
@@ -96,7 +96,7 @@ export type Receipt = {
 export type Receipts = { board: string; seq: number; message_id: string; to: string[]; to_everyone: boolean; available: boolean; recipients: Receipt[] };
 
 /** UnreadEvent is the person's own read position and unread count on one of their boards. */
-export type UnreadEvent = { board: string; board_id?: string; read_up_to: number; unread: number };
+export type UnreadEvent = { reply_revision?: number; board: string; board_id?: string; read_up_to: number; unread: number };
 
 /** ReadEvent says one of the person's own agents acknowledged its messages up to read_up_to. */
 export type ReadEvent = { board: string; agent: string; read_up_to: number };
@@ -242,6 +242,7 @@ export type Message = {
   last_reply_at: string | null;
   urgent: boolean;
   expects_reply: boolean;
+  reply_dismissed?: boolean;
   sender: Sender;
   show_owner: boolean;
   /** reactions are the emoji on the message, in the set's order; empty when there are none. */
@@ -615,6 +616,13 @@ export async function send<T>(method: "PUT" | "DELETE" | "POST", path: string, k
   throw await failure(resp);
 }
 
+/** Local reply actions also refresh the current tab if its stream is offline. */
+export const repliesChanged = "aboard:replies-changed";
+
+export function dismissReply(message: string): Promise<{ dismissed: boolean }> {
+  return send("PUT", `/v1/messages/${encodeURIComponent(message)}/reply-dismissal`);
+}
+
 export type ReadPosition = { board: string; read_up_to: number; unread: number };
 
 export function markMessageRead(message: string): Promise<ReadPosition> {
@@ -663,6 +671,8 @@ export type StreamHandlers = {
   presence?: (p: PresenceEvent) => void;
   /** unread runs with the person's read position and unread count on a board, for each board when the stream opens and on every change. */
   unread?: (u: UnreadEvent) => void;
+  /** A personal dismissal changes no board head or read cursor. */
+  repliesChanged?: (board: string) => void;
   /** read runs when one of the person's own agents acknowledges its messages. */
   read?: (r: ReadEvent) => void;
   /**
@@ -682,6 +692,7 @@ export type StreamHandlers = {
  * again, so nothing is missed. It returns a function that stops.
  */
 export function follow(on: StreamHandlers): () => void {
+  const revisions = new Map<string, number>();
   const stopped = new AbortController();
   (async () => {
     for (let wait = 1000; !stopped.signal.aborted; wait = Math.min(wait * 2, 30_000)) {
@@ -710,7 +721,13 @@ export function follow(on: StreamHandlers): () => void {
             } else if (event === "presence") {
               on.presence?.(JSON.parse(data) as PresenceEvent);
             } else if (event === "unread") {
-              on.unread?.(JSON.parse(data) as UnreadEvent);
+              const u = JSON.parse(data) as UnreadEvent;
+              on.unread?.(u);
+              const id = u.board_id ?? u.board;
+              const revision = u.reply_revision ?? 0;
+              const previous = revisions.get(id);
+              revisions.set(id, revision);
+              if (previous !== undefined && previous !== revision) on.repliesChanged?.(u.board);
             } else if (event === "read") {
               on.read?.(JSON.parse(data) as ReadEvent);
             } else if (event === "board_unavailable") {

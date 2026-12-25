@@ -152,7 +152,9 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   const waiting = useMemo(() => {
     const ids = new Set<string>();
     for (const m of known) {
-      if (!asksForReply(m) || !s.toMe.has(m.id)) continue;
+      // An ordinary request carries its own recipient-specific flag even
+      // when the thread predates the most recent page addressed to me.
+      if (!asksForReply(m) || (m.reply_dismissed === undefined && !s.toMe.has(m.id))) continue;
       const replies = repliesTo.get(m.id) ?? [];
       const answered = m.to.includes("all") ? replies.length > 0 : replies.some((r) => r.sender === "self");
       if (!answered) ids.add(m.id);
@@ -245,7 +247,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
         roots.set(m.thread_root, null);
       }
     };
-    for (const m of s.shown ?? []) add(m);
+    for (const m of s.shown ?? []) add(byId.get(m.id) ?? m);
     for (const [id, only] of roots) {
       const root = byId.get(id);
       // A thread whose first message is still loading shows once it arrives.

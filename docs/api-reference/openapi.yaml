@@ -3295,6 +3295,37 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /v1/messages/{message}/reply-dismissal:
+    parameters:
+      - $ref: "#/components/parameters/MessageParam"
+    put:
+      tags: [messages]
+      operationId: dismissReply
+      summary: Dismiss your reminder without sending a reply
+      description: |
+        Person key or browser session only. For an ordinary expects_reply message
+        addressed to the caller's current membership at posting, remove only that
+        reminder from needs_reply and replies-waiting. Repeat calls have the same
+        effect. Reading, delivery, other recipients, later requests and the board
+        record are unchanged. Returns 404 for inaccessible, deleted, broadcast or
+        unaddressed messages, messages without a reply request and structured asks.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The caller has dismissed this reminder
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [dismissed]
+                properties:
+                  dismissed: { type: boolean }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /v1/messages/{message}/replies:
     parameters:
       - $ref: "#/components/parameters/MessageParam"
@@ -4267,7 +4298,8 @@ paths:
         An `unread` event is sent for each of the human's boards when the stream opens,
         and again whenever their own read position or unread count on it changes: a new
         message, or an acknowledgement from any of their tabs or machines; its `data` is
-        one `UnreadEvent`. It carries only the person's own position, never anyone else's.
+        one `UnreadEvent`. Dismissing a reply reminder also sends this event to the
+        person's streams with a new reply_revision, even if unread has not changed.
 
         The stream ends when the credential it was opened with stops working: within a
         second when its access key is revoked or its browser token is ended, and at once
@@ -4333,7 +4365,9 @@ paths:
         active boards. Structured asks remain in GET /v1/asks; broadcasts and messages
         without recorded recipient ids are not included. A reused name or a new
         membership never inherits an earlier membership's requests.
-        Only the addressed person's later reply in the thread clears a request,
+        A person can dismiss a request without answering. A dismissed request
+        stays out of this list and still supersedes any older request.
+        Only the addressed person's later reply in the thread answers a request,
         including replies to replies and replies made through any of their logins.
         Replies from other members do not clear it. For each original sender and
         thread, only their newest matching expects_reply message is the request.
@@ -6337,7 +6371,8 @@ components:
           minimum: 0
           description: |
             Questions addressed to this person's member id at posting that still need
-            their direct reply. Reading them, another recipient's reply, and replies
+            their direct reply, excluding reminders that person dismissed.
+            Reading them, another recipient's reply, and replies
             elsewhere in the thread do not answer them. Messages to everyone and to
             the person's agents do not count. Absent or null for agents and people off the board.
             Historical messages without recorded human recipients do not count.
@@ -7190,6 +7225,12 @@ components:
             was posted. Null when `reply_count` is 0.
         urgent: { type: boolean }
         expects_reply: { type: boolean }
+        reply_dismissed:
+          type: boolean
+          description: |
+            Present only for a person directly addressed by an ordinary reply
+            request. True if they dismissed their reminder. Independent of whether
+            they read or answered the message.
         sender:
           type: string
           enum: [owner, owner_agent, other_person, other_agent, self]
@@ -9067,6 +9108,12 @@ components:
         unread:
           type: integer
           minimum: 0
+        reply_revision:
+          type: integer
+          minimum: 0
+          description: |
+            Revision of this membership's private reply dismissals. Absent means
+            zero. On change, refresh reply reminders and board counts.
     EventPage:
       type: object
       required: [board, events, head_seq, next_after]

@@ -41,7 +41,7 @@ export function orderedAsks(asks: Message[]): Message[] {
 // expects_reply records what the author asked for at posting time. A withdrawal
 // or a decision changes the ask state even without a loaded reply by the reader.
 export function asksForReply(m: Message): boolean {
-  return m.expects_reply && (!m.ask || m.ask.state === "open");
+  return m.expects_reply && !m.reply_dismissed && (!m.ask || m.ask.state === "open");
 }
 
 export function askCount(board: Board): number {

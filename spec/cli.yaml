@@ -460,6 +460,7 @@ $defs:
       urgent: { $ref: openapi.yaml#/components/schemas/Message/properties/urgent }
       private_ask: { $ref: openapi.yaml#/components/schemas/Message/properties/private_ask }
       expects_reply: { $ref: openapi.yaml#/components/schemas/Message/properties/expects_reply }
+      reply_dismissed: { $ref: openapi.yaml#/components/schemas/Message/properties/reply_dismissed }
       sender: { $ref: openapi.yaml#/components/schemas/Message/properties/sender }
       show_owner: { $ref: openapi.yaml#/components/schemas/Message/properties/show_owner }
       redactions: { $ref: openapi.yaml#/components/schemas/Message/properties/redactions }

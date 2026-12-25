@@ -20,8 +20,9 @@ import (
 // unread. A person's count excludes their own messages and individual reads.
 // An agent's count is its unread inbox.
 type Position struct {
-	ReadUpTo int64
-	Unread   int64
+	ReplyRevision int64
+	ReadUpTo      int64
+	Unread        int64
 }
 
 // positionOf reads me's position on its board. Callers run it in the transaction that

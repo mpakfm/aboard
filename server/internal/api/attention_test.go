@@ -41,9 +41,10 @@ func (s *testServer) ackBoard(token, boardName string, upTo int) *api.AckBoardRe
 }
 
 type unreadEvent struct {
-	Board    string `json:"board"`
-	ReadUpTo int    `json:"read_up_to"`
-	Unread   int    `json:"unread"`
+	ReplyRevision int    `json:"reply_revision"`
+	Board         string `json:"board"`
+	ReadUpTo      int    `json:"read_up_to"`
+	Unread        int    `json:"unread"`
 }
 
 // unread returns the next unread event, failing if none comes in time.

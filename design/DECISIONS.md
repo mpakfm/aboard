@@ -1159,3 +1159,14 @@ the permission in the same transaction that replaces the credential,
 resets session state and appends agent.restored. No token goes through the
 restore button. Nothing replays the old session, reclaims tasks or grants
 a board owner control of another person's agents.
+
+**D231. A person can dismiss one reply reminder (team fork, refines D195).**
+
+A direct reply still answers the question. A recipient can also remove their
+own reminder without answering. A colleague's reply and the age of a question
+never make that choice for them. The reminder belongs to the membership and
+the message recorded at posting. It is private bookkeeping like a read position,
+independent of read receipts, and does not change the thread or its history.
+It affects the board count and the Inbox without bringing back an older
+request that a newer one replaced. A later question gets its own reminder.
+Structured decisions, broadcasts and agent delivery are outside this action.

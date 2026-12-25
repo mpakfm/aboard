@@ -177,6 +177,7 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
     refresh.current = load;
     load();
     const stop = follow({
+      repliesChanged: () => { loadReplies(); loadBoards(); },
       unread: (u) => {
         if (!live) return;
         const set = progress.unread(u);
@@ -284,7 +285,16 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
   const markRead = (b: Board) => { void ackBoard(b.name, b.head_seq).then(() => refresh.current(), setError); };
   const answered = (reply: Message) => { if (current) setSent({ to: `@${current.from.name}`, body: reply.body, at: Date.now() }); setPicked(null); setReading(false); refresh.current(); };
   // The sent line names whom the server sent the reply to.
-  const sentReply = (reply: Message) => { if (current) { setSent({ to: andList(reply.to.length > 0 ? reply.to : [`@${current.from.name}`]), body: reply.body, at: Date.now() }); setReplied((r) => [...r, current.id]); } setPicked(null); setReading(false); refresh.current(); };
+  const closeReply = () => {
+    if (current) setReplied((ids) => [...ids, current.id]);
+    setPicked(null);
+    setReading(false);
+    refresh.current();
+  };
+  const sentReply = (reply: Message) => {
+    if (current) setSent({ to: andList(reply.to.length > 0 ? reply.to : [`@${current.from.name}`]), body: reply.body, at: Date.now() });
+    closeReply();
+  };
   const read = (m: Message) => { setPicked(m.id); setObPicked(null); setAskChosen(true); setSent(null); if (!wide) { setReading(true); window.scrollTo({ top: 0 }); } };
   const readOb = (id: string) => { setObPicked(id); setAskChosen(false); setSent(null); if (!wide) { setReading(true); window.scrollTo({ top: 0 }); } };
   // The asker's status on its board, from the same facts Worth a look reads.
@@ -373,7 +383,7 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
       <section aria-label="The selected ask" className={cn("quiet-scroll px-4 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-8 lg:overflow-y-auto lg:px-10 lg:py-8", !wide && !phoneReading && "hidden")}>
         {wide && sentLine}
         {!wide && <button type="button" onClick={() => setReading(false)} className="inbox-back -ml-2.5 mb-2 inline-flex min-h-11 items-center gap-1.5 rounded-control px-2.5 text-link transition-colors duration-[140ms] ease-out hover:bg-hover"><ArrowLeft className="size-[18px]" strokeWidth={1.75} aria-hidden />Inbox</button>}
-        {obItem ? <OnboardingDetail key={obItem.id} item={obItem} ob={ob} now={now} onShowInvite={(id) => readOb(inviteItem(obGroups, id))} onDismiss={(id) => { setDismissed({ ...dismissed, [id]: true }); setReading(false); }} /> : current && !current.ask ? <ReplyDetail key={current.id} m={current} me={me} onBoard={(name) => onBoardOf(current.board, name)} boardTitle={boardTitle(current.board) ?? ""} boardHref={boardHref} status={senderStatus} now={now} onLeave={leave} onSent={sentReply} keys={moveKeys} /> : current ? <article className="flex max-w-[640px] flex-col gap-5" key={current.id}>
+        {obItem ? <OnboardingDetail key={obItem.id} item={obItem} ob={ob} now={now} onShowInvite={(id) => readOb(inviteItem(obGroups, id))} onDismiss={(id) => { setDismissed({ ...dismissed, [id]: true }); setReading(false); }} /> : current && !current.ask ? <ReplyDetail key={current.id} m={current} me={me} onBoard={(name) => onBoardOf(current.board, name)} boardTitle={boardTitle(current.board) ?? ""} boardHref={boardHref} status={senderStatus} now={now} onLeave={leave} onSent={sentReply} onDismiss={closeReply} keys={moveKeys} /> : current ? <article className="flex max-w-[640px] flex-col gap-5" key={current.id}>
           <p className="text-meta text-muted"><a href={boardHref} onClick={leave} className="tap">{boardTitle(current.board)}</a>{current.ask?.task && ` · ${current.ask.task.ref} ${current.ask.task.title}`}</p>
           {(() => {
             const status = askerStatus(current);

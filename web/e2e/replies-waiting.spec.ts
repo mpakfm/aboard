@@ -312,3 +312,47 @@ test("a reply in place with nothing else unread marks the board read through the
   const seen = await api<{ unread: number }>(ownerToken(), "GET", `/v1/boards/${board}`);
   expect(seen.unread).toBe(0);
 });
+
+test("dismissing a reply clears only that reminder across tabs without posting", async ({ page, context }) => {
+  const board = "replies-dismiss";
+  addBoard(board);
+  await signIn(page, board);
+  const first = await waitFor(board, "Is the review covered?");
+  await waitFor(board, "Is the handoff ready?");
+  const dismiss = (p: Page) => p.getByRole("button", { name: "Dismiss for me", exact: true });
+  const other = await context.newPage();
+  await other.goto(base() + "/?board=" + board);
+  await inbox(other).click();
+  const mine = replyRows(other).filter({ hasText: board });
+  await expect(mine).toHaveCount(2);
+  await expect(dismiss(page)).toHaveCount(2);
+  await expect(page.getByText("2 questions waiting for your reply", { exact: true })).toBeVisible();
+
+  // An unsuccessful write keeps the action and the count, and can be retried.
+  await page.route("**/messages/" + first.id + "/reply-dismissal", (route) => route.abort(), { times: 1 });
+  await dismiss(page).first().click();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not dismiss" })).toBeVisible();
+  await expect(dismiss(page)).toHaveCount(2);
+  await dismiss(page).first().click();
+  await expect(dismiss(page)).toHaveCount(1);
+  await expect(page.getByText("writer asked you a question", { exact: true })).toBeVisible();
+  await expect(mine).toHaveCount(1);
+  await expect(mine).toContainText("Is the handoff ready?");
+  await mine.click();
+  const box = other.locator("textarea[id^=reply-]");
+  await box.fill("Draft");
+  await expect(dismiss(other)).toBeDisabled();
+  await box.fill("");
+  await dismiss(other).click();
+  await expect(mine).toHaveCount(0);
+  await expect(dismiss(page)).toHaveCount(0);
+  await expect(page.getByText("writer asked you a question", { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("Is the review covered?", { exact: true })).toBeVisible();
+  await expect(dismiss(page)).toHaveCount(0);
+  const list = await api<{ messages: Msg[] }>(ownerToken(), "GET", "/v1/boards/" + board + "/messages");
+  expect(list.messages).toHaveLength(2);
+  await waitFor(board, "A new question");
+  await expect(dismiss(page)).toHaveCount(1);
+  await expect(mine).toHaveCount(1);
+});

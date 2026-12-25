@@ -8,6 +8,20 @@ delivery daemons, harness adapters) and whether it is additive. See the
 
 ## Unreleased
 
+### Added
+
+- Choose **Dismiss for me** in a conversation or the Inbox to remove your
+  own reminder without posting a reply. You can still reply later.
+
+### Contract changes
+
+- Additive for API clients. `PUT /v1/messages/{message}/reply-dismissal`
+  removes a single ordinary request from the person's board count and Inbox.
+  `Message.reply_dismissed` and `UnreadEvent.reply_revision` are optional.
+  CLI JSON can include `reply_dismissed` in the person's message view.
+  No board event or change to agent delivery. SQLite schema 42 requires a
+  backup before upgrading. An older server needs the pre-upgrade database.
+
 ## 0.1.7+mpakfm.7.2
 
 ### Added

@@ -77,6 +77,7 @@ export default function BoardList({ onSignOut }: { onSignOut: () => void }) {
       },
       // A board may have gone: read the list again rather than trust the hint.
       unavailable: () => void load(),
+      repliesChanged: () => void load(),
       unread: (u) => {
         if (!live) return;
         const set = progress.unread(u);

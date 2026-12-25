@@ -7,6 +7,7 @@
 import { lab } from "aboard-lab";
 import { TaskChips, TaskLinks } from "./task-ui";
 import { asksForReply } from "./asks";
+import { DismissReply } from "./dismiss-reply";
 import { AskAnswers } from "./ask-ui";
 import { Attachments, FileLinks } from "./attachments";
 import { Markdown } from "./markdown";
@@ -101,7 +102,7 @@ const groupWindow = 5 * 60_000;
 
 /** standsAlone is true for messages that keep their own header and outline. */
 function standsAlone(m: Message): boolean {
-  return m.urgent || m.expects_reply || !!m.private_ask;
+  return m.urgent || (m.expects_reply && !m.reply_dismissed) || !!m.private_ask;
 }
 
 /** continues says whether b is shown under a's header. A thread below a ends the group. */
@@ -648,7 +649,10 @@ function MessageEntry({
         {waiting && (
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-box bg-attention px-3.5 py-2.5 text-on-accent">
             <p>{m.from.name} is waiting for your reply.</p>
-            {onReply && <Button variant="onAccent" onClick={onReply}>Reply</Button>}
+            <div className="flex flex-wrap items-center gap-2">
+              <DismissReply key={m.id} message={m} />
+              {onReply && <Button variant="onAccent" onClick={onReply}>Reply</Button>}
+            </div>
           </div>
         )}
       </div>
@@ -751,7 +755,10 @@ function ThreadBlock({
       {!open && thread.waiting && (
         <div className="mt-1 flex flex-wrap items-center justify-between gap-3 rounded-box bg-attention px-3.5 py-2.5 text-on-accent">
           <p>{thread.waiting.from.name} is waiting for your reply in this thread.</p>
-          {onReply && <Button variant="onAccent" onClick={() => onReply(thread.waiting!)}>Reply</Button>}
+          <div className="flex flex-wrap items-center gap-2">
+            <DismissReply key={thread.waiting.id} message={thread.waiting} />
+            {onReply && <Button variant="onAccent" onClick={() => onReply(thread.waiting!)}>Reply</Button>}
+          </div>
         </div>
       )}
       {open && (

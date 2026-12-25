@@ -9,10 +9,11 @@ import (
 
 // unreadEvent is the data of one `unread` event, the UnreadEvent schema.
 type unreadEvent struct {
-	Board    string `json:"board"`
-	BoardID  string `json:"board_id"`
-	ReadUpTo int64  `json:"read_up_to"`
-	Unread   int64  `json:"unread"`
+	ReplyRevision int64  `json:"reply_revision,omitempty"`
+	Board         string `json:"board"`
+	BoardID       string `json:"board_id"`
+	ReadUpTo      int64  `json:"read_up_to"`
+	Unread        int64  `json:"unread"`
 }
 
 func (h *handlers) AckBoard(ctx context.Context, req AckBoardRequestObject) (AckBoardResponseObject, error) {

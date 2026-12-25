@@ -18,6 +18,7 @@ import {
   type ReplyPage,
   type ReadPosition,
   markMessageRead,
+  repliesChanged,
   ackBoard,
   follow,
   get,
@@ -112,6 +113,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
   const [events, setEvents] = useState<BoardEvent[]>([]);
   const [record, setRecord] = useState<RecordCheck>({ state: "checking" });
   const [toMe, setToMe] = useState<Set<string>>(new Set());
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [error, setError] = useState<unknown>(null);
   const [gone, setGone] = useState(false);
   // boardId is the id of the board on screen, as last read, to match board_unavailable hints.
@@ -227,14 +229,41 @@ export function useBoard(name: string, filter: Filter): BoardState {
     [path],
   );
 
+  // Dismissals are permanent for a message and membership. A slow page
+  // requested before a dismissal must not put its reminder back.
+  const noteDismissals = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    setDismissed((prev) => ids.every((id) => prev.has(id)) ? prev : new Set([...prev, ...ids]));
+  }, []);
+
+  const readMine = useCallback(async (refreshOlder = false) => {
+    const mine = await get<MessagePage>(`${path}/messages`, { to_me: true, newest: true, limit: PAGE });
+    if (!live.current) return;
+    setToMe(new Set(mine.messages.map((m) => m.id)));
+    noteDismissals(mine.messages.filter((m) => m.reply_dismissed).map((m) => m.id));
+
+    // On a private stream update, also refresh questions in loaded older
+    // threads. Jump to the affected pages without walking the history.
+    if (!refreshOlder) return;
+    let before = mine.prev_before;
+    for (const m of [...knownRef.current].reverse()) {
+      if (!live.current || before === null) break;
+      if (m.seq >= before || m.reply_dismissed !== false) continue;
+      const page = await get<MessagePage>(`${path}/messages`, { to_me: true, newest: true, before: m.seq + 1, limit: PAGE });
+      if (!live.current) return;
+      noteDismissals(page.messages.filter((x) => x.reply_dismissed).map((x) => x.id));
+      before = page.prev_before;
+    }
+  }, [path, noteDismissals]);
+
   const catchUp = useCallback(async () => {
     const gen = progress.current.next();
     const asked = ++tick.current;
-    const [b, m, mine, who] = await Promise.all([
+    const [b, m, who] = await Promise.all([
       get<Board>(path),
       get<{ members: Member[] }>(`${path}/members`),
-      get<MessagePage>(`${path}/messages`, { to_me: true, newest: true, limit: PAGE }),
       get<Me>("/v1/me"),
+      readMine(),
     ]);
     if (!live.current) return;
     setBoard(progress.current.board(b, gen));
@@ -247,7 +276,6 @@ export function useBoard(name: string, filter: Filter): BoardState {
       }),
     );
     setMe(who);
-    setToMe(new Set(mine.messages.map((x) => x.id)));
 
     const append = (set: typeof setBase) => (ms: Message[]) =>
       set((p) => ({ prevBefore: p?.prevBefore ?? null, messages: [...(p?.messages ?? []), ...ms.filter((x) => !p?.messages.some((s) => s.id === x.id))] }));
@@ -326,7 +354,7 @@ export function useBoard(name: string, filter: Filter): BoardState {
         setExtra(remove);
       }
     }
-  }, [path, readAfter, replaceMessage]);
+  }, [path, readAfter, readMine, replaceMessage]);
 
   useEffect(() => {
     live.current = true;
@@ -352,7 +380,18 @@ export function useBoard(name: string, filter: Filter): BoardState {
     });
     reloadBoards();
     run(catchUp);
+    const onDismissed = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (!id) return;
+      noteDismissals([id]);
+      reloadBoards();
+    };
+    window.addEventListener(repliesChanged, onDismissed);
     const stop = follow({
+      repliesChanged: (b) => {
+        if (b === name) run(() => readMine(true));
+        reloadBoards();
+      },
       head: (b, seq) => {
         heads.current.set(b, Math.max(heads.current.get(b) ?? 0, seq));
         if (b === name) {
@@ -407,9 +446,10 @@ export function useBoard(name: string, filter: Filter): BoardState {
     });
     return () => {
       live.current = false;
+      window.removeEventListener(repliesChanged, onDismissed);
       stop();
     };
-  }, [path, name, run, catchUp, reloadBoards]);
+  }, [path, name, run, catchUp, noteDismissals, readMine, reloadBoards]);
 
   // A new filter starts from its newest matches; no filter shows the timeline itself.
   useEffect(() => {
@@ -518,9 +558,11 @@ export function useBoard(name: string, filter: Filter): BoardState {
 
   const known = useMemo(() => {
     const out = new Map<string, Message>();
-    for (const m of [...extra, ...(base?.messages ?? []), ...(filtered?.messages ?? [])]) out.set(m.id, m);
+    for (const m of [...extra, ...(base?.messages ?? []), ...(filtered?.messages ?? [])]) {
+      out.set(m.id, dismissed.has(m.id) ? { ...m, reply_dismissed: true } : m);
+    }
     return [...out.values()].sort((a, b) => a.seq - b.seq);
-  }, [extra, base, filtered]);
+  }, [extra, base, filtered, dismissed]);
   knownRef.current = known;
 
   // A reply whose thread starts before what is loaded brings its whole thread in, so the

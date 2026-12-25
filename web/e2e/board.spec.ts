@@ -3346,3 +3346,87 @@ test("push opens an older folded reply and reads only that row across tabs", asy
   expect(unreadOn(board)).toBe(54);
   await app.close();
 });
+
+test("dismiss my group question after a colleague answers without affecting other reminders", async ({ page }) => {
+  const b = await newBoard("Question check");
+  const path = "/v1/boards/" + b.name;
+  const author = ownerKey();
+  const me = await person("reader-one");
+  const peer = await person("reader-two");
+  for (const handle of ["reader-one", "reader-two"]) await api(author, "POST", path + "/people", { handle });
+  const ask = (body: string) => api(author, "POST", path + "/messages", {
+    body, expects_reply: true, to: ["@reader-one", "@reader-two"],
+  });
+  const first = await ask("Who has reviewed this?");
+  await api(peer, "POST", path + "/messages", { body: "Already reviewed.", reply_to: first.id });
+  const next = await ask("Can someone send the notes?");
+  await api(me, "POST", path + "/ack", { up_to: next.seq });
+  await page.goto(base() + "/");
+  await page.getByLabel("Access key").fill(me);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^You are reader-one/ })).toBeVisible();
+  await page.goto(base() + "/?board=" + b.name);
+  const ru = await useOverlay(page) === "ru";
+  const label = ru ? "Снять у меня" : "Dismiss for me";
+  const row = page.locator(`.message[data-id="${first.id}"]`);
+  const second = page.locator(`.message[data-id="${next.id}"]`);
+  const count = async (n: number) => {
+    await expect(page).toHaveTitle(n ? `(${n}) aboard` : "aboard");
+    for (const icon of [page.locator(".inbox-count"), page.locator(".needs-reply-count [aria-hidden]")]) {
+      if (n) await expect(icon).toHaveText(String(n));
+      else await expect(icon).toHaveCount(0);
+    }
+  };
+  await count(2);
+  await expect(page.locator(".now")).toContainText(ru ? "2 вопроса без вашего ответа" : "2 questions waiting for your reply");
+  await expect(row).toContainText(ru ? "reader-two · есть ответ" : "reader-two replied");
+  await row.getByRole("button", { name: label }).click();
+  await count(1);
+  await expect(row.locator(".bg-attention")).toHaveCount(0);
+  await expect(page.locator(".now")).toContainText(ru ? "alex ждёт вашего ответа" : "alex asked you a question");
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect(second.getByRole("button", { name: label })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await second.getByRole("button", { name: label }).click();
+  await expect(second.locator(".bg-attention")).toHaveCount(0);
+  await expect(second).not.toContainText(ru ? "Ждёт ответа" : "Asks for a reply");
+  await expect(second.locator(".reply-button")).toHaveCount(1);
+  await expect(row.locator(".answered")).toContainText("reader-two");
+  await expect(page).toHaveTitle("aboard");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await count(0);
+  await expect(page.locator(".now")).not.toContainText(ru ? "ждёт вашего ответа" : "asked you a question");
+  expect((await api(peer, "GET", path)).needs_reply).toBe(1);
+});
+
+test("dismissing an older request inside a folded thread refreshes a second tab", async ({ page, context }) => {
+  const b = await newBoard("Older request");
+  const path = "/v1/boards/" + b.name;
+  const author = ownerKey();
+  const me = await person("reader-old");
+  await api(author, "POST", path + "/people", { handle: "reader-old" });
+  const post = (body: string, extra = {}) => api(author, "POST", path + "/messages", { to: ["@reader-old"], body, ...extra });
+  const root = await post("Original discussion");
+  const question = await post("Have we covered this?", { reply_to: root.id, expects_reply: true });
+  for (let i = 0; i < 51; i++) await post("Later note " + i);
+  await page.goto(base() + "/");
+  await page.getByLabel("Access key").fill(me);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^You are reader-old/ })).toBeVisible();
+  const second = await context.newPage();
+  const link = `${base()}/?board=${b.name}&message=${question.id}&seq=${question.seq}`;
+  for (const p of [page, second]) {
+    await p.goto(link);
+    await expect(p.getByText("Have we covered this?", { exact: true })).toBeVisible();
+    await expect(p.getByRole("button", { name: "Dismiss for me" })).toBeVisible();
+  }
+  const thread = page.locator(`[data-thread="${root.id}"]`);
+  await thread.locator(".thread-toggle").click();
+  await expect(thread).toContainText("is waiting for your reply in this thread");
+  await thread.getByRole("button", { name: "Dismiss for me" }).click();
+  for (const p of [page, second]) {
+    await expect(p.getByRole("button", { name: "Dismiss for me" })).toHaveCount(0);
+    await expect(p.locator(".now")).not.toContainText("asked you a question");
+    await expect(p.locator(".needs-reply-count")).toHaveCount(0);
+  }
+});

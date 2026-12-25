@@ -128,6 +128,7 @@ type wireMessage struct {
 	LastReplyAt         *string           `json:"last_reply_at"`
 	Urgent              bool              `json:"urgent"`
 	ExpectsReply        bool              `json:"expects_reply"`
+	ReplyDismissed      *bool             `json:"reply_dismissed,omitempty"`
 	Sender              string            `json:"sender"`
 	ShowOwner           bool              `json:"show_owner"`
 	Trust               string            `json:"trust"`
@@ -275,7 +276,7 @@ func messageOf(m board.Message, boardName string, reader board.Member) wireMessa
 		From: wireMemberRef{Name: m.SenderName, Kind: m.SenderKind, Role: m.SenderRole, Owner: m.SenderOwner, Harness: m.SenderHarness},
 		To:   m.To, Body: m.Body, ReplyTo: m.ReplyTo, ReplyToSeq: m.ReplyToSeq, ReplyToFrom: m.ReplyToFrom,
 		ThreadRoot: m.ThreadRoot, ThreadRootSeq: m.ThreadRootSeq, ReplyCount: m.ReplyCount, LastReplyAt: m.LastReplyAt,
-		Urgent: m.Urgent, ExpectsReply: m.ExpectsReply,
+		Urgent: m.Urgent, ExpectsReply: m.ExpectsReply, ReplyDismissed: m.ReplyDismissed,
 		Sender: sender(m, reader), ShowOwner: m.AgentOwners > 1, Trust: trust(m, reader), Redactions: m.Redactions,
 		Reactions: reactions,
 	}
