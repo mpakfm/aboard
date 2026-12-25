@@ -13,9 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/leonidas1712/aboard/server/internal/delivery"
@@ -57,24 +55,6 @@ func (a *Adapter) Hand(ctx context.Context, h delivery.Handover) (bool, error) {
 		return false, queueError(stderr.String(), err)
 	}
 	return true, nil
-}
-
-// codexCommand resolves the native executable on Windows so a PATH wrapper
-// cannot interpret message arguments.
-func codexCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
-	if runtime.GOOS != "windows" {
-		cmd := exec.CommandContext(ctx, "codex", args...) //nolint:gosec // Fixed program with separate arguments, never a shell.
-		return cmd, cmd.Err
-	}
-	path, err := exec.LookPath("codex.exe")
-	if err != nil {
-		return nil, err
-	}
-	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Base(path), "codex.exe") {
-		return nil, errors.New("expected a native codex.exe on PATH")
-	}
-	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // Absolute codex.exe checked above, with no command interpreter.
-	return cmd, cmd.Err
 }
 
 // queueError classifies a failed queue run. Codex may quote the message in stderr.
