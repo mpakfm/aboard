@@ -8,6 +8,15 @@ delivery daemons, harness adapters) and whether it is additive. See the
 
 ## Unreleased
 
+## 0.1.7+mpakfm.7.1
+
+### Fixed
+
+- On Windows x64, background Codex delivery and checks no longer open
+  a terminal window or interrupt typing in the foreground application.
+  Update the Windows client using the [offline ZIP](pulsar/windows/install.md).
+  The server, Linux and macOS installations can stay on .7.
+
 ## 0.1.7+mpakfm.7
 
 ### Added

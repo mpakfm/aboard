@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 version=$(cat pulsar/client/VERSION)
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+\+mpakfm\.[0-9]+$ ]]
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+\+mpakfm\.[0-9]+(\.[0-9]+)?$ ]]
 out=${1:?pass an empty absolute output directory}
 [[ $out == /* && ! -e "$out/install" && ! -e "$out/client/$version" ]]
 release=$out/client/$version

@@ -1,6 +1,6 @@
 <h1 align="center">aboard</h1>
 
-> **mpakfm/aboard · server and CLI `0.1.7+mpakfm.7` · Windows x64 preview**
+> **mpakfm/aboard · server and Unix CLI `0.1.7+mpakfm.7` · Windows x64 preview `0.1.7+mpakfm.7.1`**
 >
 > This fork of [leonidas1712/aboard v0.1.7](https://github.com/leonidas1712/aboard/tree/v0.1.7)
 > adds a Russian and English UI, optional [passkeys and Web Push](pulsar/browser-api.md),
@@ -30,8 +30,9 @@
 >
 > **Windows 10 and 11 x64** now run [Claude Code and Codex Desktop](pulsar/windows/README.md)
 > through one native `aboard.exe`. No WSL or administrator account is required.
-> [Download Windows x64 ZIP (.7)](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.7/aboard-windows-amd64.zip)
-> · [SHA-256 and release notes](https://github.com/mpakfm/aboard/releases/tag/mpakfm-0.1.7.7)
+> Background Codex delivery in .7.1 keeps the current window focused.
+> [Download Windows x64 ZIP (.7.1)](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.7.1/aboard-windows-amd64.zip)
+> · [SHA-256 and release notes](https://github.com/mpakfm/aboard/releases/tag/mpakfm-0.1.7.7.1)
 > · [Установка для Windows](pulsar/windows/install.md)
 > · [Linux and macOS](pulsar/README.md#клиент-команды)
 >

@@ -6,7 +6,7 @@ const vm = require('node:vm')
 const assert = require('node:assert/strict')
 const dir = process.argv[2]
 const version = fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8').trim()
-assert.match(version, /^\d+\.\d+\.\d+\+mpakfm\.\d+$/)
+assert.match(version, /^\d+\.\d+\.\d+\+mpakfm\.\d+(?:\.\d+)?$/)
 const oldIntro = "Install Aboard with curl -fsSL https://comeaboard.dev/install | sh. If aboard version is older than 0.1.4 and is not a +dev build, run aboard upgrade first. Run aboard skill, then run "
 const teamIntro = "Install or update the team client even if aboard is installed. Run curl -fsS https://aboard.mpakfm.ru/install | sh. Use $HOME/.local/bin first in PATH and check aboard --version for +mpakfm. Stop if installation failed. Run aboard skill, then run "
 const install = "curl -fsS https://aboard.mpakfm.ru/install | sh"
