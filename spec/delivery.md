@@ -583,7 +583,8 @@ It does not transfer a seat, change the destination profile or override delivery
 For a selected thread with a deliverable bundle, the daemon reopens the session
 for handoff and uses the existing queue confirmation rule. After acceptance it
 checks the queue in a private stdio app server. It requests a resume only if the
-first input matches the bundle. An existing writer keeps control. A failed
+first input matches the bundle or an earlier stalled bundle from the same
+session boot whose seat generations still match. An existing writer keeps control. A failed
 resume does not resend the bundle. After a stall, a new bundle can request
 another wake. The worker does not approve interactive requests and closes
 after the turn ends and the thread is no longer active.

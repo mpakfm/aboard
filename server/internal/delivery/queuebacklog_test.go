@@ -12,6 +12,16 @@ import (
 	"github.com/leonidas1712/aboard/server/internal/delivery"
 )
 
+type wakeProbe struct {
+	delivery.Adapter
+	attempts chan map[string]bool
+}
+
+func (p wakeProbe) ResumeQueued(_ context.Context, _, _ string, hashes map[string]bool) error {
+	p.attempts <- hashes
+	return nil
+}
+
 func TestCodexResumeAfterCrashAndStall(t *testing.T) {
 	r := newRig(t)
 	proc := delivery.Process{PID: 7123, Start: 1}
@@ -22,7 +32,11 @@ func TestCodexResumeAfterCrashAndStall(t *testing.T) {
 	r.ok(req)
 	r.procs.Kill(proc)
 	r.eventually("closed during turn", delivery.LivenessCheck, func() bool { return r.status().OpenSessions == 0 })
-	r.configure = func(cfg *delivery.Config) { cfg.CodexResume = []string{"t1"} }
+	probe := wakeProbe{Adapter: r.codex, attempts: make(chan map[string]bool, 2)}
+	r.configure = func(cfg *delivery.Config) {
+		cfg.CodexResume = []string{"t1"}
+		cfg.Adapters = []delivery.Adapter{probe}
+	}
 	r.restart()
 	r.status()
 	r.clock.Advance(2 * delivery.IdleExit)
@@ -33,6 +47,16 @@ func TestCodexResumeAfterCrashAndStall(t *testing.T) {
 	got := r.codex.Handed("t1")
 	if len(got) != 2 || !strings.Contains(got[0], "first wake") || strings.Contains(got[1], "first wake") || !strings.Contains(got[1], "second wake") {
 		t.Fatalf("unexpected wake bundles: %q", got)
+	}
+	r.eventually("both resume attempts", 0, func() bool { return len(probe.attempts) == 2 })
+	first, second := <-probe.attempts, <-probe.attempts
+	if len(first) != 1 || len(second) != 2 {
+		t.Fatal("the stalled bundle must still be eligible at the queue head")
+	}
+	for hash := range first {
+		if !second[hash] {
+			t.Fatal("the second wake forgot the first bundle")
+		}
 	}
 }
 

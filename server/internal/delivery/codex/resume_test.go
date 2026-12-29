@@ -6,14 +6,17 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/leonidas1712/aboard/server/internal/delivery"
 )
 
 func TestResumeOnlyOwnQueueHead(t *testing.T) {
 	for _, tt := range []struct {
 		head   string
 		resume bool
-	}{{"unrelated", false}, {"ours", true}} {
-		w := queuedTurn{id: chatA, bundle: "ours", startup: time.NewTimer(time.Minute)}
+	}{{"unrelated", false}, {"stalled", true}, {"ours", true}} {
+		accepted := map[string]bool{delivery.BundleHash("ours"): true, delivery.BundleHash("stalled"): true}
+		w := queuedTurn{id: chatA, accepted: accepted, startup: time.NewTimer(time.Minute)}
 		defer w.startup.Stop()
 		calls, reads := 0, 0
 		call := func(_ int, method string, _ any) (*rpcMessage, error) {

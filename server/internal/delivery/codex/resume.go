@@ -8,23 +8,26 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/leonidas1712/aboard/server/internal/delivery"
 )
 
 // ResumeQueued uses a private stdio server. The shared daemon used by queue
 // --resume keeps the thread read-only in Desktop for a minute after the turn.
-func (a *Adapter) ResumeQueued(ctx context.Context, threadID, home, bundle string) error {
+func (a *Adapter) ResumeQueued(ctx context.Context, threadID, home string, accepted map[string]bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	wake := &queuedTurn{id: threadID, bundle: bundle, startup: time.AfterFunc(30*time.Second, cancel)}
+	wake := &queuedTurn{id: threadID, accepted: accepted, startup: time.AfterFunc(30*time.Second, cancel)}
 	defer wake.startup.Stop()
 	_, err := a.runAppServer(ctx, home, "", "", nil, wake)
 	return err
 }
 
 type queuedTurn struct {
-	id, bundle string
-	startup    *time.Timer
-	completed  bool
+	id        string
+	accepted  map[string]bool
+	startup   *time.Timer
+	completed bool
 }
 
 func (w *queuedTurn) run(call rpcCall, lines *bufio.Scanner) error {
@@ -43,7 +46,7 @@ func (w *queuedTurn) run(call rpcCall, lines *bufio.Scanner) error {
 		return nil
 	}
 	input := queue.Data[0].Input
-	if len(input) != 1 || input[0].Type != "text" || input[0].Text != w.bundle {
+	if len(input) != 1 || input[0].Type != "text" || !w.accepted[delivery.BundleHash(input[0].Text)] {
 		return nil
 	}
 	res, err := call(3, "thread/resume", map[string]any{"threadId": w.id, "excludeTurns": true})
@@ -111,10 +114,8 @@ func (w *queuedTurn) observe(event rpcMessage) error {
 	}
 	w.startup.Stop()
 	w.completed = event.Method == "turn/completed"
-	if w.completed {
-		if params.Turn.Status != "completed" {
-			return errors.New("codex turn did not complete successfully")
-		}
+	if w.completed && params.Turn.Status != "completed" {
+		return errors.New("codex turn did not complete successfully")
 	}
 	return nil
 }

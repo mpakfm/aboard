@@ -63,7 +63,7 @@ type SessionHomeAdapter interface {
 
 // QueueResumer wakes a saved thread without adding another copy of its queued input.
 type QueueResumer interface {
-	ResumeQueued(ctx context.Context, sessionID, home, bundle string) error
+	ResumeQueued(ctx context.Context, sessionID, home string, accepted map[string]bool) error
 }
 
 // Waiter is a connection waiting while its session is idle: a stop hook's, or a harness

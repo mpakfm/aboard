@@ -1886,10 +1886,11 @@ func (s *session) hand(ctx context.Context, h Handover) (bool, error) {
 // Hooks run through this same session while the background turn is running.
 func (s *session) resumeQueued(ctx context.Context, r QueueResumer, bundle string) {
 	done, home := make(chan struct{}), s.codexHome
+	accepted := s.wakeHashes(bundle)
 	s.resumeDone = done
 	go func() {
 		defer close(done)
-		if err := r.ResumeQueued(ctx, s.key.ID, home, bundle); err != nil && ctx.Err() == nil {
+		if err := r.ResumeQueued(ctx, s.key.ID, home, accepted); err != nil && ctx.Err() == nil {
 			s.d.log.Warn("Codex resume failed after queue acceptance", "session", s.key.String(), "error", err)
 		}
 	}()
