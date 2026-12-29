@@ -22,7 +22,8 @@ import type { BoardEvent, Message, MemberRef } from "./api";
 import { mentionedTargets, segments } from "./mentions";
 import { type OnReact, ReactButton, Reactions } from "./reactions";
 import { ReceiptMark, wantsReceipts } from "./receipts";
-import { clockTime, count, displayName, exactTime, markOf, recipients, relativeTime } from "./words";
+import { messageTime } from "./time";
+import { count, displayName, exactTime, markOf, recipients, relativeTime } from "./words";
 
 /**
  * Thread is what a message that starts a thread shows below it: how many replies, when
@@ -430,11 +431,12 @@ function NewDivider() {
   );
 }
 
-function Time({ at, now }: { at: string; now: number }) {
+function MessageStamp({ m, now }: { m: Message; now: number }) {
   return (
-    <time dateTime={at} title={exactTime(at)} className="shrink-0 text-meta whitespace-nowrap text-muted tabular-nums">
-      {relativeTime(at, now)}
-    </time>
+    <span className="message-stamp inline-flex max-w-full flex-wrap items-baseline gap-x-2 text-meta text-muted tabular-nums">
+      <span className="message-seq">#{m.seq}</span>
+      <time dateTime={m.at} title={exactTime(m.at)}>{messageTime(m.at, now)}</time>
+    </span>
   );
 }
 
@@ -549,7 +551,7 @@ function MessageEntry({
   // of their own under it, so they never sit on the sender, recipients or time.
   const [touched, setTouched] = useState(false);
   if (m.private_ask && !m.thread_root && !m.ask) {
-    return <li className="px-3 py-2 text-meta text-muted" data-seq={m.seq} data-id={m.id}>{m.body}</li>;
+    return <li className="px-3 py-2 text-meta text-muted" data-seq={m.seq} data-id={m.id}><MessageStamp m={m} now={now} /> <span>{m.body}</span></li>;
   }
   const tap = (e: MouseEvent<HTMLLIElement>) => {
     if (!actions || !window.matchMedia("(pointer: coarse)").matches) return;
@@ -579,15 +581,7 @@ function MessageEntry({
       data-grouped={grouped || undefined}
     >
       <span>
-        {grouped && nested ? null : grouped ? (
-          <time
-            dateTime={m.at}
-            title={exactTime(m.at)}
-            className="-ml-2.5 block text-right text-[12px] leading-[22px] whitespace-nowrap text-muted tabular-nums opacity-0 transition-opacity duration-[140ms] ease-out group-hover:opacity-100 group-focus-within:opacity-100"
-          >
-            {clockTime(m.at)}
-          </time>
-        ) : (
+        {!grouped && (
           <SenderMark
             name={m.from.name}
             kind={m.from.kind}
@@ -598,9 +592,9 @@ function MessageEntry({
         )}
       </span>
       <div className="min-w-0">
-        {!grouped && (
-          <div className="flex items-baseline gap-3">
-            <p className="min-w-0 flex-1 break-words">
+        <div className="flex flex-wrap items-baseline justify-end gap-x-3 gap-y-0.5">
+          {!grouped && (
+            <p className="min-w-0 flex-1 basis-32 break-words">
               <strong title={about} className="sender">
                 {sender}
               </strong>{" "}
@@ -623,10 +617,10 @@ function MessageEntry({
                 ))}
               {lab?.MessageMeta && receipts && <lab.MessageMeta board={receipts.board} message={m} grouped={false} />}
             </p>
-            {actions && <span className="contents pointer-coarse:hidden">{actions}</span>}
-            <Time at={m.at} now={now} />
-          </div>
-        )}
+          )}
+          {actions && <span className="contents pointer-coarse:hidden">{actions}</span>}
+          <MessageStamp m={m} now={now} />
+        </div>
         {grouped && !threaded && !nested && m.about?.length ? <div className="pt-0.5"><TaskChips tags={m.about} /></div> : null}
         {m.reply_to !== null && quoted && (
           <p className="flex items-center gap-1.5 text-meta text-muted" title={quote ?? undefined}>
@@ -635,7 +629,7 @@ function MessageEntry({
           </p>
         )}
         {grouped && lab?.MessageMeta && receipts && <lab.MessageMeta board={receipts.board} message={m} grouped />}
-        <div className={cn("body min-w-0 break-words", !grouped && "mt-0.5", grouped && "pr-24 pointer-coarse:pr-0")}>
+        <div className="body mt-0.5 min-w-0 break-words">
           {m.deleted ? <span className="italic text-muted">Message deleted</span> : <Body m={m} mentions={mentions} />}
         </div>
         <Attachments files={m.files} />
@@ -643,7 +637,6 @@ function MessageEntry({
         {m.ask && receipts && <AskAnswers message={m} board={receipts.board} readOnly={!onReply} />}
         {!m.deleted && <Reactions m={m} me={me} onReact={onReact} />}
         {!m.deleted && receipts && wantsReceipts(m) && <ReceiptMark board={receipts.board} seq={m.seq} activity={receipts.activity} />}
-        {grouped && actions && <div className="absolute top-0 right-2.5 pointer-coarse:hidden">{actions}</div>}
         {touched && actions && <div className="message-actions mt-1 hidden justify-end pointer-coarse:flex">{actions}</div>}
 
         {waiting && (

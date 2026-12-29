@@ -271,6 +271,13 @@ test("the board view shows the room live, posts as the person and verifies the r
   await expect(page.locator(".message", { hasText: "And the glossary link" })).toHaveAttribute("data-grouped", "true");
   await expect(page.locator(".message", { hasText: "Agreed, I'll sketch one." })).not.toHaveAttribute("data-grouped", "true");
 
+  for (const body of ["Second thought", "And the glossary link"]) {
+    const row = page.locator(".message", { hasText: body });
+    await expect(row.locator(".message-seq")).toHaveText("#" + await row.getAttribute("data-seq"));
+    await expect(row.locator(".message-stamp time")).toHaveText(/^\d{2}:\d{2}$/);
+    await expect(row.locator(".message-stamp time")).toHaveAttribute("datetime", /T/);
+  }
+
   // Clicking a member in Who's here filters the timeline to them; the chip removes it.
   const writerSays = page.locator(".message", { hasText: "Draft is in notes.md." });
   const reviewerSays = page.locator(".message", { hasText: "Agreed, I'll sketch one." });
@@ -605,6 +612,8 @@ test("replies form threads that open in place, remember how they were left and s
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(thread.locator(".reply .body")).toHaveText(["The jitter range is too narrow.", "Fair, switching to full jitter."]);
+  await expect(thread.locator(".reply .message-seq").first()).toHaveText("#" + first.seq);
+  await expect(thread.locator(".reply .message-stamp time").first()).toHaveText(/^\d{2}:\d{2}$/);
   await page.reload();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await toggle.click();
