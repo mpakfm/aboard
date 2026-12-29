@@ -3048,7 +3048,7 @@ test("agent reconnect guidance stays with the owner and never changes the seat",
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base() });
   await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
   const ru = await useOverlay(page) === "ru";
-  const label = ru ? "Переподключение агента" : "Reconnect agent";
+  const label = ru ? "Переподключить агента" : "Reconnect agent";
   const dialog = page.getByRole("alertdialog", { name: label });
   const panels = page.getByRole("complementary", { name: "Reconnect guidance" });
   const mutations: string[] = [];
@@ -3065,7 +3065,9 @@ test("agent reconnect guidance stays with the owner and never changes the seat",
 
   await (await show("own-codex")).click();
   await expect(dialog).toContainText(ru ? "на том же устройстве" : "on the same device");
-  await expect(dialog).toContainText(ru ? "доставка перейдёт в выбранную сессию" : "Delivery moves to the chosen session");
+  await expect(dialog).toContainText(ru ? "локальную привязку" : "local binding");
+  await expect(dialog).toContainText("aboard status");
+  await expect(dialog).toContainText(ru ? "не повторяйте join" : "do not repeat join");
   const command = `aboard resume own-codex --server "${base()}" --board ${board}`;
   await expect(dialog.locator("code")).toHaveText(command);
   await dialog.getByRole("button", { name: ru ? "Скопировать команду" : "Copy command", exact: true }).click();
@@ -3078,7 +3080,7 @@ test("agent reconnect guidance stays with the owner and never changes the seat",
   await expect(dsh.locator(".loc-harness")).toHaveText("dsh");
   await expect(dsh.getByRole("button", { name: /^Pick it up/ })).toHaveCount(0);
   await dshReconnect.click();
-  await expect(dialog).toContainText(ru ? "в исходной панели DSH" : "in the original DSH panel");
+  await expect(dialog).toContainText(ru ? "в той же панели DSH" : "in the original DSH panel");
   await expect(dialog.locator("code")).toHaveCount(0);
   await page.keyboard.press("Escape");
 

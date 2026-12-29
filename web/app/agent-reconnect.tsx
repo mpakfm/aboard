@@ -44,7 +44,7 @@ export function ReconnectAgent({ board, agent }: { board: string; agent: Member 
               <p>To reconnect, reopen the original session and check delivery.</p>
               <p>To move this agent on the same device, choose a Claude Code or Codex session with no seat on this board. Run the command from that session using the Aboard profile that already holds this agent.</p>
               <p className="rounded-box border border-field-border bg-selected px-3.5 py-3 text-ink">
-                Delivery moves to the chosen session. Any previous session stops getting this agent&apos;s messages. The agent keeps its history and unread messages.
+                This changes the local binding and stops delivery to the previous session. History and unread messages stay with the agent. Check aboard status without --as on this board and test one direct message. If the server denies access, do not repeat join. Contact the owner.
               </p>
               <code className="select-all [overflow-wrap:anywhere]">{command}</code>
               <CopyButton text={command} label="Copy command" variant="secondary" />
