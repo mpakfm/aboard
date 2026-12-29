@@ -186,8 +186,11 @@ A change is done when all of these hold:
 - [ ] `make check` passes (format, lint, vet, generated code, core size, the README's
       harness table, `go test -race`, e2e with the harness conformance kit, govulncheck).
 - [ ] E2e tests cover the change; the quickstart still works from scratch.
-- [ ] A change to delivery, setup or upgrades passes `make live` (real harnesses in
-      tmux; see [e2e/live/PROOFS.md](e2e/live/PROOFS.md)) before it merges.
+- [ ] For delivery, setup or upgrade changes on platforms that support the tmux
+      suite, require a passing [`make live`](e2e/live/PROOFS.md) before merging. For native
+      Windows, use the [Windows client checks](.github/workflows/windows.yml).
+      The tmux suite does not block a Windows release. Report Desktop pilots
+      separately and count WSL results as Linux.
 - [ ] Contracts (OpenAPI, `aboard.yaml` schema, event types, CLI JSON) updated first if
       the change touched them.
 - [ ] Docs updated if user-visible behaviour changed; every new documented command is
