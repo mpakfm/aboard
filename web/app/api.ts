@@ -699,7 +699,7 @@ export type StreamHandlers = {
   /** open runs each time the stream connects, so a reader can reread what it may have missed. */
   open?: (reconnected: boolean) => void;
   /** Membership at the start of this stream, if the server advertises its size. */
-  initial?: (ids: ReadonlySet<string>) => void;
+  initial?: (ids: ReadonlySet<string>, names: ReadonlyMap<string, string>) => void;
   /** error gets a refused session; following then ends. */
   error: (e: ApiError) => void;
 };
@@ -733,7 +733,8 @@ export function follow(on: StreamHandlers): () => void {
           const count = resp.headers.get("X-Aboard-Initial-Heads");
           let remaining = count && /^\d+$/.test(count) ? Number(count) : -1;
           const ids = new Set<string>();
-          if (remaining === 0) on.initial?.(ids);
+          const names = new Map<string, string>();
+          if (remaining === 0) on.initial?.(ids, names);
           await readEvents(resp.body, () => {
             clearTimeout(silence);
             silence = setTimeout(stop, silentLimit);
@@ -744,7 +745,8 @@ export function follow(on: StreamHandlers): () => void {
               on.head(head.board, head.seq, head.board_id);
               if (remaining > 0 && head.board_id) {
                 ids.add(head.board_id);
-                if (--remaining === 0) on.initial?.(ids);
+                names.set(head.board, head.board_id);
+                if (--remaining === 0) on.initial?.(ids, names);
               }
             } else if (event === "presence") {
               on.presence?.(JSON.parse(data) as PresenceEvent);

@@ -28,6 +28,8 @@ export function watchInbox({
   let personId = session()?.person.id;
   let verified = false;
   let listed = false;
+  let firstBoards: ReadonlyMap<string, string> | undefined;
+  const earlyQuestions = new Map<string, string>();
   let pendingBoards: Board[] | undefined;
   let pendingAsks: AskList | undefined;
   let pendingReplies: RepliesWaiting | undefined;
@@ -111,7 +113,23 @@ export function watchInbox({
   // every row. Aggregate reads may describe membership before a revocation.
   const allowed = (m: Message) => !!m.board && currentBoards.has(m.board);
   const publish = () => {
-    if (!verified || !listed) return;
+    if (!verified) return;
+    if (!listed) {
+      // The completed opening stream is also an authorized membership
+      // snapshot. An incomplete stream or a missing room cannot release asks.
+      const first = firstBoards;
+      if (first && pendingAsks) {
+        for (const m of pendingAsks.asks) {
+          const id = m.board && first.get(m.board);
+          if (!id || !m.board) return;
+          earlyQuestions.set(m.board, id);
+        }
+        setAsks(orderedAsks(pendingAsks.asks));
+        setMore(pendingAsks.more);
+        pendingAsks = undefined;
+      }
+      return;
+    }
     if (pendingBoards) {
       setBoards(pendingBoards);
       pendingBoards = undefined;
@@ -176,6 +194,8 @@ export function watchInbox({
   // Discard the previous bodies before any of the new reads can fail or stall.
   const clearAccess = () => {
     generation++;
+    firstBoards = undefined;
+    earlyQuestions.clear();
     access.abort();
     access = new AbortController();
     verified = listed = false;
@@ -203,7 +223,10 @@ export function watchInbox({
     replies: loadReplies,
     snapshot: (rows) => {
       const next = new Map(rows.filter((b) => b.on_board && b.lifecycle !== "archived").map((b) => [b.name, b]));
-      if ([...currentBoards].some(([name, board]) => next.get(name)?.id !== board.id)) {
+      firstBoards = undefined;
+      const lost = [...earlyQuestions].some(([name, id]) => next.get(name)?.id !== id);
+      earlyQuestions.clear();
+      if (lost || [...currentBoards].some(([name, board]) => next.get(name)?.id !== board.id)) {
         clearAccess();
         reread();
       }
@@ -225,7 +248,11 @@ export function watchInbox({
   };
   load();
   const stop = follow({
-    initial: index.initial,
+    initial: (ids, names) => {
+      if (!listed) firstBoards = names;
+      index.initial(ids);
+      publish();
+    },
     unread: index.unread,
     open: (reconnected) => { problem("stream"); if (reconnected) reset(); },
     head: (name, seq, id) => {

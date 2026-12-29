@@ -93,7 +93,8 @@ for (const reconnect of [true, false]) {
 }
 
 // Hold individual reads and record every publication, including transient ones.
-function accessFixture() {
+function accessFixture(initialCount?: number) {
+  let cleared = 0;
   const fetch = globalThis.fetch;
   const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
   let reloads = 0;
@@ -109,7 +110,9 @@ function accessFixture() {
   globalThis.fetch = async (input, init) => {
     const path = new URL(String(input), "https://example.test").pathname;
     if (path === "/v1/me/browser-session") return Response.json({ person: { id: "p1" } });
-    if (path === "/v1/stream") return new Response(new ReadableStream<Uint8Array>({ start(controller) { streams.push(controller); } }));
+    if (path === "/v1/stream") return new Response(new ReadableStream<Uint8Array>({ start(controller) { streams.push(controller); } }), {
+      headers: initialCount === undefined ? undefined : { "X-Aboard-Initial-Heads": String(initialCount) },
+    });
     if (path.endsWith("/members") || path.endsWith("/tasks")) details.push(init?.signal);
     if (!held.has(path)) held.set(path, []);
     return new Promise<Response>((resolve) => held.get(path)!.push((data) => resolve(Response.json(data))));
@@ -117,6 +120,10 @@ function accessFixture() {
   const nothing = () => {};
   const answer = (path: string, value: unknown) => held.get(path)!.shift()!(value);
   return {
+    get cleared() { return cleared; },
+    send(event: string, value: unknown) {
+      streams.at(-1)!.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`));
+    },
     published, names, details, get reloads() { return reloads; },
     async open() {
       await start();
@@ -127,7 +134,7 @@ function accessFixture() {
         setMe: (name) => { names.push(name); },
         setMore: nothing, setReplied: nothing, setRepliesFailed: nothing,
         setFacts: nothing, setUnavailable: nothing, setError: nothing,
-        clearMessages: nothing, refreshOnboarding: nothing,
+        clearMessages: () => { cleared++; }, refreshOnboarding: nothing,
       });
       await flush();
     },
@@ -246,3 +253,47 @@ for (const detail of ["members", "tasks"] as const) {
     } finally { wire.close(); }
   });
 }
+
+for (const removedBy of ["list", "stream", "archive"]) {
+  test("a verified first stream releases asks before the list and revocation by " + removedBy + " clears them", async () => {
+    const f = accessFixture(2);
+    try {
+      await f.open();
+      f.messages();
+      await flush();
+      expect(f.published).toEqual([]);
+      f.send("head", { board: room.name, board_id: room.id, seq: 10 });
+      await flush();
+      expect(f.published).toEqual([]);
+      f.send("head", { board: "other", board_id: "second", seq: 5 });
+      await flush();
+      expect(f.published).toEqual([]);
+      f.me();
+      await flush();
+      expect(f.published).toEqual([ask.body]);
+      if (removedBy === "list") f.boards([]);
+      else if (removedBy === "archive") {
+        const archived = { ...room, lifecycle: "archived" };
+        f.boards([archived, { ...room, id: "second", name: "other" }]);
+      } else f.send("board_unavailable", { board_id: room.id });
+      await flush();
+      expect(f.cleared).toBeGreaterThan(0);
+      f.messages();
+      await flush();
+      expect(f.published).toEqual([ask.body]);
+    } finally { await f.close(); }
+  });
+}
+
+test("a first stream without the room never authorizes a pending question", async () => {
+  const f = accessFixture(1);
+  try {
+    await f.open();
+    f.me();
+    f.messages();
+    await flush();
+    f.send("head", { board: "other", board_id: "second", seq: 5 });
+    await flush();
+    expect(f.published).toEqual([]);
+  } finally { await f.close(); }
+});
