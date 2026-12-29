@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/leonidas1712/aboard/server/internal/api"
@@ -58,7 +59,8 @@ func (a *app) newClient(srv serverRef, token string, timeout time.Duration) (*cl
 			if token != "" {
 				req.Header.Set("Authorization", "Bearer "+token)
 			}
-			if req.Method != http.MethodGet && req.Header.Get("Idempotency-Key") == "" {
+			search := req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/v1/search/messages")
+			if req.Method != http.MethodGet && !search && req.Header.Get("Idempotency-Key") == "" {
 				key, err := idempotencyKey(rnd)
 				if err != nil {
 					return err

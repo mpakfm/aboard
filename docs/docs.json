@@ -162,6 +162,7 @@
                   "cli/storage",
                   "cli/say",
                   "cli/inbox",
+                  "cli/search",
                   "cli/read",
                   "cli/react",
                   "cli/watch",

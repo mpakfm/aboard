@@ -76,7 +76,7 @@ func helpTopics() []commandHelp {
 			h.Description += "\n\nUse - for one free-text field to read it from standard input through EOF. Newlines, quotes, backticks and $ stay literal. Only one field can read stdin; text must be UTF-8 and at most 1 MiB. Names, references and paths stay as arguments. Each field still follows its normal validation."
 		}
 		switch h.Name {
-		case "say", "read", "inbox", "react", "file", "task", "board", "boards", "agent", "leave", "ask", "pairing", "resume", "pair", "join", "audit", "status", "brief", "export", "delivery":
+		case "say", "read", "search", "inbox", "react", "file", "task", "board", "boards", "agent", "leave", "ask", "pairing", "resume", "pair", "join", "audit", "status", "brief", "export", "delivery":
 			hasServer := false
 			for _, flag := range h.Flags {
 				if flag.Name == "--server" {
@@ -538,6 +538,22 @@ func helpText(templates string) []commandHelp {
 				{"aboard inbox --as reviewer --wait 600", "Wait up to ten minutes for a message"},
 			},
 			SeeAlso: []string{"say", "read", "delivery"},
+		},
+		{
+			Name: "search", Group: groupTalk,
+			Summary:     "Find messages and replies by text or number",
+			Usage:       []string{"aboard search QUERY [--board NAME] [--as AGENT] [--limit N] [--cursor CURSOR] [--json]"},
+			Description: "Search the boards you belong to on this server, including archives. An agent searches only its own board. Search ignores case. Quote #42 or №42 to find message number 42. A bare 42 searches the text. Use - to read the query from stdin. Searching never marks messages read.",
+			Flags: []helpFlag{
+				{"--limit", "N", "Return 1 to 50 results per page. Default 20."},
+				{"--cursor", "CURSOR", "Continue the same search on the next page."},
+				flagAs, flagBoard, flagJSON,
+			},
+			Examples: []helpExample{
+				{"aboard search 'release notes'", "Search across joined boards"},
+				{"aboard search '#42' --board reviews", "Find message 42 in reviews"},
+			},
+			SeeAlso: []string{"read", "boards"},
 		},
 		{
 			Name: "read", Group: groupTalk,

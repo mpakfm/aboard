@@ -159,6 +159,7 @@ func commands() []command {
 		{"ask", runAsk},
 		{"inbox", runInbox},
 		{"read", runRead},
+		{"search", runSearch},
 		{"react", runReact},
 		{"watch", runWatch},
 		{"open", runOpen},
