@@ -35,16 +35,34 @@ grep -h 'aboard hook' ~/.claude/settings.json ~/.codex/hooks.json
 which -a aboard
 ```
 
-If `which -a` lists more than one aboard, the first one is what your terminal runs:
-remove or replace the others. Keep a copy of the old binary and of your config:
+If `which -a` lists more than one aboard, check that the first entry and the
+path in your hooks both select the copy you intend to upgrade.
+
+If you may need to roll back, first pause new writes and let pending deliveries
+settle. Keep a private recovery directory for this upgrade. Save the binary,
+configuration and verified heads. Use SQLite's backup facility for the delivery
+journal while the daemon is running. The example uses the SQLite CLI on a
+machine with delivery already set up. Run the steps in the same shell and
+check each command before continuing.
 
 ```bash
-cp "$(command -v aboard)" ~/aboard-previous
-cp -Rp ~/.config/aboard ~/aboard-config-previous
+backup=$(mktemp -d "$HOME/aboard-previous.XXXXXXXX")
+cp "$(command -v aboard)" "$backup/aboard"
+cp -Rp ~/.config/aboard "$backup/config"
+if test -f ~/.local/state/aboard/heads.json; then
+  cp -p ~/.local/state/aboard/heads.json "$backup/"
+fi
+if test -f ~/.local/state/aboard/delivery.db; then
+  (cd "$backup" && sqlite3 -readonly ~/.local/state/aboard/delivery.db '.backup delivery.db')
+fi
 ```
 
-The database needs no copy by hand: the new server copies it to `backups/` before it
-changes anything.
+Record the location of this directory and protect it like the original login
+files. The new server copies its local database to `backups/` before migration.
+Keep writes and delivery changes paused between the journal snapshot and that
+migration. If there is no migration, make a consistent backup of the server
+database as well. A machine without a journal or verified heads should record
+that absence instead of creating empty files.
 
 ## Upgrade
 
@@ -115,39 +133,27 @@ shell, then run `aboard down` so the delivery daemon starts again with it.
 
 ### Go back to the old build
 
-Stop using aboard in your sessions while you do this, then run, with the backup name you
-noted:
+Before going back, stop writes and reconcile any changes made since the
+snapshot. A restore replaces local messages, read positions and credentials.
+Work already delivered to an agent cannot be undone. Team servers retain their
+own history. Coordinate recovery if other machines or servers have advanced.
 
-```bash
-cp ~/aboard-previous ~/.local/bin/aboard.previous && mv ~/.local/bin/aboard.previous ~/.local/bin/aboard
-aboard down
-cd ~/.local/share/aboard
-cp backups/aboard-<time>-schema-<n>.db aboard.db
-rm -f aboard.db-wal aboard.db-shm
-aboard up
-aboard daemon start
-aboard init --yes
-aboard doctor
-```
-
-The binary goes back first, renamed into place rather than written over a running file,
-so a hook that starts the daemon again starts the old one. An older build's
-`aboard down` may then fail after 10 seconds with `daemon_not_running`, because a waiting
-session started a daemon again; the daemon it found and the server have stopped, so go
-on with the next command. `aboard doctor` may say the
-local server doesn't answer for a few seconds, until the daemon reconnects.
-
-If you signed in to a team server after upgrading, also move its login aside:
-`mv ~/.config/aboard/servers.json ~/.config/aboard/servers.json.team`. An older build
-may take the one server in that file as its default and send commands without
-`--server` there. Put the file back when you upgrade again.
-
-What doesn't survive going back: everything the local server recorded after the
-upgrade. That is messages, boards made, agents joined, reactions and read positions
-moved since. Sessions may already have been handed some of those messages. An agent
-that joined a local board after the upgrade is no longer on it; join it again. Boards
-on a team server live there and are not affected. After going back, open sessions get
-new messages without `aboard resume`, and `aboard audit verify` checks out.
+1. Pause the sessions and their hooks so they cannot restart the daemon. Run
+   `aboard down` and verify that both the server and daemon have stopped.
+   If a hook restarts either process, stop it before restoring any files.
+2. Keep the current binary, data, config and state directories separately in
+   private storage. Include any SQLite WAL and SHM files. Preserve files and
+   blobs referenced by the earlier database.
+3. Put the saved binary back at the same path. Restore the pre-migration
+   `aboard.db` **and the matching** `delivery.db`, config and verified heads from
+   the same quiet interval. Keep the later WAL and SHM files away from both
+   restored databases. Restore absence for files that did not exist before.
+   A later delivery journal can suppress a new message when its number is reused.
+   Stop if you cannot establish a matching recovery point.
+4. Run `aboard up`, `aboard daemon start`, `aboard init --yes` and `aboard doctor`.
+   Confirm the default server, team logins, board history, unread counts and
+   `aboard audit verify`. Resume the sessions and check that each test recipient
+   gets one new addressed message. Reopen traffic only after these checks.
 
 To rehearse an upgrade from a given commit on a machine of its own, run
 `scripts/upgrade-rehearsal <commit>` in a checkout of aboard.
