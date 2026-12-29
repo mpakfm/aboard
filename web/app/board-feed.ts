@@ -346,12 +346,23 @@ export function openBoard(name: string, publish: (state: State) => void) {
     }
   }
 
+  // Check each response. Promise.all can reject on an unrelated failure
+  // before the server tells us that we lost access to this room.
+  function guard<T>(request: Promise<T>, signal: AbortSignal) {
+    return request.catch((e) => {
+      if (!signal.aborted) denied(e);
+      throw e;
+    });
+  }
+
   /** Refresh rights and membership independently of both messages and the log. */
   async function details(signal: AbortSignal) {
     const gen = progress.next();
     presence.clear();
     const [board, who, m] = await Promise.all([
-      get<Board>(path, {}, signal), get<Me>("/v1/me", {}, signal), get<{ members: Member[] }>(`${path}/members`, {}, signal),
+      guard(get<Board>(path, {}, signal), signal),
+      guard(get<Me>("/v1/me", {}, signal), signal),
+      guard(get<{ members: Member[] }>(`${path}/members`, {}, signal), signal),
     ]);
     if (signal.aborted || !checkBoard(board)) return;
     const self = m.members.find((x) => x.kind === "human" && x.name === who.name);
@@ -574,8 +585,8 @@ export function openBoard(name: string, publish: (state: State) => void) {
       noteRevision(first.reply_revision);
       projected = first.head_seq;
       const [page, who] = await Promise.all([
-        get<MessagePage>(`${path}/messages`, { newest: true, limit: PAGE }, signal),
-        get<Me>("/v1/me", {}, signal),
+        guard(get<MessagePage>(`${path}/messages`, { newest: true, limit: PAGE }, signal), signal),
+        guard(get<Me>("/v1/me", {}, signal), signal),
       ]);
       if (signal.aborted) return;
       if (person && who.id !== person) { discard(true); return; }

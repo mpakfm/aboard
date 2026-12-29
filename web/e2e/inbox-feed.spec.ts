@@ -7,7 +7,7 @@ const room = { id: "board", name: "private", on_board: true, head_seq: 10 };
 const ask = { board: room.name, id: "a", ask: { state: "open" }, body: "private question" };
 const reply = { board: room.name, id: "r", body: "private request" };
 
-function fixture(denied?: "members" | "tasks") {
+function fixture(denied?: "members" | "tasks", earlierFailure = false) {
   const original = globalThis.fetch;
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   let streams = 0;
@@ -17,6 +17,10 @@ function fixture(denied?: "members" | "tasks") {
   const visible = { asks: [] as string[], replies: [] as string[], sent: "", boards: [] as string[] };
   globalThis.fetch = async (input) => {
     const path = new URL(String(input), "https://example.test").pathname;
+    if (denied && earlierFailure && path.startsWith("/v1/boards/private/")) {
+      if (!path.endsWith(denied)) return Response.json({}, { status: 503 });
+      await flush();
+    }
     if (denied && path === "/v1/boards/private/" + denied) {
       rooms = [];
       return Response.json({ error: { code: "board_not_found" } }, { status: 404 });
@@ -226,6 +230,17 @@ for (const detail of ["members", "tasks"] as const) {
   test("Inbox drops private bodies when access is denied by " + detail, async () => {
     const wire = fixture(detail);
     try {
+      await flush();
+      expect(wire.visible).toEqual({ asks: [], replies: [], sent: "", boards: [] });
+    } finally { wire.close(); }
+  });
+}
+
+for (const detail of ["members", "tasks"] as const) {
+  test("a 503 on the other endpoint cannot mask a later denial from " + detail, async () => {
+    const wire = fixture(detail, true);
+    try {
+      await flush();
       await flush();
       expect(wire.visible).toEqual({ asks: [], replies: [], sent: "", boards: [] });
     } finally { wire.close(); }

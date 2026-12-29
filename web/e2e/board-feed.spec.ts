@@ -485,3 +485,27 @@ test("a late empty stream clears the open room even with the first list stalled"
     expect(wire.state.gone).toBe(true);
   } finally { wire.stop(); }
 });
+
+test("a 503 on metadata cannot mask a later membership refusal", async () => {
+  const wire = fixture();
+  try {
+    wire.post();
+    await flush();
+    expect(wire.state.known).toHaveLength(1);
+    const original = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), "https://example.test").pathname;
+      if (path === "/v1/boards/room") return Response.json({}, { status: 503 });
+      if (path === "/v1/boards/room/members") {
+        await flush();
+        return Response.json({ error: { code: "not_on_board" } }, { status: 403 });
+      }
+      return original(input, init);
+    };
+    wire.reader.refresh();
+    await flush();
+    await flush();
+    expect(wire.state.known).toEqual([]);
+    expect(wire.state.gone).toBe(true);
+  } finally { wire.stop(); }
+});

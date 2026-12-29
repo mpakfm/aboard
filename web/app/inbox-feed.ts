@@ -76,9 +76,15 @@ export function watchInbox({
       detailsRunning.add(name);
       const epoch = generation;
       const path = `/v1/boards/${encodeURIComponent(name)}`;
+      // Each request can prove membership was lost even after its sibling
+      // already rejected the combined read with a transient error.
+      const refused = (e: unknown): never => {
+        if (live && generation === epoch && currentBoards.get(name)?.id === board.id && roomDenied(e)) reset(board.id);
+        throw e;
+      };
       void Promise.all([
-        get<{ members: Member[] }>(`${path}/members`, {}, access.signal),
-        get<TaskList>(`${path}/tasks`, { state: "all", limit: 200 }, access.signal),
+        get<{ members: Member[] }>(`${path}/members`, {}, access.signal).catch(refused),
+        get<TaskList>(`${path}/tasks`, { state: "all", limit: 200 }, access.signal).catch(refused),
       ]).then(([members, tasks]) => {
         if (!live || generation !== epoch || currentBoards.get(name)?.id !== board.id) return;
         detailsFailed.delete(name);
@@ -88,9 +94,8 @@ export function watchInbox({
           facts.set(board.id, { board, members: members.members, tasks: tasks.tasks });
           return [...currentBoards.values()].flatMap((b) => facts.get(b.id) ?? []);
         });
-      }, (e) => {
+      }, () => {
         if (!live || generation !== epoch || currentBoards.get(name)?.id !== board.id) return;
-        if (roomDenied(e)) { reset(board.id); return; }
         detailsFailed.add(name);
         setFacts((previous) => previous.filter((f) => f.board.id !== board.id));
       }).finally(() => {
