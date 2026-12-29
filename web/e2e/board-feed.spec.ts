@@ -388,3 +388,34 @@ test("after a failed dismissal refresh the next pass still checks older reminder
     expect(wire.state.known[0].reply_dismissed).toBe(true);
   } finally { wire.stop(); }
 });
+
+test("late reaction results cannot restore old authors, reactions or delete permission", async () => {
+  const wire = fixture();
+  try {
+    wire.post();
+    wire.rows[0].can_delete = true;
+    await flush();
+    const epoch = wire.state.accessEpoch;
+    const reaction = { name: "eyes" as const, emoji: "👀", count: 1, by: ["alex"], mine: true };
+    const delayed = { ...wire.state.known[0], reactions: [reaction] };
+    wire.rows[0].can_delete = false;
+    wire.rows[0].from.name = "renamed";
+    wire.rows[0].reactions = [];
+    wire.append("message.posted", { reply_to: "m0" });
+    wire.append("person.renamed", { before: "alex" });
+    wire.append("reaction.removed", { message_id: "m0" });
+    wire.head();
+    await flush();
+    const expected = { from: { name: "renamed" }, reactions: [], can_delete: false };
+    expect(wire.state.known[0]).toMatchObject(expected);
+    wire.reader.replace(delayed, epoch);
+    await flush();
+    expect(wire.state.known[0]).toMatchObject(expected);
+
+    // Keep an ordinary reaction working when the stream is behind.
+    wire.rows[0].reactions = [reaction];
+    wire.reader.replace(wire.rows[0], epoch);
+    await flush();
+    expect(wire.state.known[0].reactions).toEqual([reaction]);
+  } finally { wire.stop(); }
+});

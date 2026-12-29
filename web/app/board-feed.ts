@@ -66,7 +66,7 @@ export type BoardState = {
   loadEarlier: () => void;
   loadMessage: (id: string, seq: number, boardId?: string) => Promise<void>;
   refresh: () => void;
-  /** replace puts a newer copy of a loaded message in place, as after reacting to it. */
+  /** replace refreshes a loaded message after a reaction or deletion. */
   replace: (m: Message) => void;
   /** ack marks the board read up to seq for the person: call it only for what they saw. */
   ack: (seq: number) => void;
@@ -165,6 +165,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
   let filter: Filter | null = null;
   let dismissed = new Set<string>();
   const requested = new Set<string>();
+  const refreshIds = new Set<string>();
   const paging = new Set<Page>();
   const presence = new Map<string, PresenceEvent>();
   const nothing = () => {};
@@ -285,6 +286,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
     const id = state.board?.id;
     if (id) { progress.forget(id); heads.delete(id); }
     member = undefined;
+    refreshIds.clear();
     base = filtered = null;
     extra = [];
     projected = target = acked = 0;
@@ -463,6 +465,21 @@ export function openBoard(name: string, publish: (state: State) => void) {
   // Only this reader projects changes to rows already on screen. The
   // historical verifier never replaces message content or permissions.
   async function project(signal: AbortSignal) {
+    // A reply to a reaction write is the row as it was at commit. A newer
+    // reply, rename or reaction can already have changed it. Read it again
+    // in the same queue as updates from the log.
+    if (refreshIds.size) {
+      const ids = new Set(refreshIds);
+      refreshIds.clear();
+      rowVersion++;
+      try {
+        await refreshRows(state.known.filter((m) => ids.has(m.id)), signal);
+      } catch (e) {
+        if (!signal.aborted) for (const id of ids) refreshIds.add(id);
+        throw e;
+      }
+      if (signal.aborted) return;
+    }
     while (projected < target) {
       const page = await get<EventPage>(`${path}/events`, { after: projected, limit: EVENT_PAGE }, signal);
       if (signal.aborted) return;
@@ -567,8 +584,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
       if (signal.aborted) return;
       display();
       // A private question can reach its deadline without a new event.
-      const roots = state.known.filter((m) => m.private_ask && !m.thread_root);
-      if (roots.length) void refreshRows(roots, signal).catch((e) => { if (!signal.aborted) failed(e); });
+      for (const m of state.known) if (m.private_ask && !m.thread_root) refreshIds.add(m.id);
     }
     const board = state.board!;
     ready = true;
@@ -694,7 +710,12 @@ export function openBoard(name: string, publish: (state: State) => void) {
   }
   return {
     ack, ackOne, markAllRead, loadMessage, loadEarlier, refresh,
-    replace: (m: Message, epoch: number) => { if (state.accessEpoch === epoch && ready) applyRows(new Map([[m.id, m]])); },
+    replace: (m: Message, epoch: number) => {
+      if (state.accessEpoch !== epoch || !ready) return;
+      if (m.deleted) { applyRows(new Map([[m.id, m]])); return; }
+      refreshIds.add(m.id);
+      changes();
+    },
     dismiss: (id: string) => { dismissed.add(id); display(); index.refresh(); },
     filter: (f: Filter) => {
       filter = filterActive(f) ? f : null;
