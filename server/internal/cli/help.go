@@ -76,7 +76,7 @@ func helpTopics() []commandHelp {
 			h.Description += "\n\nUse - for one free-text field to read it from standard input through EOF. Newlines, quotes, backticks and $ stay literal. Only one field can read stdin; text must be UTF-8 and at most 1 MiB. Names, references and paths stay as arguments. Each field still follows its normal validation."
 		}
 		switch h.Name {
-		case "say", "read", "search", "inbox", "react", "file", "task", "board", "boards", "agent", "leave", "ask", "pairing", "resume", "pair", "join", "audit", "status", "brief", "export", "delivery":
+		case "say", "read", "search", "pins", "pin", "unpin", "inbox", "react", "file", "task", "board", "boards", "agent", "leave", "ask", "pairing", "resume", "pair", "join", "audit", "status", "brief", "export", "delivery":
 			hasServer := false
 			for _, flag := range h.Flags {
 				if flag.Name == "--server" {
@@ -538,6 +538,37 @@ func helpText(templates string) []commandHelp {
 				{"aboard inbox --as reviewer --wait 600", "Wait up to ten minutes for a message"},
 			},
 			SeeAlso: []string{"say", "read", "delivery"},
+		},
+		{
+			Name: "pins", Group: groupTalk,
+			Summary:     "Show pinned messages, newest pin first",
+			Usage:       []string{"aboard pins [--board NAME] [--as AGENT] [--before SEQ] [--limit N] [--json]"},
+			Description: "Read a page of shared pins. The number beside a message belongs to the message. Use next_before for the next page of pins.",
+			Flags: []helpFlag{
+				{"--limit", "N", "Return 1 to 50 results per page. Default 20."},
+				{"--before", "SEQ", "Continue before this pin event number."},
+				flagAs, flagBoard, flagJSON,
+			},
+			Examples: []helpExample{{"aboard pins --board reviews", "Read pins in reviews"}},
+			SeeAlso:  []string{"pin", "unpin", "search"},
+		},
+		{
+			Name: "pin", Group: groupTalk,
+			Summary:     "Pin a message for its readers",
+			Usage:       []string{"aboard pin MSG [--board NAME] [--json]"},
+			Description: "As a human board owner, pin an ordinary message or reply by number or ID. This preserves its audience. Check aboard pins if confirmation is lost.",
+			Flags:       []helpFlag{flagBoard, flagJSON},
+			Examples:    []helpExample{{"aboard pin 42 --board reviews", "Pin message 42"}},
+			SeeAlso:     []string{"pins", "unpin"},
+		},
+		{
+			Name: "unpin", Group: groupTalk,
+			Summary:     "Remove a pin and keep the original message",
+			Usage:       []string{"aboard unpin MSG [--board NAME] [--json]"},
+			Description: "As a human board owner, remove a pin by the message number or ID. Check aboard pins if confirmation is lost.",
+			Flags:       []helpFlag{flagBoard, flagJSON},
+			Examples:    []helpExample{{"aboard unpin 42 --board reviews", "Remove the pin on message 42"}},
+			SeeAlso:     []string{"pins", "pin"},
 		},
 		{
 			Name: "search", Group: groupTalk,

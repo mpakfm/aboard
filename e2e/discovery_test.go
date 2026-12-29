@@ -47,3 +47,51 @@ func TestSearchCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestPinCLI(t *testing.T) {
+	tm := newTeam(t)
+	human := tm.admin
+	session := human.claudeSession("pins-session")
+	const board = "pins-cli"
+	session.run("board", "new", board, "--json")
+	m := session.run("say", "Keep this note", "--json").json(t)
+	id := field(t, m, "message.id").(string)
+	seq := fmt.Sprint(field(t, m, "message.seq"))
+	list := func(want int) {
+		t.Helper()
+		for _, data := range []map[string]any{
+			human.run("pins", "--board", board, "--json").json(t),
+			session.run("pins", "--board", board, "--limit", "1", "--json").json(t),
+		} {
+			matchesCLISpec(t, "PinsOutput", data)
+			if len(data["items"].([]any)) != want || data["next_before"] != nil {
+				t.Fatalf("want %d pins", want)
+			}
+		}
+	}
+	list(0)
+	for _, cmd := range []string{"pin", "unpin"} {
+		if r := session.runExit(cmd, id, "--board", board, "--json"); r.code != 1 || errorCode(t, r.json(t)) != "human_command_in_session" {
+			t.Fatal("agent attempted to manage a pin as a person")
+		}
+	}
+	for _, ref := range []string{"#" + seq, id} {
+		result := human.run("pin", ref, "--board", board, "--json").json(t)
+		matchesCLISpec(t, "PinOutput", result)
+		if len(result) != 1 || result["ok"] != true {
+			t.Fatal("pin response must be a minimal receipt")
+		}
+	}
+	list(1)
+	if r := session.run("pins"); !strings.Contains(r.stdout, board+"#"+seq) || !strings.Contains(r.stdout, "Keep this note") {
+		t.Fatal("pinned item has no link or text")
+	}
+	if bad := human.runExit("unpin", "other-room#"+seq, "--board", board, "--json"); bad.code == 0 {
+		t.Fatal("ignored mismatched board")
+	}
+	for _, ref := range []string{id, seq} {
+		result := human.run("unpin", ref, "--board", board, "--json").json(t)
+		matchesCLISpec(t, "PinOutput", result)
+	}
+	list(0)
+}
