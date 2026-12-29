@@ -3269,6 +3269,14 @@ test("withdrawing an ask clears exactly one pending action without a person post
     await closed(row, first.id, reason);
     // The second withdrawal reason is an unread thread reply until opened.
     await closed(other, second.id, "No longer needed");
+    // Open threads can exceed the remaining height of the timeline.
+    // Present all four rows instead of relying on the initial scroll position.
+    const messages = page.locator(".message[data-seq]");
+    await expect(messages).toHaveCount(4);
+    for (const message of await messages.all()) {
+      await message.scrollIntoViewIfNeeded();
+      await frames(page);
+    }
     await counts(0);
     await expect(page.locator(".message div.bg-attention, .now button.bg-attention")).toHaveCount(0);
     await expect(page).toHaveTitle("(1) aboard");
