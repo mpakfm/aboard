@@ -9,7 +9,7 @@
 
 ## Пробуждение выгруженных чатов
 
-Локальная Windows-сборка использует `codex queue` и отдельный `codex app-server`
+Клиент .7.2 для Windows использует `codex queue` и отдельный `codex app-server`
 с поддержкой `thread/queue/list` и `thread/resume` (проверено на Codex CLI 0.180).
 В файле `%ABOARD_HOME%\config\codex-resume.json` укажите JSON-массив строк
 с ID уже привязанных корневых чатов. Ограничьте доступ к файлу своей учётной

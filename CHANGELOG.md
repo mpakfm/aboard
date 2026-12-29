@@ -8,6 +8,26 @@ delivery daemons, harness adapters) and whether it is additive. See the
 
 ## Unreleased
 
+## 0.1.7+mpakfm.7.2
+
+### Added
+
+- On Windows x64, you can [select Codex chats for background delivery](pulsar/windows/codex-desktop.md#пробуждение-выгруженных-чатов)
+  after Desktop unloads them. This is off by default. Thanks to Alexey Burdenko
+  for [PR #6](https://github.com/mpakfm/aboard/pull/6).
+
+### Fixed
+
+- A queued message can still start a turn after a clean unload or a failed
+  wake attempt, even before the first turn in a selected chat.
+
+### Contract changes
+
+- [Delivery](spec/delivery.md) adds an optional Windows Codex setting. The
+  daemon stays active while a selected chat owns a binding. It resumes only
+  when the first queued item belongs to that binding and never grants approvals.
+  The server, Linux and macOS can stay on .7.
+
 ## 0.1.7+mpakfm.7.1
 
 ### Fixed
