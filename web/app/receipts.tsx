@@ -8,9 +8,10 @@
 // shown separately, since it can arrive before the acknowledgment.
 
 import { Check, Circle, Clock3 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { type Presence, type Receipt, type Receipts, get } from "./api";
+import { type Presence, type Receipt, type Receipts } from "./api";
+import { receiptReader } from "./receipt-reader";
 
 /** wantsReceipts is true for a message the person or their agent sent to someone, not to everyone. */
 export function wantsReceipts(m: { sender: string; to: string[] }): boolean {
@@ -56,29 +57,29 @@ function summaryOf(rs: Receipt[]): Summary {
 
 export function ReceiptMark({ board, seq, activity }: { board: string; seq: number; activity: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [seen, setSeen] = useState(false);
+  const reader = useRef<ReturnType<typeof receiptReader> | null>(null);
   const [receipts, setReceipts] = useState<Receipts | null>(null);
 
-  // Read only once the message is on screen, so a long timeline asks for few.
   useEffect(() => {
     const el = ref.current;
-    if (!el || seen) return;
-    const io = new IntersectionObserver((es) => {
-      if (es.some((e) => e.isIntersecting)) setSeen(true);
+    if (!el) return;
+    const current = receiptReader(board, seq, setReceipts);
+    reader.current = current;
+    const io = new IntersectionObserver((entries) => {
+      const latest = entries.at(-1);
+      if (latest) current.visibility(latest.isIntersecting);
     });
     io.observe(el);
-    return () => io.disconnect();
-  }, [seen]);
-
-  const load = useCallback(() => {
-    get<Receipts>(`/v1/boards/${encodeURIComponent(board)}/messages/${seq}/receipts`).then(setReceipts, () => {
-      // No receipts to show; the message reads the same without them.
-    });
+    return () => {
+      io.disconnect();
+      current.stop();
+      reader.current = null;
+    };
   }, [board, seq]);
 
   useEffect(() => {
-    if (seen) load();
-  }, [seen, activity, load]);
+    reader.current?.load();
+  }, [activity]);
 
   if (receipts && !receipts.available && !receipts.to_everyone) return <div ref={ref} className="receipts text-meta text-muted">Receipts unavailable</div>;
   const rs = receipts?.recipients ?? [];
@@ -96,7 +97,7 @@ export function ReceiptMark({ board, seq, activity }: { board: string; seq: numb
   });
   return (
     <div ref={ref} className="receipts mt-1 flex">
-      <Tooltip onOpenChange={(open) => open && load()}>
+      <Tooltip onOpenChange={(open) => open && reader.current?.load()}>
         <TooltipTrigger asChild>
           <button
             type="button"
