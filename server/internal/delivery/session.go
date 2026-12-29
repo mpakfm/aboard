@@ -722,15 +722,15 @@ func (s *session) unhand(ctx context.Context) {
 	}
 }
 
-func (s *session) closeSession(ctx context.Context, processExited bool) {
+func (s *session) closeSession(ctx context.Context, keepQueue bool) {
 	resumable := s.d.resumeCodex(s.key)
 	if resumable {
 		s.inTurn = false
 	}
 	s.runtimeHookBoot, s.runtimeExtensionBoot = "", ""
 	s.locationEpoch.Add(1)
-	// A resumable Codex queue can outlive its process without a SessionEnd.
-	if !processExited || !resumable {
+	// Neither PID loss nor a failed wake consumes a previously accepted input.
+	if !keepQueue || !resumable {
 		s.forgetAwaiting()
 	}
 	s.setOpen(ctx, false)
@@ -1616,7 +1616,7 @@ func (s *session) tryDeliver(ctx context.Context) {
 	handoff, handed, prepareErr := s.prepare(ctx, c, prefix, c.text)
 	if prepareErr != nil {
 		if waking {
-			s.closeSession(ctx, false)
+			s.closeSession(ctx, true)
 		}
 		s.gatherUntil = s.now().Add(s.prepareFailed("prepare handoff", prepareErr))
 		return
@@ -1671,7 +1671,7 @@ func (s *session) tryDeliver(ctx context.Context) {
 		s.failed(ctx, handed, err)
 	}
 	if waking && err != nil {
-		s.closeSession(ctx, false)
+		s.closeSession(ctx, true)
 	}
 	for _, a := range s.agents {
 		s.maybeAck(a)

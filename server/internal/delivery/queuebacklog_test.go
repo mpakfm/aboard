@@ -23,17 +23,24 @@ func (p wakeProbe) ResumeQueued(_ context.Context, _, _ string, hashes map[strin
 }
 
 func TestCodexResumeRestoresStallDeadline(t *testing.T) {
-	t.Run("expired", func(t *testing.T) { testResumeAfterRestart(t, 2*delivery.StallAfter, nil) })
-	t.Run("remaining", func(t *testing.T) { testResumeAfterRestart(t, delivery.StallAfter/2, nil) })
-	t.Run("process exited", func(t *testing.T) {
-		testResumeAfterRestart(t, 2*delivery.StallAfter, &delivery.Process{PID: 7123, Start: 1})
-	})
-	t.Run("process exited before deadline", func(t *testing.T) {
-		testResumeAfterRestart(t, delivery.StallAfter/2, &delivery.Process{PID: 7123, Start: 1})
-	})
+	proc := &delivery.Process{PID: 7123, Start: 1}
+	for _, tc := range []struct {
+		name     string
+		downtime time.Duration
+		process  *delivery.Process
+		busy     bool
+	}{
+		{"expired", 2 * delivery.StallAfter, nil, false},
+		{"remaining", delivery.StallAfter / 2, nil, false},
+		{"process exited", 2 * delivery.StallAfter, proc, false},
+		{"process exited before deadline", delivery.StallAfter / 2, proc, false},
+		{"busy after process exit", 2 * delivery.StallAfter, proc, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testResumeAfterRestart(t, tc.downtime, tc.process, tc.busy) })
+	}
 }
 
-func testResumeAfterRestart(t *testing.T, downtime time.Duration, proc *delivery.Process) {
+func testResumeAfterRestart(t *testing.T, downtime time.Duration, proc *delivery.Process, busy bool) {
 	r := newRig(t)
 	r.status()
 	probe := wakeProbe{Adapter: r.codex, attempts: make(chan map[string]bool, 2)}
@@ -72,7 +79,12 @@ func testResumeAfterRestart(t *testing.T, downtime time.Duration, proc *delivery
 		r.clock.Advance(delivery.StallAfter - downtime)
 		r.eventually("original stall deadline", 0, func() bool { return len(r.stalledSeqs()) == 1 })
 	}
+	r.codex.SetBusy(busy)
 	r.post(reviewer, "second wake", false)
+	if busy {
+		r.eventually("busy handoff", delivery.QueueGather, func() bool { return r.codex.Attempts() >= 2 })
+		r.codex.SetBusy(false)
+	}
 	r.eventually("wake after restart", delivery.QueueGather, func() bool { return len(probe.attempts) == 2 })
 	got := r.codex.Handed("t1")
 	if len(got) != 2 || !strings.Contains(got[0], "first wake") || strings.Contains(got[1], "first wake") || !strings.Contains(got[1], "second wake") {
