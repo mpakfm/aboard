@@ -48,7 +48,10 @@ export function DiscoveryError({ error }: { error: unknown }) {
     : <Problem error={error} />;
 }
 
-export function MessageSearch({ board, boards }: { board?: Board; boards: Board[] | null }) {
+type AccessError = (e: unknown, id: string) => void;
+type SearchProps = { board?: Board; boards: Board[] | null; accessError?: AccessError };
+
+export function MessageSearch({ board, boards, accessError }: SearchProps) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -59,13 +62,13 @@ export function MessageSearch({ board, boards }: { board?: Board; boards: Board[
         {!board && <span>Search messages</span>}
       </button>
       {open && <DiscoveryDialog title="Search messages" close={() => setOpen(false)}>
-        <SearchForm board={board} boards={boards} />
+        <SearchForm board={board} boards={boards} accessError={accessError} />
       </DiscoveryDialog>}
     </>
   );
 }
 
-function SearchForm({ board, boards }: { board?: Board; boards: Board[] | null }) {
+function SearchForm({ board, boards, accessError }: SearchProps) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [local, setLocal] = useState(!!board);
@@ -86,13 +89,13 @@ function SearchForm({ board, boards }: { board?: Board; boards: Board[] | null }
           <button className="min-h-10 rounded-control px-2 aria-pressed:bg-selected aria-pressed:font-bold" type="button" aria-pressed={!local} onClick={() => setLocal(false)}>All my boards</button>
         </div>}
       </form>
-      {query ? <SearchResults key={JSON.stringify([query, scope, refresh])} query={query} scope={scope} boards={boards} />
+      {query ? <SearchResults key={JSON.stringify([query, scope, refresh])} query={query} scope={scope} boards={boards} board={board} accessError={accessError} />
         : <p className="pt-3 text-meta text-muted">Search messages and replies. Use #473 or №473 for an exact number.</p>}
     </>
   );
 }
 
-function SearchResults({ query, scope, boards }: { query: string; scope?: string; boards: Board[] | null }) {
+function SearchResults({ query, scope, boards, board, accessError }: SearchProps & { query: string; scope?: string }) {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
@@ -117,7 +120,10 @@ function SearchResults({ query, scope, boards }: { query: string; scope?: string
       setHits((prior) => next ? [...prior, ...page.items] : page.items);
       setCursor(page.next_cursor);
     } catch (e) {
-      if (!request.signal.aborted) { setError(e); setHits([]); setCursor(null); }
+      if (!request.signal.aborted) {
+        if (board && (scope || (e instanceof ApiError && e.status === 401))) accessError?.(e, board.id);
+        setError(e); setHits([]); setCursor(null);
+      }
     } finally {
       if (!request.signal.aborted) setBusy(false);
     }
@@ -137,8 +143,10 @@ function SearchResults({ query, scope, boards }: { query: string; scope?: string
     const controller = new AbortController();
     const visible = new Set(hits.map((hit) => hit.board_id));
     const changed = readable.filter((b) => visible.has(b.id) && checked.current.get(b.id) !== b.head_seq);
+    let checking: Board | undefined;
     async function check() {
       for (const b of changed) {
+        checking = b;
         const after = checked.current.get(b.id);
         let fresh = false;
         if (after !== undefined && after < b.head_seq && b.head_seq - after <= 20) {
@@ -152,7 +160,10 @@ function SearchResults({ query, scope, boards }: { query: string; scope?: string
       }
     }
     void check().catch((e) => {
-      if (!controller.signal.aborted) { setHits([]); setCursor(null); setError(e); }
+      if (!controller.signal.aborted) {
+        if (checking) accessError?.(e, checking.id);
+        setHits([]); setCursor(null); setError(e);
+      }
     });
     return () => controller.abort();
   }, [heads, hits, busy]);

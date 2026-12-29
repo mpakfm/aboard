@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { type BoardEvent, type Message } from "../app/api";
+import { ApiError, type BoardEvent, type Message } from "../app/api";
 import { initialState, openBoard } from "../app/board-feed";
 import { canonical, genesisHash } from "../app/record";
 
@@ -417,5 +417,48 @@ test("late reaction results cannot restore old authors, reactions or delete perm
     wire.reader.replace(wire.rows[0], epoch);
     await flush();
     expect(wire.state.known[0].reactions).toEqual([reaction]);
+  } finally { wire.stop(); }
+});
+
+for (const [status, code] of [[403, "not_on_board"], [404, "board_not_found"]] as const) {
+  test("a current discovery failure clears the room without a stream hint: " + code, async () => {
+    const wire = fixture();
+    try {
+      wire.post();
+      await flush();
+      const epoch = wire.state.accessEpoch;
+      const failure = new ApiError(status, code, "Unavailable", "");
+      wire.reader.accessError(failure, "other", epoch);
+      wire.reader.accessError(failure, "board", epoch - 1);
+      wire.reader.accessError(new ApiError(403, "forbidden", "Owner required", ""), "board", epoch);
+      expect(wire.state.known).toHaveLength(1);
+      wire.reader.accessError(failure, "board", epoch);
+      expect(wire.state.gone).toBe(true);
+      expect(wire.state.board).toBeNull();
+      expect(wire.state.known).toEqual([]);
+      expect(wire.state.shown).toBeNull();
+    } finally { wire.stop(); }
+  });
+}
+
+test("ordinary posts preserve the pin page and a removal invalidates it", async () => {
+  const wire = fixture();
+  try {
+    wire.post();
+    await flush();
+    const before = wire.state.pinRevision;
+    wire.post();
+    wire.head();
+    await flush();
+    expect(wire.state.pinRevision).toEqual(before);
+    wire.append("message.unpinned", { message_id: "m0" });
+    wire.head();
+    await flush();
+    expect(wire.state.pinRevision).not.toEqual(before);
+    const next = wire.state.pinRevision;
+    wire.append("message.deleted", { message_id: "m0" });
+    wire.head();
+    await flush();
+    expect(wire.state.pinRevision).not.toEqual(next);
   } finally { wire.stop(); }
 });

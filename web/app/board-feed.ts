@@ -36,6 +36,9 @@ function filterQuery(f: Filter) {
 export type BoardState = {
   /** accessEpoch also changes on reconnection, to discard pending navigation. */
   accessEpoch: number;
+  pinRevision: number;
+  /** A discovery request can establish loss of membership before the stream recovers. */
+  accessError: (e: unknown, boardId: string) => void;
   /** membership changes only when the old view must be discarded. */
   membership: number;
   board: Board | null;
@@ -91,14 +94,14 @@ function updatesMessage(e: BoardEvent): boolean {
 }
 
 type Page = { messages: Message[]; prevBefore: number | null; newest: number };
-type Actions = "loadEarlier" | "loadMessage" | "refresh" | "replace" | "ack" | "ackOne" | "markAllRead";
+type Actions = "accessError" | "loadEarlier" | "loadMessage" | "refresh" | "replace" | "ack" | "ackOne" | "markAllRead";
 type State = Omit<BoardState, Actions>;
 
 export function initialState(): State {
   return {
     board: null, boards: null, members: null, me: null, messages: null, shown: null, earlierBefore: null,
     events: [], record: { state: "checking" }, known: [], rootless: new Set(), toMe: new Set(), gone: false,
-    error: null, activity: 0, readFrom: null, firstUnread: null, accessEpoch: 0, membership: 0,
+    error: null, activity: 0, readFrom: null, firstUnread: null, accessEpoch: 0, membership: 0, pinRevision: 0,
   };
 }
 
@@ -485,6 +488,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
       if (signal.aborted) return;
       if (!page.events.length) return;
       const ids = new Set<string>();
+      let pinsChanged = false;
       let rename = false;
       let hidden = false;
       let last = projected;
@@ -502,12 +506,14 @@ export function openBoard(name: string, publish: (state: State) => void) {
         }
         if (e.type === "person.renamed" || e.type === "agent.renamed") rename = true;
         if (e.data_withheld || !e.data) hidden = true;
+        if (["message.pinned", "message.unpinned", "message.deleted"].includes(e.type)) pinsChanged = true;
         if (updatesMessage(e) && data?.message_id) ids.add(data.message_id);
         if (e.type === "message.posted") {
           if (data?.reply_to) ids.add(data.reply_to);
           if (data?.answer?.ask_id) ids.add(data.answer.ask_id);
         }
       }
+      if (pinsChanged) set({ pinRevision: state.pinRevision + 1 });
       if (ids.size || rename || hidden) rowVersion++;
       const rows = state.known.filter((m) =>
         ids.has(m.id) || rename || (hidden && (m.private_ask || m.can_delete)) ||
@@ -710,6 +716,10 @@ export function openBoard(name: string, publish: (state: State) => void) {
   }
   return {
     ack, ackOne, markAllRead, loadMessage, loadEarlier, refresh,
+    accessError: (e: unknown, boardId: string, epoch: number) => {
+      if (stopped || state.accessEpoch !== epoch || state.board?.id !== boardId) return;
+      if (e instanceof ApiError && (e.status === 401 || e.code === "not_on_board" || e.code === "board_not_found")) denied(e);
+    },
     replace: (m: Message, epoch: number) => {
       if (state.accessEpoch !== epoch || !ready) return;
       if (m.deleted) { applyRows(new Map([[m.id, m]])); return; }

@@ -27,11 +27,12 @@ export function useBoard(name: string, filter: Filter): BoardState {
   const key = JSON.stringify(filter);
   useEffect(() => reader.current?.filter(JSON.parse(key)), [name, key]);
   const refresh = useCallback(() => reader.current?.refresh(), []);
+  const accessError = useCallback((e: unknown, id: string) => reader.current?.accessError(e, id, state.accessEpoch), [state.accessEpoch]);
   const replace = useCallback((m: Message) => reader.current?.replace(m, state.accessEpoch), [state.accessEpoch]);
   const ack = useCallback((seq: number) => reader.current?.ack(seq), []);
   const ackOne = useCallback(async (id: string) => reader.current?.ackOne(id), []);
   const markAllRead = useCallback(async (b: Parameters<BoardState["markAllRead"]>[0]) => reader.current?.markAllRead(b), []);
   const loadEarlier = useCallback(() => { void reader.current?.loadEarlier(); }, []);
   const loadMessage = useCallback(async (id: string, seq: number, boardId?: string) => reader.current?.loadMessage(id, seq, boardId), []);
-  return { ...state, refresh, replace, ack, ackOne, markAllRead, loadEarlier, loadMessage };
+  return { ...state, refresh, accessError, replace, ack, ackOne, markAllRead, loadEarlier, loadMessage };
 }

@@ -26,9 +26,13 @@ export function PinButton({ message }: { message: Message }) {
   </button>;
 }
 
+type AccessError = (e: unknown, boardId: string) => void;
+
 // Load only an open list. The board stream invalidates cached snippets on a
-// new head or membership. A timed-out PUT/DELETE is never repeated implicitly.
-export function BoardPins({ children, board, epoch }: { children: ReactNode; board: Board | null; epoch: number }) {
+// pin change, deletion or membership change. A timed-out PUT/DELETE is never repeated implicitly.
+export function BoardPins({ children, board, epoch, revision: pinsChanged, accessError }: {
+  children: ReactNode; board: Board | null; epoch: number; revision: number; accessError: AccessError;
+}) {
   const [open, setOpen] = useState(false);
   const [writing, setWriting] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -51,6 +55,7 @@ export function BoardPins({ children, board, epoch }: { children: ReactNode; boa
       const receipt = await setPinned(board.name, id, pinned);
       if (receipt.ok !== true) setUncertain(true);
     } catch (e) {
+      accessError(e, board.id);
       if (e instanceof ApiError && e.status < 500) setWriteError(e);
       else setUncertain(true);
     } finally {
@@ -64,13 +69,13 @@ export function BoardPins({ children, board, epoch }: { children: ReactNode; boa
     {open && available && <DiscoveryDialog title="Pinned messages" close={() => setOpen(false)}>
       {writeError != null && <DiscoveryError error={writeError} />}
       {uncertain && <p role="alert">No confirmation. Check the current pins before trying again.</p>}
-      {writing ? <p role="status">Saving…</p> : <PinList key={[board.id, epoch, revision].join("/")} board={board}
+      {writing ? <p role="status">Saving…</p> : <PinList key={[board.id, epoch, revision, pinsChanged].join("/")} board={board} accessError={accessError}
         unpin={owner ? (id) => void change(id, false) : undefined} />}
     </DiscoveryDialog>}
   </Pins.Provider>;
 }
 
-function PinList({ board, unpin }: { board: Board; unpin?: (id: string) => void }) {
+function PinList({ board, unpin, accessError }: { board: Board; accessError: AccessError; unpin?: (id: string) => void }) {
   const [pins, setPins] = useState<PinnedMessage[]>([]);
   const [before, setBefore] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -87,7 +92,7 @@ function PinList({ board, unpin }: { board: Board; unpin?: (id: string) => void 
       setPins((prior) => older ? prior.concat(page.items) : page.items);
       setBefore(page.next_before);
     } catch (e) {
-      if (!request.signal.aborted) { setPins([]); setBefore(null); setError(e); }
+      if (!request.signal.aborted) { accessError(e, board.id); setPins([]); setBefore(null); setError(e); }
     } finally {
       if (!request.signal.aborted) setBusy(false);
     }
@@ -95,7 +100,7 @@ function PinList({ board, unpin }: { board: Board; unpin?: (id: string) => void 
   useEffect(() => {
     void load();
     return () => current.current?.abort();
-  }, [board.name, board.head_seq]);
+  }, [board.name]);
   return <div className="min-h-0 overflow-y-auto overscroll-contain border-t border-rule" aria-live="polite" aria-busy={busy}>
     {error != null && <DiscoveryError error={error} />}
     {!busy && !error && !pins.length && <p className="pt-3 text-muted">No pinned messages yet.</p>}
