@@ -680,8 +680,6 @@ export type StreamHandlers = {
   presence?: (p: PresenceEvent) => void;
   /** unread runs with the person's read position and unread count on a board, for each board when the stream opens and on every change. */
   unread?: (u: UnreadEvent) => void;
-  /** A personal dismissal changes no board head or read cursor. */
-  repliesChanged?: (board: string) => void;
   /** read runs when one of the person's own agents acknowledges its messages. */
   read?: (r: ReadEvent) => void;
   /**
@@ -701,7 +699,6 @@ export type StreamHandlers = {
  * again, so nothing is missed. It returns a function that stops.
  */
 export function follow(on: StreamHandlers): () => void {
-  const revisions = new Map<string, number>();
   let opened = false;
   const stopped = new AbortController();
   (async () => {
@@ -736,11 +733,6 @@ export function follow(on: StreamHandlers): () => void {
             } else if (event === "unread") {
               const u = JSON.parse(data) as UnreadEvent;
               on.unread?.(u);
-              const id = u.board_id ?? u.board;
-              const revision = u.reply_revision ?? 0;
-              const previous = revisions.get(id);
-              revisions.set(id, revision);
-              if (previous !== undefined && previous !== revision) on.repliesChanged?.(u.board);
             } else if (event === "read") {
               on.read?.(JSON.parse(data) as ReadEvent);
             } else if (event === "board_unavailable") {

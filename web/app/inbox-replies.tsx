@@ -16,6 +16,7 @@ import { SenderMark } from "./agent-mark";
 import { Markdown, messagePreview } from "./markdown";
 import { andList, identityOf, relativeTime } from "./words";
 
+import { replyTarget } from "./reply-target";
 import { DismissReply } from "./dismiss-reply";
 
 /** whoWaits names the sender and, for an agent, the person it works for. */
@@ -75,13 +76,13 @@ export function ReplyRow({ m, board, age, selected, onRead }: { m: Message; boar
  * ReplyDetail shows a message waiting for a reply, whole, with a box to reply in place.
  * R moves to the box, the send key sends, and Escape leaves the box keeping the text.
  */
-export function ReplyDetail({ m, me, onBoard, boardTitle, boardHref, status, now, onLeave, onSent, onDismiss, keys }: { m: Message; me: string; onBoard: (name: string) => boolean; boardTitle: string; boardHref: string; status: ReactNode; now: number; onLeave: () => void; onSent: (reply: Message) => void; onDismiss: () => void; keys: ReactNode }) {
+export function ReplyDetail({ m, me, room, onBoard, boardTitle, boardHref, status, now, onLeave, onSent, onDismiss, keys }: { m: Message; me: string; room?: Board; onBoard: (name: string) => boolean; boardTitle: string; boardHref: string; status: ReactNode; now: number; onLeave: () => void; onSent: (reply: Message) => void; onDismiss: () => void; keys: ReactNode }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const inFlight = useRef(false);
-  const attempt = useRef<{ body: string; key: string } | null>(null);
+  const attempt = useRef<{ body: string; key: string; target: ReturnType<typeof replyTarget> } | null>(null);
   const board = m.board!;
   // The reply goes to everyone in the thread; until the thread is read, its sender.
   const [to, setTo] = useState<string[]>([m.from.name]);
@@ -100,11 +101,15 @@ export function ReplyDetail({ m, me, onBoard, boardTitle, boardHref, status, now
     setBusy(true);
     setError(null);
     // A retry of the same words reuses its key, so a reply the server took is never posted twice.
-    if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
     try {
-      const reply = await post<Message>(`/v1/boards/${encodeURIComponent(board)}/messages`, { body, reply_to: m.id }, attempt.current.key);
+      if (attempt.current?.body !== body) {
+        // The reply list can arrive before the list of boards.
+        const info = room ?? await get<Board>(`/v1/boards/${encodeURIComponent(board)}`);
+        attempt.current = { body, key: crypto.randomUUID(), target: replyTarget(m, info.supports_read_reply_to) };
+      }
+      const reply = await post<Message>(`/v1/boards/${encodeURIComponent(board)}/messages`, { body, ...attempt.current.target }, attempt.current.key);
       window.dispatchEvent(new CustomEvent(repliesChanged));
-      // Answered here, the message has been read; a failure leaves it unread on the board, and nothing else.
+      // Only a proven contiguous stretch may also advance the board cursor.
       await markReadThrough(m, reply).catch(() => {});
       onSent(reply);
     } catch (e) { setError(e); }
@@ -157,7 +162,7 @@ export function useRepliesWaitingCount(boards: Board[] | null): number {
     const r = read.current;
     if (r.busy) { r.again = true; return; }
     r.busy = true;
-    void repliesWaiting(1).then((w) => { if (r.mounted) setN(w.count); }, () => { /* The count stays as it was until the next read. */ }).finally(() => {
+    void repliesWaiting(1).then((w) => { if (r.mounted && !r.again) setN(w.count); }, () => { /* The count stays as it was until the next read. */ }).finally(() => {
       r.busy = false;
       if (r.mounted && r.again) { r.again = false; load(); }
     });

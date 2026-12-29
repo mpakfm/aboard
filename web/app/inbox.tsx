@@ -1,6 +1,7 @@
 "use client";
 
 import { useTabAttention } from "./tab-attention";
+import { boardIndex } from "./board-index";
 import { ReadProgress } from "./read-progress";
 
 import { ArrowLeft, Clock, CornerDownLeft, Menu } from "lucide-react";
@@ -82,7 +83,7 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
       if (e === undefined) failures.delete(section); else failures.set(section, e);
       setError(failures.values().next().value ?? null);
     };
-    const coalesce = (read: () => Promise<void>) => {
+    const coalesce = (read: (current: () => boolean) => Promise<void>) => {
       let running = false;
       let pending = false;
       return () => {
@@ -91,11 +92,12 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
         running = true;
         void (async () => {
           try {
-            while (live && pending) { pending = false; await read(); }
+            while (live && pending) { pending = false; await read(() => live && !pending); }
           } finally { running = false; }
         })();
       };
     };
+    let generation = 0;
     let currentBoards = new Map<string, Board>();
     const detailsPending = new Set<string>();
     const detailsRunning = new Set<string>();
@@ -110,8 +112,9 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
         const board = currentBoards.get(name);
         if (!board?.on_board || board.lifecycle === "archived") continue;
         detailsRunning.add(name);
+        const epoch = generation;
         void Promise.all([get<{ members: Member[] }>(`/v1/boards/${encodeURIComponent(name)}/members`), listTasks(name)]).then(([members, tasks]) => {
-          if (!live || currentBoards.get(name)?.id !== board.id) return;
+          if (!live || generation !== epoch || currentBoards.get(name)?.id !== board.id) return;
           detailsFailed.delete(name);
           detailsLoaded.set(name, board.id);
           setFacts((previous) => {
@@ -120,7 +123,7 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
             return [...currentBoards.values()].flatMap((b) => facts.get(b.id) ?? []);
           });
         }, () => {
-          if (!live || currentBoards.get(name)?.id !== board.id) return;
+          if (!live || generation !== epoch || currentBoards.get(name)?.id !== board.id) return;
           detailsFailed.add(name);
           setFacts((previous) => previous.filter((f) => f.board.id !== board.id));
         }).finally(() => {
@@ -132,39 +135,21 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
       }
     };
     const refreshDetails = (name: string) => { detailsPending.add(name); readDetails(); };
-    const progress = new ReadProgress();
-    const loadBoards = coalesce(async () => {
-      const gen = progress.next();
-      try {
-        const list = await get<{ boards: Board[] }>("/v1/boards", { lifecycle: "all" });
-        if (!live) return;
-        const fresh = progress.list(list.boards, gen);
-        if (!fresh) return;
-        setBoards(fresh);
-        currentBoards = new Map(list.boards.filter((b) => b.on_board && b.lifecycle !== "archived").map((b) => [b.name, b]));
-        setFacts((previous) => previous.filter((f) => currentBoards.get(f.board.name)?.id === f.board.id));
-        for (const name of detailsFailed) if (!currentBoards.has(name)) detailsFailed.delete(name);
-        setUnavailable(detailsFailed.size);
-        for (const [name, board] of currentBoards) if (detailsLoaded.get(name) !== board.id) detailsPending.add(name);
-        readDetails();
-        problem("boards");
-      } catch (e) { problem("boards", e); }
-    });
-    const loadAsks = coalesce(async () => {
+    const loadAsks = coalesce(async (current) => {
       try {
         const questions = await get<AskList>("/v1/asks", { to_me: true, state: "open", limit: 200 });
-        if (!live) return;
+        if (!current()) return;
         setAsks(orderedAsks(questions.asks));
         setMore(questions.more);
         problem("asks");
       } catch (e) { problem("asks", e); }
     });
-    const loadReplies = coalesce(async () => {
+    const loadReplies = coalesce(async (current) => {
       try {
         const waitingReplies = await repliesWaiting(50);
-        if (!live) return;
+        if (!current()) return;
         setReplies(waitingReplies); setReplied([]); setRepliesFailed(false);
-      } catch { if (live) setRepliesFailed(true); }
+      } catch { if (current()) setRepliesFailed(true); }
     });
     const loadPerson = coalesce(async () => {
       try {
@@ -173,26 +158,50 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
         problem("person");
       } catch (e) { problem("person", e); }
     });
-    const load = () => { loadAsks(); loadReplies(); loadBoards(); loadPerson(); };
+    const index = boardIndex({
+      progress: new ReadProgress(),
+      rows: setBoards,
+      error: (e) => problem("boards", e ?? undefined),
+      replies: loadReplies,
+      snapshot: (rows) => {
+        currentBoards = new Map(rows.filter((b) => b.on_board && b.lifecycle !== "archived").map((b) => [b.name, b]));
+        setFacts((previous) => previous.filter((f) => currentBoards.get(f.board.name)?.id === f.board.id));
+        for (const name of detailsFailed) if (!currentBoards.has(name)) detailsFailed.delete(name);
+        setUnavailable(detailsFailed.size);
+        for (const [name, board] of currentBoards) if (detailsLoaded.get(name) !== board.id) detailsPending.add(name);
+        readDetails();
+      },
+    });
+    const load = () => { loadAsks(); loadReplies(); index.refresh(); loadPerson(); };
+    const reset = (id?: string) => {
+      generation++;
+      detailsLoaded.clear();
+      currentBoards.clear();
+      setFacts([]);
+      if (id) { setAsks(null); setReplies(null); setSent(null); }
+      index.invalidate(id);
+      loadAsks(); loadReplies(); loadPerson(); obRefresh.current();
+    };
     refresh.current = load;
     load();
     const stop = follow({
-      repliesChanged: () => { loadReplies(); loadBoards(); },
-      unread: (u) => {
-        if (!live) return;
-        const set = progress.unread(u);
-        setBoards((bs) => bs?.map(set) ?? bs);
+      unread: index.unread,
+      open: (reconnected) => { problem("stream"); if (reconnected) reset(); },
+      head: (name, seq, id) => {
+        const board = index.find(name);
+        if (board && id && board.id !== id) { reset(board.id); return; }
+        index.head(name, seq, id);
+        if (board && id && board.head_seq >= seq) return;
+        loadAsks(); loadReplies(); refreshDetails(name); obRefresh.current();
       },
-      open: () => problem("stream"),
-      head: (board) => { loadAsks(); loadReplies(); loadBoards(); refreshDetails(board); obRefresh.current(); },
       presence: (p) => refreshDetails(p.board),
-      unavailable: () => { load(); obRefresh.current(); },
+      unavailable: reset,
       error: (e) => problem("stream", e),
     });
     const changed = () => load();
     window.addEventListener(askChanged, changed);
     const tick = setInterval(() => setNow(Date.now()), 30_000);
-    return () => { live = false; stop(); clearInterval(tick); window.removeEventListener(askChanged, changed); };
+    return () => { live = false; stop(); index.stop(); clearInterval(tick); window.removeEventListener(askChanged, changed); };
   }, []);
   // Snoozing is kept by this browser only: the API has no per-person snooze yet.
   const waiting = asks?.filter((a) => !(snoozed[a.id] > now)) ?? null;
@@ -383,7 +392,7 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
       <section aria-label="The selected ask" className={cn("quiet-scroll px-4 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-8 lg:overflow-y-auto lg:px-10 lg:py-8", !wide && !phoneReading && "hidden")}>
         {wide && sentLine}
         {!wide && <button type="button" onClick={() => setReading(false)} className="inbox-back -ml-2.5 mb-2 inline-flex min-h-11 items-center gap-1.5 rounded-control px-2.5 text-link transition-colors duration-[140ms] ease-out hover:bg-hover"><ArrowLeft className="size-[18px]" strokeWidth={1.75} aria-hidden />Inbox</button>}
-        {obItem ? <OnboardingDetail key={obItem.id} item={obItem} ob={ob} now={now} onShowInvite={(id) => readOb(inviteItem(obGroups, id))} onDismiss={(id) => { setDismissed({ ...dismissed, [id]: true }); setReading(false); }} /> : current && !current.ask ? <ReplyDetail key={current.id} m={current} me={me} onBoard={(name) => onBoardOf(current.board, name)} boardTitle={boardTitle(current.board) ?? ""} boardHref={boardHref} status={senderStatus} now={now} onLeave={leave} onSent={sentReply} onDismiss={closeReply} keys={moveKeys} /> : current ? <article className="flex max-w-[640px] flex-col gap-5" key={current.id}>
+        {obItem ? <OnboardingDetail key={obItem.id} item={obItem} ob={ob} now={now} onShowInvite={(id) => readOb(inviteItem(obGroups, id))} onDismiss={(id) => { setDismissed({ ...dismissed, [id]: true }); setReading(false); }} /> : current && !current.ask ? <ReplyDetail key={current.id} m={current} me={me} room={boards?.find((b) => b.name === current.board)} onBoard={(name) => onBoardOf(current.board, name)} boardTitle={boardTitle(current.board) ?? ""} boardHref={boardHref} status={senderStatus} now={now} onLeave={leave} onSent={sentReply} onDismiss={closeReply} keys={moveKeys} /> : current ? <article className="flex max-w-[640px] flex-col gap-5" key={current.id}>
           <p className="text-meta text-muted"><a href={boardHref} onClick={leave} className="tap">{boardTitle(current.board)}</a>{current.ask?.task && ` · ${current.ask.task.ref} ${current.ask.task.title}`}</p>
           {(() => {
             const status = askerStatus(current);

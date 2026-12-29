@@ -3540,3 +3540,35 @@ test("channel publisher is selected by seat and the owner can disable the channe
   await expect(page.getByTestId("channel-publisher")).toHaveCount(0);
   expect((await api(owner, "GET", path)).channel).toBeUndefined();
 });
+
+test("an explicit mobile reply reads its parent without acknowledging the gap above", async ({ page }) => {
+  const { name: room } = await newBoard("Reply after a gap");
+  const owner = ownerKey();
+  const pat = await person("pat");
+  const path = `/v1/boards/${room}`;
+  await api(owner, "POST", path + "/people", { handle: "pat" });
+  const a = await api(pat, "POST", path + "/messages", { body: "Skipped first message", to: ["@alex"] });
+  for (let i = 0; i < 16; ++i) {
+    await api(owner, "POST", path + "/messages", { body: "My own update " + i, to: ["all"] });
+  }
+  const b = await api(pat, "POST", path + "/messages", { body: "Answer here", to: ["@alex"], expects_reply: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLink(page, JSON.parse(aboard("open", "--board", room, "--json")).url);
+  const target = page.locator(`[data-id="${b.id}"]`);
+  await expect(target).toBeInViewport();
+  await expect(page.locator(`[data-id="${a.id}"]`)).not.toBeInViewport();
+  await target.getByRole("button", { name: "Reply", exact: true }).click();
+  await page.getByRole("combobox", { name: "Message pat" }).fill("Done");
+  const posted = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === path + "/messages");
+  await page.getByRole("button", { name: "Post", exact: true }).click();
+  expect((await posted).postDataJSON()).toMatchObject({ reply_to: b.id, read_reply_to: true });
+  const receipt = async (seq: unknown) => {
+    const result = await api(pat, "GET", path + "/messages/" + seq + "/receipts");
+    return (result.recipients as { state: string }[])[0].state;
+  };
+  await expect.poll(() => receipt(b.seq)).toBe("read");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "First unread", exact: true })).toContainText("1");
+  expect(await receipt(a.seq)).toBe("pending");
+  expect((await api(owner, "GET", path)).unread).toBe(1);
+});

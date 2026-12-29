@@ -795,6 +795,7 @@ function Room({ name, onSignOut, s, filter, setFilter }: {
                   roles={roles}
                   me={me}
                   replyTo={replyTo && (byId.get(replyTo.id) ?? replyTo)}
+                  supportsReadReplyTo={s.board.supports_read_reply_to}
                   replyDefault={replyDefault}
                   files={!replyTo?.private_ask && fileState.list !== null ? files : null}
                   onFilesChanged={fileState.reload}

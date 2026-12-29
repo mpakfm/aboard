@@ -305,7 +305,9 @@ test("a reply in place with nothing else unread marks the board read through the
   await waitFor(board, "Is the changelog ready?");
   await replyRows(page).filter({ hasText: "Is the changelog ready?" }).click();
   await page.getByLabel("Your reply, sent to writer").fill("Yes.");
+  const submitted = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === `/v1/boards/${board}/messages`);
   await page.keyboard.press("ControlOrMeta+Enter");
+  expect((await submitted).postDataJSON().read_reply_to).toBe(true);
   // The sent line shows once the read position has moved; the row can leave before it.
   await expect(page.getByRole("status").filter({ hasText: "Sent to @writer" })).toContainText("Yes.");
   await expect(replyRows(page).filter({ hasText: "Is the changelog ready?" })).toHaveCount(0);
