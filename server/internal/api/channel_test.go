@@ -246,3 +246,44 @@ func TestBoardChannelPublisherFollowsItsSeat(t *testing.T) {
 	s.want(s.call("POST", room+"/leave", sam, nil, ""), 200, "")
 	noPublisher()
 }
+
+func TestBoardChannelSerializesPublishingAndFreezesInArchive(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	name, agent, _ := s.pair("starter")
+	base := "/v1/boards/" + name
+	setting := map[string]any{"enabled": true}
+	for range 4 {
+		before := s.call("GET", base, s.owner, nil, "")
+		s.want(before, 200, "")
+		after := int(before.body["head_seq"].(float64))
+		published := make(chan answer, 1)
+		go func() {
+			defer close(published)
+			published <- s.call("POST", base+"/messages", agent, map[string]any{"body": "Announcement"}, "")
+		}()
+		s.want(s.call("PUT", base+"/channel", s.owner, setting, ""), 200, "")
+		post := <-published
+		log := s.eventsAfter(s.owner, name, after)
+		switch post.status {
+		case 201:
+			if len(log) != 2 || log[0]["type"] != "message.posted" || log[1]["type"] != "board.channel_changed" {
+				t.Fatal("an agent posted after the channel was enabled")
+			}
+		case 403:
+			s.want(post, 403, "channel_read_only")
+			if len(log) != 1 || log[0]["type"] != "board.channel_changed" {
+				t.Fatal("refusal wrote an event")
+			}
+		default:
+			t.Fatalf("unexpected post status %d", post.status)
+		}
+		s.want(s.call("PUT", base+"/channel", s.owner, map[string]any{"enabled": false}, ""), 200, "")
+	}
+	s.want(s.call("PUT", base+"/channel", s.owner, setting, "archive-channel"), 200, "")
+	s.want(s.call("POST", base+"/archive", s.owner, nil, ""), 200, "")
+	s.want(s.call("PUT", base+"/channel", s.owner, setting, "archive-channel"), 409, "board_archived")
+	s.want(s.call("PUT", base+"/channel", s.owner, map[string]any{"enabled": false}, ""), 409, "board_archived")
+	s.want(s.call("POST", base+"/restore", s.owner, nil, ""), 200, "")
+	s.want(s.call("POST", base+"/messages", agent, map[string]any{"body": "After archive"}, ""), 403, "channel_read_only")
+}
