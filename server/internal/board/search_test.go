@@ -35,3 +35,51 @@ func TestMessageSearchCancellationIsNotAnEmptyPage(t *testing.T) {
 		t.Fatal("cancelled search returned a partial page")
 	}
 }
+
+type holdSearchReads struct {
+	board.Store
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *holdSearchReads) Read(ctx context.Context, fn func(board.ReadTx) error) error {
+	s.started <- struct{}{}
+	select {
+	case <-s.release:
+		return s.Store.Read(ctx, fn)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestMessageSearchLeavesReadersForDelivery(t *testing.T) {
+	w := newTeamWorld(t)
+	hold := &holdSearchReads{Store: w.gate.Store, started: make(chan struct{}, 4), release: make(chan struct{})}
+	w.gate.Store = hold
+	search := func(ctx context.Context) error {
+		_, err := w.svc.SearchMessages(ctx, w.sam, board.MessageSearch{Query: "report", Limit: 1})
+		return err
+	}
+	done := make(chan error, 2)
+	for range 2 {
+		go func() { done <- search(t.Context()) }()
+		<-hold.started
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := search(ctx)
+	queued := len(hold.started)
+	close(hold.release)
+	for range 2 {
+		if e := <-done; e != nil {
+			t.Fatal(e)
+		}
+	}
+	wantCode(t, "cancel while queued", err, "search_timeout")
+	if queued != 0 {
+		t.Fatal("a third concurrent search reached the store")
+	}
+	if err := search(t.Context()); err != nil {
+		t.Fatalf("slot did not return after cancellation: %v", err)
+	}
+}

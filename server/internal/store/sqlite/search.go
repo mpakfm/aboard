@@ -8,14 +8,20 @@ import (
 
 // SearchCandidates uses one ordered scan per page. Reapplying a SQL LIMIT in
 // batches would sort the same remaining rows repeatedly for a rare phrase.
-func (t *tx) SearchCandidates(boardIDs []string, number int64, before board.SearchPosition, visit func(board.SearchCandidate) bool) error {
+func (t *tx) SearchCandidates(boardIDs []string, allOrdinary bool, number int64, before board.SearchPosition, visit func(board.SearchCandidate) bool) error {
 	if len(boardIDs) == 0 {
 		return nil
 	}
 	list, args := in(boardIDs)
 	// A reply inherits the original ask even when the reply named everyone.
 	// An unresolved root or either missing membership cannot establish visibility.
-	query := `SELECT m.id, m.board_id, m.seq, m.at, m.sender_id, m.body, m.to_json, m.recipients_json,
+	// Skip recipient decoding for readers who see every ordinary post.
+	// Private asks and their descendants use the original participants below.
+	audience := "m.to_json, m.recipients_json"
+	if allOrdinary {
+		audience = "'', NULL"
+	}
+	query := `SELECT m.id, m.board_id, m.seq, m.at, m.sender_id, m.body, ` + audience + `,
 		m.thread_root, m.answer_json, COALESCE(r.ask_json, m.ask_json), r.sender_id, target.kind
 		FROM messages m
 		LEFT JOIN messages r ON r.id = m.thread_root AND r.board_id = m.board_id
@@ -50,8 +56,10 @@ func (t *tx) SearchCandidates(boardIDs []string, number int64, before board.Sear
 			&c.ThreadRoot, &answer, &ask, &rootSender, &targetKind); err != nil {
 			return err
 		}
-		if err := json.Unmarshal([]byte(to), &c.To); err != nil {
-			return err
+		if !allOrdinary {
+			if err := json.Unmarshal([]byte(to), &c.To); err != nil {
+				return err
+			}
 		}
 		if recipients != nil {
 			if err := json.Unmarshal([]byte(*recipients), &c.Recipients); err != nil {

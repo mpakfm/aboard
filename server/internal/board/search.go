@@ -62,6 +62,14 @@ func (s *Service) SearchMessages(ctx context.Context, p Principal, req MessageSe
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
+	// Queue before acquiring a read transaction. Include queueing in the
+	// search deadline so abandoned searches cannot block delivery.
+	select {
+	case s.searchSlots <- struct{}{}:
+		defer func() { <-s.searchSlots }()
+	case <-ctx.Done():
+		return SearchPage{}, searchTimeout()
+	}
 	var page SearchPage
 	err = s.st.Read(ctx, func(tx ReadTx) error {
 		scope, err := s.searchScope(tx, p, req.Board)
@@ -69,10 +77,12 @@ func (s *Service) SearchMessages(ctx context.Context, p Principal, req MessageSe
 			return err
 		}
 		boardIDs := make([]string, 0, len(scope))
-		for id := range scope {
+		allOrdinary := true
+		for id, reading := range scope {
+			allOrdinary = allOrdinary && readsAll(reading.Board, reading.Reader)
 			boardIDs = append(boardIDs, id)
 		}
-		return tx.SearchCandidates(boardIDs, pattern.number, before, func(c SearchCandidate) bool {
+		return tx.SearchCandidates(boardIDs, allOrdinary, pattern.number, before, func(c SearchCandidate) bool {
 			r := scope[c.BoardID]
 			if r == nil {
 				return true
@@ -98,12 +108,16 @@ func (s *Service) SearchMessages(ctx context.Context, p Principal, req MessageSe
 		})
 	})
 	if ctx.Err() != nil {
-		return SearchPage{}, apierr.New(503, "search_timeout", "The search did not finish.", "Try again or select one board.")
+		return SearchPage{}, searchTimeout()
 	}
 	if err != nil {
 		return SearchPage{}, err
 	}
 	return page, nil
+}
+
+func searchTimeout() error {
+	return apierr.New(503, "search_timeout", "The search did not finish.", "Try again or select one board.")
 }
 
 func (s *Service) searchScope(tx ReadTx, p Principal, name string) (map[string]*Reading, error) {

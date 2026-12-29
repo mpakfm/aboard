@@ -181,8 +181,10 @@ type ReadTx interface {
 	ReplyRevision(memberID string) (int64, error)
 	// SearchCandidates visits undeleted messages in descending (at, board, seq)
 	// order, strictly before the given position. A nonzero number selects one
-	// seq across boards. Returning false stops the scan.
-	SearchCandidates(boardIDs []string, number int64, before SearchPosition, visit func(SearchCandidate) bool) error
+	// seq across boards. Returning false stops the scan. When allOrdinary
+	// is true, the reader sees all ordinary messages in every selected board.
+	// Private-thread checks are always required.
+	SearchCandidates(boardIDs []string, allOrdinary bool, number int64, before SearchPosition, visit func(SearchCandidate) bool) error
 	// MessageByID finds a message, with its sender and the seq of the message it replies to.
 	MessageByID(id string) (Message, error)
 	// MessagesBySeq returns the board's messages among seqs, keyed by seq.
