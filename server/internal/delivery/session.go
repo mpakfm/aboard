@@ -528,7 +528,7 @@ func (s *session) onRequest(ctx context.Context, req Request) Response {
 			// Logged like a start, so a session that ends early shows in the log.
 			s.d.log.Info("session ended", "session", s.key.String(), "agents", len(s.agents))
 		}
-		s.closeSession(ctx, false)
+		s.closeSession(ctx)
 	case OpBind:
 		if preflight := s.preflightBinding(*req.Agent); preflight.Error != nil {
 			return preflight
@@ -608,7 +608,7 @@ func (s *session) checkAlive(ctx context.Context) {
 		s.waiter = nil
 	}
 	s.working = false
-	s.closeSession(ctx, true)
+	s.closeSession(ctx)
 }
 
 // presence is what the session's agent is doing now.
@@ -722,15 +722,13 @@ func (s *session) unhand(ctx context.Context) {
 	}
 }
 
-func (s *session) closeSession(ctx context.Context, keepQueue bool) {
-	resumable := s.d.resumeCodex(s.key)
-	if resumable {
-		s.inTurn = false
-	}
+func (s *session) closeSession(ctx context.Context) {
 	s.runtimeHookBoot, s.runtimeExtensionBoot = "", ""
 	s.locationEpoch.Add(1)
-	// Neither PID loss nor a failed wake consumes a previously accepted input.
-	if !keepQueue || !resumable {
+	if s.d.resumeCodex(s.key) {
+		// Codex keeps the queue across unloads, including a clean SessionEnd.
+		s.inTurn = false
+	} else {
 		s.forgetAwaiting()
 	}
 	s.setOpen(ctx, false)
@@ -1616,7 +1614,7 @@ func (s *session) tryDeliver(ctx context.Context) {
 	handoff, handed, prepareErr := s.prepare(ctx, c, prefix, c.text)
 	if prepareErr != nil {
 		if waking {
-			s.closeSession(ctx, true)
+			s.closeSession(ctx)
 		}
 		s.gatherUntil = s.now().Add(s.prepareFailed("prepare handoff", prepareErr))
 		return
@@ -1671,7 +1669,7 @@ func (s *session) tryDeliver(ctx context.Context) {
 		s.failed(ctx, handed, err)
 	}
 	if waking && err != nil {
-		s.closeSession(ctx, true)
+		s.closeSession(ctx)
 	}
 	for _, a := range s.agents {
 		s.maybeAck(a)
@@ -1731,7 +1729,7 @@ func (s *session) accepted(ctx context.Context, ds []*Delivery, idle bool) {
 		}
 		s.saveDelivery(ctx, dl)
 	}
-	if !idle || !s.seenTurns || len(ds) == 0 {
+	if !idle {
 		return
 	}
 	for _, dl := range ds {
@@ -1740,8 +1738,13 @@ func (s *session) accepted(ctx context.Context, ds []*Delivery, idle bool) {
 }
 
 func (s *session) awaitTurn(dl *Delivery) {
+	// A selected thread can have a queued input before its first hook. Keep
+	// it eligible for the next wake, but report stalls only for observed turns.
+	if !s.seenTurns && !s.d.resumeCodex(s.key) {
+		return
+	}
 	s.awaitingTurn = append(s.awaitingTurn, dl)
-	if !dl.Stalled {
+	if s.seenTurns && !dl.Stalled {
 		s.scheduleStall(dl.AcceptedAt.Add(StallAfter))
 	}
 }

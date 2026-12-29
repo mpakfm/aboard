@@ -22,6 +22,68 @@ func (p wakeProbe) ResumeQueued(_ context.Context, _, _ string, hashes map[strin
 	return nil
 }
 
+func TestCodexResumeKeepsAcceptedHead(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		seen, end, restart bool
+	}{
+		{"unloaded after acceptance", true, true, false},
+		{"before first turn", false, false, false},
+		{"unloaded before first turn and restarted", false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.status()
+			probe := wakeProbe{Adapter: r.codex, attempts: make(chan map[string]bool, 2)}
+			r.configure = func(cfg *delivery.Config) {
+				cfg.CodexResume = []string{"t1"}
+				cfg.Adapters = []delivery.Adapter{probe}
+			}
+			r.restart()
+			req := delivery.Request{Op: delivery.OpRegister, Harness: "codex", Session: "t1", Boot: "b1"}
+			r.ok(req)
+			r.bind("codex", "t1", reviewer)
+			if tc.seen {
+				req.Op = delivery.OpPrompt
+				r.ok(req)
+				req.Op = delivery.OpTurnEnd
+				r.ok(req)
+			}
+			first := r.post(reviewer, "first wake", false)
+			r.eventually("first accepted", delivery.QueueGather, func() bool { return len(probe.attempts) == 1 })
+			r.eventually("first acknowledged", 0, func() bool { return r.server.Cursor(reviewer) == first })
+			if tc.end {
+				req.Op = delivery.OpEnd
+				r.ok(req)
+			}
+			if tc.restart {
+				r.restart()
+				r.status()
+			}
+			r.clock.Advance(2 * delivery.StallAfter)
+			r.post(reviewer, "second wake", false)
+			r.eventually("second accepted", delivery.QueueGather, func() bool { return len(probe.attempts) == 2 })
+			got := r.codex.Handed("t1")
+			if len(got) != 2 || strings.Contains(got[1], "first wake") || !strings.Contains(got[1], "second wake") {
+				t.Fatalf("unexpected replay: %q", got)
+			}
+			<-probe.attempts
+			hashes := <-probe.attempts
+			if !hashes[delivery.BundleHash(got[0])] || !hashes[delivery.BundleHash(got[1])] {
+				t.Fatal("the first accepted input can still be at the head of the queue")
+			}
+			if !tc.seen && len(r.stalledSeqs()) != 0 {
+				t.Fatal("reported a stall before observing any turns")
+			}
+			req.Op = delivery.OpPrompt
+			r.ok(req)
+			if len(r.stalledSeqs()) != 0 {
+				t.Fatal("still stalled after the turn started")
+			}
+		})
+	}
+}
+
 func TestCodexResumeRestoresStallDeadline(t *testing.T) {
 	proc := &delivery.Process{PID: 7123, Start: 1}
 	for _, tc := range []struct {

@@ -87,12 +87,13 @@ func BundleHash(text string) string {
 	return hex.EncodeToString(hash[:])
 }
 
-// A stalled bundle can still be first in the queue when the next one arrives.
+// The previous input can still be first when the next one arrives, even
+// before the session has reported its first turn.
 func (s *session) wakeHashes(bundle string) map[string]bool {
 	hashes := map[string]bool{BundleHash(bundle): true}
 	for _, dl := range s.awaitingTurn {
 		h := s.handoffs[dl.HandoffID]
-		if !dl.Stalled || h == nil || h.manifest.Session != s.key || h.manifest.Boot != s.boot {
+		if h == nil || h.manifest.Session != s.key || h.manifest.Boot != s.boot {
 			continue
 		}
 		current := true

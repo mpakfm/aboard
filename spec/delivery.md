@@ -583,13 +583,15 @@ It does not transfer a seat, change the destination profile or override delivery
 For a selected thread with a deliverable bundle, the daemon reopens the session
 for handoff and uses the existing queue confirmation rule. After acceptance it
 checks the queue in a private stdio app server. It requests a resume only if the
-first input matches the bundle or an earlier stalled bundle from the same
-session boot whose seat generations still match. A change of owner, generation,
+first input matches the bundle or a previously accepted bundle still waiting
+for a turn from the same session boot whose seat generations still match.
+Before the first observed turn, a selected thread can match that earlier
+input without reporting a stall. A change of owner, generation,
 boot or Codex home cancels a pending resume. An existing writer keeps control.
 A failed resume does not resend the bundle. After a stall, a new bundle can
-request another wake. A daemon restart preserves the original stall deadline
-based on acceptance time, even if the registered Codex process exited without
-a session-end hook while the daemon was down. The worker does not approve
+request another wake. SessionEnd, process exit and daemon restart preserve
+the accepted input and its original deadline until the turn starts.
+The worker does not approve
 interactive requests and closes after the turn ends and the thread is no longer
 active. If turn events arrive during a status check, the worker discards
 the stale snapshot.
@@ -1194,7 +1196,8 @@ a prompt, a turn's end, a waiting hook or an extension's hello) that starts no t
 within 10 seconds is marked **stalled**: the harness took it and didn't wake. A stalled
 delivery is never handed again because of it, since the harness has it; `aboard status`
 counts it and `aboard doctor` names it (`delivery_stalled`) until a turn starts or the
-session closes. A session whose turns the daemon never sees, such as Codex with
+session closes. A Windows Codex thread selected for background delivery keeps
+waiting across unloads. A session whose turns the daemon never sees, such as Codex with
 untrusted hooks, never stalls.
 
 Rules:
