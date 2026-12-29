@@ -71,12 +71,17 @@ func TestTeamUpgradeRecovery(t *testing.T) {
 			if schemaVersion(t, saved) != from {
 				t.Fatal("wrong rollback schema")
 			}
-			data, err := os.ReadFile(saved)
+			root, err := os.OpenRoot(filepath.Dir(path))
 			if err != nil {
 				t.Fatal(err)
 			}
-			restored := filepath.Join(t.TempDir(), "restored.db")
-			if err := os.WriteFile(restored, data, 0o600); err != nil {
+			defer func() { _ = root.Close() }()
+			data, err := root.ReadFile(filepath.Join("backups", filepath.Base(saved)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			restored := filepath.Join(filepath.Dir(path), "restored.db")
+			if err := root.WriteFile("restored.db", data, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			if err := openWith(t, restored, old); err != nil {
