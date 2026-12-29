@@ -2543,6 +2543,94 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /v1/boards/{board}/pins:
+    parameters:
+      - $ref: "#/components/parameters/BoardParam"
+    get:
+      operationId: listPins
+      tags: [messages]
+      summary: Read visible pinned messages on a joined board
+      description: |
+        Newest pin first, including on an archived board. Pinned messages
+        retain their original audience. Pages contain only live messages
+        whose text the caller may still read. A list never marks a message read.
+      parameters:
+        - name: before
+          in: query
+          description: Return pins strictly older than this pin event sequence.
+          schema: { type: integer, minimum: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: A page of readable pins
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PinPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /v1/boards/{board}/pins/{message}:
+    parameters:
+      - $ref: "#/components/parameters/BoardParam"
+      - $ref: "#/components/parameters/MessageParam"
+    put:
+      operationId: pinMessage
+      tags: [messages]
+      summary: Pin an ordinary message or reply as a human board owner
+      description: |
+        Only an active human owner on an active board. The target must still
+        be visible in this board. No private threads, asks, decisions or deleted
+        messages. A real change writes message.pinned with just the message ID.
+        Setting the same state succeeds without an event. A saved receipt
+        requires current authorization. After an uncertain response, list
+        the pins again before deciding whether to make a new change.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Acknowledged, including a no-op
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PinReceipt" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unpinMessage
+      tags: [messages]
+      summary: Unpin an ordinary message or reply as a human board owner
+      description: |
+        Only an active human owner on an active board. The target must still
+        be visible in this board. No private threads, asks, decisions or deleted
+        messages. A real change writes message.unpinned with just the message ID.
+        Setting the same state succeeds without an event. A saved receipt
+        requires current authorization. After an uncertain response, list
+        the pins again before deciding whether to make a new change.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Acknowledged, including a no-op
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PinReceipt" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+
   /v1/search/messages:
     post:
       tags: [messages]
@@ -5403,6 +5491,7 @@ components:
                 - admin_required
                 - agent_token_required
                 - invalid_request
+                - message_not_pinnable
                 - invalid_search
                 - invalid_search_cursor
                 - search_timeout
@@ -6373,6 +6462,12 @@ components:
         channel_read_only:
           type: boolean
           description: True when this caller is an agent restricted by channel mode.
+        supports_pins:
+          type: boolean
+          description: The board supports reading pinned messages.
+        can_manage_pins:
+          type: boolean
+          description: True only when this human owner may change pins.
         can_set_channel:
           type: boolean
           description: True only for a human owner who may change the setting. Treat absence as false.
@@ -7261,6 +7356,29 @@ components:
       properties:
         kind: { type: string, example: github_token }
         count: { type: integer, minimum: 1 }
+    PinnedMessage:
+      type: object
+      required: [message_id, seq, at, snippet, pinned_seq, pinned_at]
+      properties:
+        message_id: { type: string }
+        seq: { $ref: "#/components/schemas/Seq" }
+        at: { $ref: "#/components/schemas/Timestamp" }
+        snippet: { type: string, maxLength: 160, description: "Current, plain text preview of this message only." }
+        pinned_seq: { $ref: "#/components/schemas/Seq" }
+        pinned_at: { $ref: "#/components/schemas/Timestamp" }
+    PinPage:
+      type: object
+      required: [items, next_before]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PinnedMessage" }
+        next_before: { type: integer, minimum: 1, nullable: true }
+    PinReceipt:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
     MessageSearchRequest:
       type: object
       additionalProperties: false
@@ -8357,6 +8475,8 @@ components:
         - $ref: "#/components/schemas/BoardTitledEvent"
         - $ref: "#/components/schemas/BoardAgentsAddPeopleChangedEvent"
         - $ref: "#/components/schemas/ReactionAddedEvent"
+        - $ref: "#/components/schemas/MessagePinnedEvent"
+        - $ref: "#/components/schemas/MessageUnpinnedEvent"
         - $ref: "#/components/schemas/MessageDeletedEvent"
         - $ref: "#/components/schemas/ReactionRemovedEvent"
         - $ref: "#/components/schemas/PersonAddedEvent"
@@ -8400,6 +8520,8 @@ components:
           board.titled: "#/components/schemas/BoardTitledEvent"
           board.agents_add_people_changed: "#/components/schemas/BoardAgentsAddPeopleChangedEvent"
           reaction.added: "#/components/schemas/ReactionAddedEvent"
+          message.pinned: "#/components/schemas/MessagePinnedEvent"
+          message.unpinned: "#/components/schemas/MessageUnpinnedEvent"
           message.deleted: "#/components/schemas/MessageDeletedEvent"
           reaction.removed: "#/components/schemas/ReactionRemovedEvent"
           person.added: "#/components/schemas/PersonAddedEvent"
@@ -8668,6 +8790,28 @@ components:
           properties:
             type: { type: string, enum: [reaction.added] }
             data: { $ref: "#/components/schemas/ReactionEventData" }
+    MessagePinnedEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventEnvelope"
+        - type: object
+          properties:
+            type: { type: string, enum: [message.pinned] }
+            data:
+              type: object
+              required: [message_id]
+              properties:
+                message_id: { type: string }
+    MessageUnpinnedEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventEnvelope"
+        - type: object
+          properties:
+            type: { type: string, enum: [message.unpinned] }
+            data:
+              type: object
+              required: [message_id]
+              properties:
+                message_id: { type: string }
     MessageDeletedEvent:
       allOf:
         - $ref: "#/components/schemas/EventEnvelope"

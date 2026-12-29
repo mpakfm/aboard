@@ -1983,6 +1983,19 @@ $defs:
         minimum: 0
         description: How many messages are still unread after it.
 
+  # ---------- aboard pins [--board NAME] [--before SEQ] [--limit N] ----------
+  PinsOutput:
+    description: Read a page of visible pinned messages, newest pin first.
+    $ref: openapi.yaml#/components/schemas/PinPage
+
+  # ---------- aboard pin MSG, aboard unpin MSG ----------
+  PinOutput:
+    description: |
+      A human board owner may pin or unpin an ordinary message or reply.
+      MSG is a message ID, number or #N. Check the current pins before
+      retrying a change after an uncertain response.
+    $ref: openapi.yaml#/components/schemas/PinReceipt
+
   # ---------- aboard search QUERY [--board NAME] [--limit N] [--cursor CURSOR] ----------
   SearchOutput:
     description: |
