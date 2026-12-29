@@ -3536,7 +3536,7 @@ test("channel publisher is selected by seat and the owner can disable the channe
   const joined = await api(owner, "POST", "/v1/join", { board, role: "member", name: "editor" });
   await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
   const ru = await useOverlay(page) === "ru";
-  const config = page.getByRole("button", { name: ru ? "Настроить канал" : "Channel settings", exact: true });
+  const config = page.getByRole("button", { name: ru ? "Настройки канала" : "Channel settings", exact: true });
   const modal = page.getByRole("alertdialog");
   const save = modal.getByRole("button", { name: ru ? "Применить" : "Apply", exact: true });
   await config.click();
@@ -3554,7 +3554,7 @@ test("channel publisher is selected by seat and the owner can disable the channe
   await config.click();
   await modal.getByRole("combobox").selectOption("");
   await save.click();
-  await expect(page.getByTestId("channel-publisher")).toContainText(ru ? "только чтение" : "read-only");
+  await expect(page.getByTestId("channel-publisher")).toContainText(ru ? "Агенты могут только читать." : "read-only");
   expect((await api(owner, "GET", path)).channel).toEqual({});
   await config.click();
   await modal.getByRole("checkbox").uncheck();
