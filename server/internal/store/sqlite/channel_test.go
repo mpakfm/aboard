@@ -55,8 +55,8 @@ func TestBoardChannelUpgradeAndReopen(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	assertChannel(st, false, "")
 	backup, err := filepath.Glob(filepath.Join(filepath.Dir(path), "backups", "*.db"))
-	if err != nil || len(backup) != 1 || schemaVersion(t, backup[0]) != 42 || schemaVersion(t, path) != 43 {
-		t.Fatal("expected a schema 42 backup and upgraded schema 43")
+	if err != nil || len(backup) != 1 || schemaVersion(t, backup[0]) != 42 || schemaVersion(t, path) != latestMigration(t) {
+		t.Fatal("expected a schema 42 backup and the latest schema")
 	}
 	publisher := "mem_agent"
 	if err := st.Write(ctx, func(tx board.Tx) error {
