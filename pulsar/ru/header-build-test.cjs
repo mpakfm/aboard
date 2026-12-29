@@ -62,7 +62,7 @@ test('search, channel, receipt and reconnect labels match the interface language
     ['Enable channel mode', 'Включить режим канала'],
     ['Reconnect agent', 'Переподключить агента'],
     ['session status unknown', 'статус сессии неизвестен'],
-    [' · replied in #', ' · ответ №'],
+    [' replied in #', ' ответ №'],
   ]) {
     assert.ok(en.includes(source), source);
     assert.ok(ru.includes(translated), translated);

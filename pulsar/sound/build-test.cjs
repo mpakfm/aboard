@@ -17,7 +17,7 @@ test('restores opted-in push after formatting changes in both languages', async 
   fs.writeFileSync(source,js.replace('draw();mount()', 'draw(); mount()'));
   const langs = ['ru','en'];
   for (const lang of langs)
-    fs.writeFileSync(path.join(root,lang+'.js'),'if(false){e.head(t.board,t.seq)}');
+    fs.writeFileSync(path.join(root,lang+'.js'),'if(false){e.head(t.board,t.seq,t.board_id)}');
   const build = () => spawnSync('python3',['-O',path.join(dir,'build.py')],{encoding:'utf8'});
   const result = build();
   assert.equal(result.status,0,result.stderr);
