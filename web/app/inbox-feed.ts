@@ -1,4 +1,4 @@
-import { type AskList, type Board, type Me, type Member, type Message, type RepliesWaiting, type TaskList, follow, get, repliesWaiting, session } from "./api";
+import { type AskList, type Board, type Me, type Member, type Message, type RepliesWaiting, type TaskList, follow, get, repliesWaiting, roomDenied, session } from "./api";
 import { type BoardFacts, orderedAsks } from "./asks";
 import { boardIndex } from "./board-index";
 import { ReadProgress } from "./read-progress";
@@ -88,8 +88,9 @@ export function watchInbox({
           facts.set(board.id, { board, members: members.members, tasks: tasks.tasks });
           return [...currentBoards.values()].flatMap((b) => facts.get(b.id) ?? []);
         });
-      }, () => {
+      }, (e) => {
         if (!live || generation !== epoch || currentBoards.get(name)?.id !== board.id) return;
+        if (roomDenied(e)) { reset(board.id); return; }
         detailsFailed.add(name);
         setFacts((previous) => previous.filter((f) => f.board.id !== board.id));
       }).finally(() => {

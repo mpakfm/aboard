@@ -398,6 +398,13 @@ function writeHeaders(): Record<string, string> {
   return current ? { "X-Aboard-CSRF": current.csrf_token } : {};
 }
 
+/** These denials concern the whole room. A missing row or an owner-only
+ * operation does not invalidate membership. */
+export function roomDenied(e: unknown): boolean {
+  return e instanceof ApiError && ((e.status === 403 && e.code === "not_on_board") ||
+    (e.status === 404 && e.code === "board_not_found"));
+}
+
 async function failure(resp: Response): Promise<ApiError> {
   const body = await resp.json().catch(() => null);
   const e = body?.error ?? {};

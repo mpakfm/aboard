@@ -1,4 +1,4 @@
-import { ApiError, type Board, type Member, type UnreadEvent, follow, get } from "./api";
+import { ApiError, type Board, type Member, type UnreadEvent, follow, get, roomDenied } from "./api";
 import { ReadProgress, ReplyProgress } from "./read-progress";
 
 type ListOptions = {
@@ -170,8 +170,10 @@ export function watchBoardList(setBoards: (rows: Board[]) => void, setFact: (id:
         working: agents.filter((a) => a.presence === "working").length,
         people: result.members.filter((m) => m.kind === "human").length,
       });
-    } catch {
-      if (!controller.signal.aborted) reset(b.id);
+    } catch (e) {
+      if (controller.signal.aborted || index.find(b.name)?.id !== b.id) return;
+      reset(b.id);
+      if (roomDenied(e)) index.invalidate(b.id);
     }
   };
   const clearFacts = () => { for (const id of members.keys()) reset(id); };

@@ -9,7 +9,8 @@ const hash = (value: unknown) => "sha256:" + createHash("sha256").update(canonic
 
 // Keep the browser's real subscription, event parser, cursors and verifier.
 // Control network ordering and corrupt just one response at the wire.
-function fixture(delayAfter = 0) {
+function fixture(delayAfter = 0, delayedStream = false) {
+  let releaseStream!: () => void;
   const events: BoardEvent[] = [];
   const rows: Message[] = [];
   const board = { id: "board", name: "room", head_seq: 0, on_board: true, reply_revision: 0, read_up_to: 0, unread: 2 };
@@ -32,6 +33,11 @@ function fixture(delayAfter = 0) {
     switch (url.pathname) {
       case "/v1/stream":
         streams++;
+        if (delayedStream) {
+          await new Promise<void>((resolve) => { releaseStream = resolve; });
+          return new Response(new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } }),
+            { headers: { "X-Aboard-Initial-Heads": "0" } });
+        }
         return new Response(new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } }));
       case "/v1/me": return Response.json({ id: "human", name: "alex", kind: "human" });
       case "/v1/boards": {
@@ -40,7 +46,8 @@ function fixture(delayAfter = 0) {
         hold = false;
         return new Promise<Response>((resolve) => { releaseList = () => resolve(response); });
       }
-      case "/v1/boards/room": return Response.json(board);
+      case "/v1/boards/room": return delayedStream && !board.on_board
+        ? Response.json({ error: { code: "board_not_found" } }, { status: 404 }) : Response.json(board);
       case "/v1/boards/room/members":
         return Response.json({ members: [{ id: "member", joined_at: "t", name: "alex", kind: "human" }] });
       case "/v1/boards/room/messages": {
@@ -87,7 +94,7 @@ function fixture(delayAfter = 0) {
   const reader = openBoard(board.name, (s) => { state = s; });
   return {
     reader, board, rows, events, requests, append, post, send, head, get state() { return state; },
-    releaseList: () => releaseList(), releaseAudit: (bad = false) => releaseAudit(bad),
+    releaseStream: () => releaseStream(), releaseList: () => releaseList(), releaseAudit: (bad = false) => releaseAudit(bad),
     disconnect: () => stream.close(), get streams() { return streams; },
     stop: () => { reader.stop(); stream.close(); globalThis.fetch = original; },
   };
@@ -461,5 +468,20 @@ test("ordinary posts preserve the pin page and a removal invalidates it", async 
     wire.head();
     await flush();
     expect(wire.state.pinRevision).not.toEqual(next);
+  } finally { wire.stop(); }
+});
+
+test("a late empty stream clears the open room even with the first list stalled", async () => {
+  const wire = fixture(0, true);
+  try {
+    wire.post();
+    await flush();
+    expect(wire.state.boards).toBeNull();
+    expect(wire.state.known).toHaveLength(1);
+    wire.board.on_board = false;
+    wire.releaseStream();
+    await flush();
+    expect(wire.state.known).toEqual([]);
+    expect(wire.state.gone).toBe(true);
   } finally { wire.stop(); }
 });

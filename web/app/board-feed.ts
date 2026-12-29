@@ -11,6 +11,7 @@ import {
   type ReplyPage,
   type ReadPosition,
   markMessageRead,
+  roomDenied,
   session,
   ackBoard,
   follow,
@@ -150,6 +151,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
   let active = new AbortController();
   let stopped = false;
   let ready = false;
+  let openingIds: ReadonlySet<string> | undefined;
   let member: string | undefined;
   let target = 0;
   let projected = 0;
@@ -288,6 +290,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
     pause();
     const id = state.board?.id;
     if (id) { progress.forget(id); heads.delete(id); }
+    openingIds = undefined;
     member = undefined;
     refreshIds.clear();
     base = filtered = null;
@@ -580,6 +583,10 @@ export function openBoard(name: string, publish: (state: State) => void) {
       // answer from hiding a concurrent post on that page.
       const unread = await get<MessagePage>(`${path}/messages`, { after: first.read_up_to ?? 0, limit: 1 }, signal);
       if (signal.aborted) return;
+      // The list may still be unavailable. Reconcile this independent
+      // request with the first stream before displaying any messages.
+      if (openingIds && !openingIds.has(first.id)) { reset(); return; }
+      openingIds = undefined;
       observe(first, gen);
       set({ me: who, readFrom: first.read_up_to ?? 0, firstUnread: unread.messages[0]?.seq ?? 0 });
       base = pageOf(page);
@@ -619,8 +626,14 @@ export function openBoard(name: string, publish: (state: State) => void) {
   index.refresh();
   start(false);
   const stop = follow({
-    initial: index.initial,
+    initial: (ids) => {
+      if (state.board) {
+        if (!ids.has(state.board.id)) reset();
+      } else openingIds = ids;
+      index.initial(ids);
+    },
     open: (reconnected) => {
+      openingIds = undefined;
       if (!reconnected) return;
       heads.clear();
       index.invalidate();
@@ -720,7 +733,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
     ack, ackOne, markAllRead, loadMessage, loadEarlier, refresh,
     accessError: (e: unknown, boardId: string, epoch: number) => {
       if (stopped || state.accessEpoch !== epoch || state.board?.id !== boardId) return;
-      if (e instanceof ApiError && (e.status === 401 || e.code === "not_on_board" || e.code === "board_not_found")) denied(e);
+      if (roomDenied(e) || (e instanceof ApiError && e.status === 401)) denied(e);
     },
     replace: (m: Message, epoch: number) => {
       if (state.accessEpoch !== epoch || !ready) return;

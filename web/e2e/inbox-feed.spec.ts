@@ -7,7 +7,7 @@ const room = { id: "board", name: "private", on_board: true, head_seq: 10 };
 const ask = { board: room.name, id: "a", ask: { state: "open" }, body: "private question" };
 const reply = { board: room.name, id: "r", body: "private request" };
 
-function fixture() {
+function fixture(denied?: "members" | "tasks") {
   const original = globalThis.fetch;
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   let streams = 0;
@@ -17,6 +17,10 @@ function fixture() {
   const visible = { asks: [] as string[], replies: [] as string[], sent: "", boards: [] as string[] };
   globalThis.fetch = async (input) => {
     const path = new URL(String(input), "https://example.test").pathname;
+    if (denied && path === "/v1/boards/private/" + denied) {
+      rooms = [];
+      return Response.json({ error: { code: "board_not_found" } }, { status: 404 });
+    }
     switch (path) {
       case "/v1/stream":
         streams++;
@@ -217,3 +221,13 @@ test("reconnecting releases all three Inbox detail slots while former reads hang
     expect(f.reloads).toBe(0);
   } finally { await f.close(); }
 });
+
+for (const detail of ["members", "tasks"] as const) {
+  test("Inbox drops private bodies when access is denied by " + detail, async () => {
+    const wire = fixture(detail);
+    try {
+      await flush();
+      expect(wire.visible).toEqual({ asks: [], replies: [], sent: "", boards: [] });
+    } finally { wire.close(); }
+  });
+}

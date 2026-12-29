@@ -16,7 +16,7 @@ async function exercise(run: (wire: ReturnType<typeof setup>) => Promise<void>) 
   const wire = setup();
   try { await run(wire); } finally { wire.stop(); globalThis.fetch = original; }
 }
-function setup() {
+function setup(denyMembers = false) {
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const events = new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } });
   const lists: ((rows: ReturnType<typeof boards>) => void)[] = [];
@@ -28,6 +28,7 @@ function setup() {
     if (path === "/v1/stream") return new Response(events);
     if (path === "/v1/boards") return new Promise<Response>((done) => lists.push((bs) => done(Response.json({ boards: bs }))));
     members.push(path);
+    if (denyMembers && path.endsWith("/room0/members")) return Response.json({ error: { code: "not_on_board" } }, { status: 403 });
     return Response.json({ members: [] });
   };
   const stop = watchBoardList((bs) => rows.push(bs), () => {}, (e) => { if (e) errors.push(e); });
@@ -181,3 +182,15 @@ for (const first of ["delayed", "unavailable"]) {
     } finally { stop(); stream?.close(); globalThis.fetch = original; }
   });
 }
+
+test("the list drops a denied room before a fresh list or stream arrives", async () => {
+  const original = globalThis.fetch;
+  const wire = setup(true);
+  try {
+    wire.lists[0](boards());
+    await flush();
+    expect(wire.rows.at(-1)?.map((b) => b.name)).not.toContain("room0");
+    expect(wire.rows.at(-1)).toHaveLength(12);
+    expect(wire.lists).toHaveLength(2);
+  } finally { wire.stop(); globalThis.fetch = original; }
+});
