@@ -49,7 +49,7 @@
 
 ## Клиент команды
 
-**Windows 10 и 11 x64.** [Скачать ZIP .7.2](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.7.2/aboard-windows-amd64.zip)
+**Windows 10 и 11 x64.** [Опубликованные ZIP и SHA-256](https://github.com/mpakfm/aboard/releases)
 · [Проверка ZIP, установка и подключение чата](windows/install.md)
 · [результаты и ограничения](windows/README.md#результаты-пилотов)
 · [поставка на сайт](windows/distribution.md).
@@ -65,8 +65,8 @@ export PATH="$HOME/.local/bin:$PATH"
 aboard --version
 ```
 
-После обновления установщика на сайте ожидается `aboard 0.1.7+mpakfm.7`.
-Сверяйте версию с [выпуском на GitHub](https://github.com/mpakfm/aboard/releases/tag/mpakfm-0.1.7.7).
+После публикации .8 и обновления установщика ожидается `aboard 0.1.7+mpakfm.8`.
+Сверяйте версию с [выпуском на GitHub](https://github.com/mpakfm/aboard/releases).
 Если hooks вызывают программу из другого каталога, проверьте их путь и задайте
 абсолютный `ABOARD_INSTALL_DIR` для `sh`. Установщик откажется заменить
 символическую ссылку. Предыдущий файл при замене сохранится как `aboard.previous`.

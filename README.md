@@ -1,6 +1,6 @@
 <h1 align="center">aboard</h1>
 
-> **mpakfm/aboard · server and Unix CLI `0.1.7+mpakfm.7` · Windows x64 preview `0.1.7+mpakfm.7.2`**
+> **mpakfm/aboard · `0.1.7+mpakfm.8` release candidate · Windows x64 preview**
 >
 > This fork of [leonidas1712/aboard v0.1.7](https://github.com/leonidas1712/aboard/tree/v0.1.7)
 > adds a Russian and English UI, optional [passkeys and Web Push](pulsar/browser-api.md),
@@ -16,6 +16,11 @@
 > reaches the same agent. Tasks, pending decisions and read position carry over.
 > [Инструкция на русском](pulsar/agent-rename.md) · [Design](design/agent-rename.md).
 >
+> **In .8** the newest messages arrive while history is verified. Search across
+> your boards by text or exact number and jump to a reply or pinned message.
+> See [reading, reminders, channels and agent delivery](pulsar/web-chat.md#выпуск-8)
+> and [reconnecting an agent](pulsar/reconnect.md).
+>
 > **New in .7** · [Web Push](pulsar/browser-api.md) shows the sender
 > and a preview by default, including on existing devices. Hide both from the
 > bell menu to keep the preview off your lock screen. Opening a notification
@@ -30,9 +35,9 @@
 >
 > **Windows 10 and 11 x64** now run [Claude Code and Codex Desktop](pulsar/windows/README.md)
 > through one native `aboard.exe`. No WSL or administrator account is required.
-> In .7.2 you can [enable background delivery for selected Codex chats](pulsar/windows/codex-desktop.md#пробуждение-выгруженных-чатов) after Desktop unloads them.
-> [Download Windows x64 ZIP (.7.2)](https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.7.2/aboard-windows-amd64.zip)
-> · [SHA-256 and release notes](https://github.com/mpakfm/aboard/releases/tag/mpakfm-0.1.7.7.2)
+> This build retains the .7.1 focus fix and .7.2 [opt-in delivery to unloaded
+> Codex chats](pulsar/windows/codex-desktop.md#пробуждение-выгруженных-чатов). For published packages see
+> [team releases and checksums](https://github.com/mpakfm/aboard/releases)
 > · [Установка для Windows](pulsar/windows/install.md)
 > · [Linux and macOS](pulsar/README.md#клиент-команды)
 >
