@@ -87,7 +87,10 @@ func idempotent(o Options, next http.Handler) http.Handler {
 			// A delegated join's answer holds a token and is never kept: a repeat is a new
 			// call, which the server answers by finding the same seat.
 			(r.URL.Path == "/v1/join" && principal(r.Context()).Delegation != nil)
-		if key == "" || r.Method == http.MethodGet || secret {
+		// Search uses a body to keep the query out of URLs. Like a GET it must
+		// always check current access, even if a client supplies a key.
+		search := r.Method == http.MethodPost && r.URL.Path == "/v1/search/messages"
+		if key == "" || r.Method == http.MethodGet || search || secret {
 			next.ServeHTTP(w, r)
 			return
 		}

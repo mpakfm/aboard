@@ -179,6 +179,10 @@ type ReadTx interface {
 	// DismissedReplies and ReplyRevision belong to this membership alone.
 	DismissedReplies(memberID string, messageIDs []string) (map[string]bool, error)
 	ReplyRevision(memberID string) (int64, error)
+	// SearchCandidates visits undeleted messages in descending (at, board, seq)
+	// order, strictly before the given position. A nonzero number selects one
+	// seq across boards. Returning false stops the scan.
+	SearchCandidates(boardIDs []string, number int64, before SearchPosition, visit func(SearchCandidate) bool) error
 	// MessageByID finds a message, with its sender and the seq of the message it replies to.
 	MessageByID(id string) (Message, error)
 	// MessagesBySeq returns the board's messages among seqs, keyed by seq.
