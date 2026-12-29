@@ -246,6 +246,10 @@ func (a *Adapter) runAppServer(ctx context.Context, home, dir, method string, pa
 	lines := bufio.NewScanner(stdout)
 	lines.Buffer(make([]byte, 64<<10), 16<<20)
 	call := func(id int, method string, params any) (*rpcMessage, error) {
+		// In particular, a binding or boot can change during thread/queue/list.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if err := enc.Encode(rpcRequest{ID: &id, Method: method, Params: params}); err != nil {
 			return nil, fmt.Errorf("codex app-server %s: %w", method, err)
 		}

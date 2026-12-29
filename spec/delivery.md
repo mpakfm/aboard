@@ -584,10 +584,13 @@ For a selected thread with a deliverable bundle, the daemon reopens the session
 for handoff and uses the existing queue confirmation rule. After acceptance it
 checks the queue in a private stdio app server. It requests a resume only if the
 first input matches the bundle or an earlier stalled bundle from the same
-session boot whose seat generations still match. An existing writer keeps control. A failed
-resume does not resend the bundle. After a stall, a new bundle can request
-another wake. The worker does not approve interactive requests and closes
-after the turn ends and the thread is no longer active.
+session boot whose seat generations still match. A change of owner, generation,
+boot or Codex home cancels a pending resume. An existing writer keeps control.
+A failed resume does not resend the bundle. After a stall, a new bundle can
+request another wake. A daemon restart preserves the original stall deadline
+based on acceptance time. The worker does not approve interactive requests and
+closes after the turn ends and the thread is no longer active. If turn events
+arrive during a status check, the worker discards the stale snapshot.
 
 On Windows the adapter uses a native executable. Shell wrappers cannot carry
 the bundle. Failure to start the process, including a command line that is

@@ -47,6 +47,38 @@ func TestResumeOnlyOwnQueueHead(t *testing.T) {
 	}
 }
 
+func TestResumeCompletionDuringStatusRead(t *testing.T) {
+	w := queuedTurn{id: chatA, accepted: map[string]bool{delivery.BundleHash("ours"): true}, startup: time.NewTimer(time.Minute)}
+	t.Cleanup(func() { w.startup.Stop() })
+	completion := json.RawMessage(`{"threadId":"` + chatA + `","turn":{"status":"completed"}}`)
+	reads := 0
+	call := func(_ int, method string, _ any) (*rpcMessage, error) {
+		switch method {
+		case "thread/queue/list":
+			return &rpcMessage{Result: json.RawMessage(`{"data":[{"input":[{"type":"text","text":"ours"}]}]}`)}, nil
+		case "thread/resume":
+			return &rpcMessage{Result: json.RawMessage(`{"thread":{"id":"` + chatA + `"}}`)}, nil
+		case "thread/read":
+			reads++
+			if reads == 1 {
+				for _, name := range []string{"turn/started", "turn/completed"} {
+					if err := w.observe(rpcMessage{Method: name, Params: completion}); err != nil {
+						return nil, err
+					}
+				}
+				return &rpcMessage{Result: json.RawMessage(`{"thread":{"id":"` + chatA + `","status":{"type":"active"}}}`)}, nil
+			}
+			return &rpcMessage{Result: json.RawMessage(`{"thread":{"id":"` + chatA + `","status":{"type":"idle"}}}`)}, nil
+		}
+		t.Fatalf("unexpected method %s", method)
+		return nil, nil
+	}
+	lines := bufio.NewScanner(strings.NewReader(`{"method":"turn/completed","params":` + string(completion) + `}`))
+	if err := w.run(call, lines); err != nil || reads != 2 || !w.completed {
+		t.Fatalf("lost second completion: reads=%d completed=%v err=%v", reads, w.completed, err)
+	}
+}
+
 func TestResumeNeverApproves(t *testing.T) {
 	id := json.RawMessage("7")
 	w := queuedTurn{id: chatA}

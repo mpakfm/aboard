@@ -241,7 +241,7 @@ func (d *Daemon) restore(ctx context.Context) error {
 				dl := deliveries[i]
 				a.deliveries[dl.ID] = &dl
 				if s.seenTurns && !dl.AcceptedAt.IsZero() && dl.TurnStartedAt.IsZero() && dl.Session == s.key && dl.Boot == s.boot {
-					s.awaitingTurn = append(s.awaitingTurn, &dl)
+					s.awaitTurn(&dl)
 				}
 			}
 		}
@@ -483,6 +483,9 @@ func (d *Daemon) setOwner(agent AgentRef, s *session) *session {
 	defer d.mu.Unlock()
 	d.rememberLocked(agent)
 	prev := d.owners[agent.Key()]
+	if prev != nil && prev != s {
+		prev.cancelResumeLocked()
+	}
 	d.owners[agent.Key()] = s
 	d.watchLocked(agent)
 	if prev == s {
@@ -497,6 +500,7 @@ func (d *Daemon) dropOwner(agent AgentRef, s *session) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.owners[agent.Key()] == s {
+		s.cancelResumeLocked()
 		delete(d.owners, agent.Key())
 	}
 }

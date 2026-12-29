@@ -129,7 +129,9 @@ type session struct {
 	d           *Daemon
 	key         SessionKey
 	adapter     Adapter
-	mail        *mailbox[sessionMsg]
+	// Protected by d.mu so a transfer can invalidate the writer before release arrives.
+	resumeCancel context.CancelFunc
+	mail         *mailbox[sessionMsg]
 
 	runtimeHookBoot      string
 	runtimeExtensionBoot string
@@ -249,6 +251,12 @@ func (s *session) run(ctx context.Context) error {
 	if s.restored {
 		s.d.setOpen(s.key, s.open)
 		s.checkAlive(ctx)
+		for _, dl := range s.awaitingTurn {
+			if dl.Stalled {
+				s.d.setStalled(dl, true)
+			}
+		}
+		s.checkStalls(ctx)
 		s.refreshAll(false)
 		s.reportPresence(false)
 		s.armNotices(ctx)
@@ -264,14 +272,15 @@ func (s *session) run(ctx context.Context) error {
 			return nil
 		case <-s.resumeDone:
 			s.resumeDone = nil
+			s.cancelResume()
 		case <-s.mail.ready():
 			for _, m := range s.mail.take() {
 				renew = renew || m.renewPresence
 				s.handle(ctx, m)
 			}
 		case <-timer:
-			s.checkStalls(ctx)
 		}
+		s.checkStalls(ctx)
 		s.tryDeliver(ctx)
 		s.tryNotice(ctx)
 		s.reportPresence(renew)
@@ -695,6 +704,7 @@ func (s *session) event(ctx context.Context, boot string) {
 // newBoot records that the session's process changed. Bundles handed to the old process
 // were never confirmed, so they are handed again.
 func (s *session) newBoot(ctx context.Context, boot string) {
+	s.cancelResume()
 	s.runtimeHookBoot, s.runtimeExtensionBoot = "", ""
 	s.boot = boot
 	s.saveSession(ctx)
@@ -1719,9 +1729,21 @@ func (s *session) accepted(ctx context.Context, ds []*Delivery, idle bool) {
 	if !idle || !s.seenTurns || len(ds) == 0 {
 		return
 	}
-	s.awaitingTurn = append(s.awaitingTurn, ds...)
-	if s.stallAt.IsZero() {
-		s.stallAt = now.Add(StallAfter)
+	for _, dl := range ds {
+		s.awaitTurn(dl)
+	}
+}
+
+func (s *session) awaitTurn(dl *Delivery) {
+	s.awaitingTurn = append(s.awaitingTurn, dl)
+	if !dl.Stalled {
+		s.scheduleStall(dl.AcceptedAt.Add(StallAfter))
+	}
+}
+
+func (s *session) scheduleStall(deadline time.Time) {
+	if s.stallAt.IsZero() || deadline.Before(s.stallAt) {
+		s.stallAt = deadline
 	}
 }
 
@@ -1752,6 +1774,10 @@ func (s *session) checkStalls(ctx context.Context) {
 	s.stallAt = time.Time{}
 	for _, dl := range s.awaitingTurn {
 		if dl.Stalled || !dl.TurnStartedAt.IsZero() {
+			continue
+		}
+		if deadline := dl.AcceptedAt.Add(StallAfter); s.now().Before(deadline) {
+			s.scheduleStall(deadline)
 			continue
 		}
 		dl.Stalled = true
@@ -1887,13 +1913,38 @@ func (s *session) hand(ctx context.Context, h Handover) (bool, error) {
 func (s *session) resumeQueued(ctx context.Context, r QueueResumer, bundle string) {
 	done, home := make(chan struct{}), s.codexHome
 	accepted := s.wakeHashes(bundle)
+	// Register under the same lock that invalidates a change of owner or generation.
+	s.d.mu.Lock()
+	for key, a := range s.agents {
+		if s.d.owners[key] != s || s.d.generations[key] != a.generation {
+			s.d.mu.Unlock()
+			return
+		}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	s.resumeCancel = cancel
+	s.d.mu.Unlock()
 	s.resumeDone = done
 	go func() {
 		defer close(done)
+		defer cancel()
 		if err := r.ResumeQueued(ctx, s.key.ID, home, accepted); err != nil && ctx.Err() == nil {
 			s.d.log.Warn("Codex resume failed after queue acceptance", "session", s.key.String(), "error", err)
 		}
 	}()
+}
+
+func (s *session) cancelResume() {
+	s.d.mu.Lock()
+	defer s.d.mu.Unlock()
+	s.cancelResumeLocked()
+}
+
+func (s *session) cancelResumeLocked() {
+	if s.resumeCancel != nil {
+		s.resumeCancel()
+		s.resumeCancel = nil
+	}
 }
 
 func errText(err error) string {

@@ -28,6 +28,7 @@ type queuedTurn struct {
 	accepted  map[string]bool
 	startup   *time.Timer
 	completed bool
+	events    uint64
 }
 
 func (w *queuedTurn) run(call rpcCall, lines *bufio.Scanner) error {
@@ -67,6 +68,7 @@ func (w *queuedTurn) run(call rpcCall, lines *bufio.Scanner) error {
 		if w.completed {
 			// Codex can start the next queued turn just after turn/completed.
 			time.Sleep(150 * time.Millisecond)
+			before := w.events
 			state, err := call(4, "thread/read", map[string]any{"threadId": w.id, "includeTurns": false})
 			if err != nil {
 				return err
@@ -79,6 +81,10 @@ func (w *queuedTurn) run(call rpcCall, lines *bufio.Scanner) error {
 			}
 			if state.Error != nil || json.Unmarshal(state.Result, &check) != nil || check.Thread.ID != w.id {
 				return errors.New("codex thread/read: cannot verify idle thread")
+			}
+			// A notification received during the RPC is newer than its snapshot.
+			if w.events != before {
+				continue
 			}
 			if check.Thread.Status.Type != "active" {
 				return nil
@@ -116,6 +122,7 @@ func (w *queuedTurn) observe(event rpcMessage) error {
 		return nil
 	}
 	w.startup.Stop()
+	w.events++
 	w.completed = event.Method == "turn/completed"
 	if w.completed && params.Turn.Status != "completed" {
 		return errors.New("codex turn did not complete successfully")

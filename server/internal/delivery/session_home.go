@@ -40,6 +40,7 @@ func (s *session) noteSessionHome(ctx context.Context, req Request, currentHook 
 	if req.Op != OpRegister && req.Op != OpBind && !currentHook {
 		return
 	}
+	s.cancelResume()
 	s.codexHome = req.CodexHome
 	s.saveSession(ctx)
 }

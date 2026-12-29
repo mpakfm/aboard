@@ -55,6 +55,9 @@ func (d *Daemon) setGeneration(agent AgentRef, generation uint64) {
 	if d.generations == nil {
 		d.generations = map[AgentKey]uint64{}
 	}
+	if s := d.owners[agent.Key()]; s != nil && d.generations[agent.Key()] != generation {
+		s.cancelResumeLocked()
+	}
 	d.generations[agent.Key()] = generation
 }
 
