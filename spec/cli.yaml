@@ -55,7 +55,7 @@
 # - Inside a harness session (any variable in a harness profile's session_env or
 #   sandbox_env is set: ABOARD_SESSION, CLAUDECODE, CODEX_THREAD_ID, …), commands that act
 #   or read with the human login refuse with human_command_in_session and exit 1, saying to
-#   run them in a terminal: board policy, board agents-add-people, remove, leave, owner and visibility, invite (--guest and --server too), connect, approve, login, keys, people (and people role and remove), watch, read --mark-read, logout --browsers, swarm up, ps, down, list and show, file approve, storage check and copy, and the delivery-mode changes (aboard
+#   run them in a terminal: board policy, board channel, board agents-add-people, remove, leave, owner and visibility, invite (--guest and --server too), connect, approve, login, keys, people (and people role and remove), watch, read --mark-read, logout --browsers, swarm up, ps, down, list and show, file approve, storage check and copy, and the delivery-mode changes (aboard
 #   delivery MODE, init --delivery). pair, board new, board add, board title, board people, audit verify and open still run
 #   there: pair and board new create through the daemon's machine delegation and give
 #   the session a seat; board add uses only its selected seat token. Creation without
@@ -460,6 +460,7 @@ $defs:
       urgent: { $ref: openapi.yaml#/components/schemas/Message/properties/urgent }
       private_ask: { $ref: openapi.yaml#/components/schemas/Message/properties/private_ask }
       expects_reply: { $ref: openapi.yaml#/components/schemas/Message/properties/expects_reply }
+      reply_dismissed: { $ref: openapi.yaml#/components/schemas/Message/properties/reply_dismissed }
       sender: { $ref: openapi.yaml#/components/schemas/Message/properties/sender }
       show_owner: { $ref: openapi.yaml#/components/schemas/Message/properties/show_owner }
       redactions: { $ref: openapi.yaml#/components/schemas/Message/properties/redactions }
@@ -1494,9 +1495,8 @@ $defs:
         whose session nothing waits to wake, its `delivery_warning` being `not_waiting`),
         `not_woken` (its
         delivery mode is `off`, or `humans` and the sender is an agent; it sees the
-        message when it checks its inbox), `no_session` (disconnected: no session is open
-        for it; it sees the message in its inbox or when its session reconnects, or
-        another session resumes it) or `person` (a person; they see it on the board or in
+        message when it checks its inbox), `no_session` (the current session status is
+        unknown; the message is in its inbox) or `person` (a person; they see it on the board or in
         their inbox). A reply without --to goes to the people and agents already in its
         thread (openapi.yaml, PostMessageRequest.to), which the first line names.
 
@@ -1512,6 +1512,11 @@ $defs:
         message mentions more than 8 agents that may read it, and only the first 8 are
         woken).
 
+      Outcomes describe expected delivery from the latest reports. An applied delivery
+      mode may be missing even when session status is known. In that case the text says
+      "Automatic delivery to @name is unconfirmed." Use receipts to confirm the message
+      has reached each recipient.
+
       Text output: "Sent #<seq> to <targets> on <board>", then a line about the sender's
       unread messages when there are any, then one line about the recipients, grouped by
       outcome in the order above, naming up to five per group and counting the rest:
@@ -1520,11 +1525,11 @@ $defs:
         @reviewer gets it now. @codex, @claude-2 get it when their turn ends. @alex sees it on the board or in their inbox.
       The other groups read "@omp sees it at its next turn." ("@omp, @codex see it at
       their next turn."), "@bot won't be woken: it sees it when it checks its inbox.",
-      "@old is disconnected: it sees it in its inbox or when its session
-      reconnects.", "@codex can't read it: on this board an agent reads only messages
+      "@old has unknown session status. The message is in its inbox.",
+      "@codex can't read it: on this board an agent reads only messages
       addressed to it, and a mention doesn't change that." and "@omp won't get it: a
-      message's mentions wake at most 8 agents.", with "they … their" for several ("are
-      disconnected … when their sessions reconnect", "can't read it: on this board
+      message's mentions wake at most 8 agents.", with plural wording for several ("have
+      unknown session status. The message is in their inboxes.", "can't read it: on this board
       agents read only messages addressed to them, …").
 
       `warning` is set when the message is to everyone and wakes no agent: at least one
@@ -1978,14 +1983,38 @@ $defs:
         minimum: 0
         description: How many messages are still unread after it.
 
+  # ---------- aboard pins [--board NAME] [--before SEQ] [--limit N] ----------
+  PinsOutput:
+    description: Read a page of visible pinned messages, newest pin first.
+    $ref: openapi.yaml#/components/schemas/PinPage
+
+  # ---------- aboard pin MSG, aboard unpin MSG ----------
+  PinOutput:
+    description: |
+      A human board owner may pin or unpin an ordinary message or reply.
+      MSG is a message ID, number or #N. Check the current pins before
+      retrying a change after an uncertain response.
+    $ref: openapi.yaml#/components/schemas/PinReceipt
+
+  # ---------- aboard search QUERY [--board NAME] [--limit N] [--cursor CURSOR] ----------
+  SearchOutput:
+    description: |
+      Read one page from the selected server. Without --board a person searches
+      all joined boards. An agent searches only its own seat. Pass - to read the
+      query from stdin. Never put the query in the URL or acknowledge results.
+    $ref: openapi.yaml#/components/schemas/MessageSearchPage
+
   # ---------- aboard read --receipts MSG ----------
   ReadReceiptsOutput:
     description: |
       Whether one message has reached each member it was addressed to, as the API's
       receipts give it: pending, received (an agent's read position has passed it) or
-      read (a person's has). Recipients are fixed when the message is posted; a message
-      to everyone has none. An agent's presence is the one it has now, which can say why
-      a message is still pending. MSG is any message reference. With an agent selected
+      read (a person's has). Pending means the recipient has yet to acknowledge the
+      message. Recipients are fixed when the message is posted; a message to everyone has
+      none. For agents, `no_session` means the current session status is unknown.
+      An optional `reply_seq` gives the earliest visible, undeleted direct reply from
+      that original recipient. A reply is independent of the delivery or read state.
+      MSG is any message reference. With an agent selected
       (--as, ABOARD_AGENT or the session) it reads as that agent, on its board; otherwise
       with the person's login, on --board, otherwise the selected issuer's only
       readable active board, otherwise readable choices. --receipts can't be combined with any other read flag but --as
@@ -1993,11 +2022,12 @@ $defs:
 
       Legacy messages have no recorded recipients: available is false and text says receipts unavailable.
       Text output: the header line "<board> · #<seq> to <targets>", then one line per
-      recipient, its name and state, and for a pending agent its presence now:
+      recipient, its name and state, a pending agent's session status, and a direct
+      reply when visible:
         general · #12 to @codex, role:reviewer
           codex  received
-          omp    pending · working now
-          maya   read
+          omp    pending · session status unknown
+          maya   read · replied in #16
       For a message to everyone:
         general · #12 to everyone · receipts are kept only for messages to someone
     type: object
@@ -2638,6 +2668,10 @@ $defs:
     type: object
     required: [server, server_running, server_replaced, sandbox_blocks_network, daemon, setup, board, board_source, agent, agent_source, delivery, presence, agents, policy, people]
     properties:
+      channel: { $ref: openapi.yaml#/components/schemas/BoardChannel }
+      channel_read_only:
+        type: boolean
+        description: True for a selected seat restricted by channel mode on the current board.
       boards:
         type: array
         description: Present only for a person's overview with several active boards.
@@ -2778,7 +2812,7 @@ $defs:
         description: |
           What the agent's session is doing, as the board's members see it
           (Member.presence in openapi.yaml). It ends the Agent line, with no_session
-          written "disconnected". Null with no agent, or when the server can't be reached.
+          written "session status unknown". Null with no agent, or when the server can't be reached.
       agents:
         type: array
         description: This machine's agents on the board, sorted.
@@ -3210,14 +3244,14 @@ $defs:
   # ---------- aboard agent prune [--disconnected-for 7d] [--all] [--dry-run] [--yes] [--server URL] ----------
   AgentPruneOutput:
     description: |
-      Removes agents whose sessions have been disconnected for at least
+      Removes agents whose session status has been unknown to the server for at least
       --disconnected-for (default 7d; a number of days or weeks such as 7d or 2w, or a
       duration such as 36h; at least 1h), as POST /v1/agents/prune. It covers the
       person's own agents; --all covers every agent on the server and is for server
       admins (server_admin_required otherwise), naming a private board they aren't on
       only by its id. Agents whose presence was never reported are left out, and nothing
       is removed without the person's yes. It first lists them:
-        These agents of yours have been disconnected for at least 7 days:
+        These agents of yours have had unknown session status for at least 7 days:
           claude-3   on qa-round        since 2026-09-26
           codex-2    on writer-review   since 2026-09-20
       then asks "Remove both? [y/N]" ("Remove it?", "Remove all 3?") in a terminal;
@@ -3225,7 +3259,7 @@ $defs:
       confirmation_required, whose message lists them. --dry-run lists them and removes
       nothing (dry_run true). The server checks each agent again as it removes it, so
       one that reconnected after the list stays, listed in kept. With none to remove:
-      "None of your agents has been disconnected for at least 7 days." Text after
+      "None of your agents has had unknown session status for at least 7 days." Text after
       removing: "Removed 2 agents: claude-3 on qa-round, codex-2 on writer-review.", then
       "codex-2 reconnected or changed since the list, so it stays." for each kept one.
       Inside a harness session it refuses with human_command_in_session.
@@ -3301,6 +3335,17 @@ $defs:
           - { $ref: openapi.yaml#/components/schemas/Reveals }
           - { type: "null" }
       join_codes_canceled: { type: integer, minimum: 0 }
+
+  # ---------- aboard board channel on [@agent] | off [--board B] [--server URL] ----------
+  BoardChannelOutput:
+    description: |
+      Only the human board owner can change channel mode. Refuse any agent selection
+      with human_command_in_session before reading the person's login. Resolve a
+      named publisher to a current member ID. With on and no name all agents are
+      read-only. With off ordinary permissions apply. People keep their permissions.
+      Returns the updated board from PUT /v1/boards/{board}/channel.
+    allOf:
+      - $ref: openapi.yaml#/components/schemas/Board
 
   # ---------- aboard board agents-add-people on|off [--board B] [--server URL] [--yes] ----------
   BoardAgentsAddPeopleOutput:
@@ -3664,8 +3709,8 @@ $defs:
         trio · 3 agents · swarm aboard-trio-3f9a0c
           claude  claude-code  tmux  running  fresh    seated  idle          focused  tmux -L aboard-trio-3f9a0c attach -t aboard-trio-3f9a0c:claude
           codex   codex        tmux  running  resumed  seated  working       focused  tmux -L aboard-trio-3f9a0c attach -t aboard-trio-3f9a0c:codex
-          omp     omp          tmux  exited   fresh    -       disconnected  focused  tmux -L aboard-trio-3f9a0c attach -t aboard-trio-3f9a0c:omp
-      The text calls an agent with no session disconnected, as the rest of the CLI does;
+          omp     omp          tmux  exited   fresh    -       session status unknown  focused  tmux -L aboard-trio-3f9a0c attach -t aboard-trio-3f9a0c:omp
+      The text shows "session status unknown" for an agent without a confirmed open session;
       presence in the JSON is the API's no_session. When the swarm's board file is no
       longer where swarm up last read it, a last line says so.
     type: object
@@ -3769,7 +3814,7 @@ $defs:
           watch    tmux -L aboard-trio-3f9a0c attach -t aboard-trio-3f9a0c:claude
           stop     aboard swarm down claude --swarm aboard-trio-3f9a0c
 
-        omp · omp · tmux · exited · not seated · disconnected · fresh
+        omp · omp · tmux · exited · not seated · session status unknown · fresh
           watch    tmux -L aboard-trio-3f9a0c attach -t aboard-trio-3f9a0c:omp
           start    aboard swarm up --swarm aboard-trio-3f9a0c
 

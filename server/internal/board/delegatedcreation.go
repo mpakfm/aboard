@@ -71,7 +71,7 @@ func (s *Service) CreateDelegatedBoard(ctx context.Context, p Principal, in Dele
 				if receipt.RequestHash != in.RequestHash {
 					return apierr.New(http.StatusUnprocessableEntity, "idempotency_conflict", "This Idempotency-Key was already used for a different request.", "Use a new Idempotency-Key for a new request.")
 				}
-				if err := s.checkCreationReplay(tx, p, receipt.Joined); err != nil {
+				if err := s.checkCreationReplay(tx, p, &receipt.Joined); err != nil {
 					return err
 				}
 				joined, replayed = receipt.Joined, true
@@ -113,7 +113,7 @@ func (s *Service) CreateDelegatedBoard(ctx context.Context, p Principal, in Dele
 	return joined, replayed, nil
 }
 
-func (s *Service) checkCreationReplay(tx ReadTx, p Principal, joined Joined) error {
+func (s *Service) checkCreationReplay(tx ReadTx, p Principal, joined *Joined) error {
 	person, err := caller(tx, p, stamp(s.clk.Now()))
 	if err != nil {
 		return err
@@ -135,6 +135,7 @@ func (s *Service) checkCreationReplay(tx ReadTx, p Principal, joined Joined) err
 	if err := requireActive(b); err != nil {
 		return err
 	}
+	joined.View.Board.Channel = b.Channel
 	seat, err := tx.MemberByID(joined.Agent.ID)
 	if errors.Is(err, ErrNotFound) {
 		return apierr.BoardNotFound("")

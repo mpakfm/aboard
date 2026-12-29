@@ -230,8 +230,13 @@ test("historical ask links and failed lookups never advance a person's cursor", 
   expect((await api(ownerToken(), "GET", `/v1/boards/${board}`)).read_up_to).toBe(before.read_up_to);
   await page.unroute(`**/v1/boards/${board}/messages?**`);
   await page.goto(`${base()}/?board=${board}`);
-  await page.getByRole("button", { name: "Show earlier messages", exact: true }).click();
-  await page.getByText("A decision from before the newest page", { exact: true }).scrollIntoViewIfNeeded();
+  // Scrolling to the button can load the unread page and remove it before a click.
+  const timeline = page.getByRole("log", { name: "Timeline" });
+  await expect(timeline.getByRole("button", { name: "Show earlier messages", exact: true })).toBeVisible();
+  await timeline.evaluate((el) => { el.scrollTop = 0; });
+  const earlier = timeline.getByText("A decision from before the newest page", { exact: true });
+  await earlier.scrollIntoViewIfNeeded();
+  await expect(earlier).toBeInViewport();
   await expect.poll(async () => (await api(ownerToken(), "GET", `/v1/boards/${board}`)).read_up_to as number).toBeGreaterThan(before.read_up_to as number);
   expect(acks).toBeGreaterThan(0);
 });

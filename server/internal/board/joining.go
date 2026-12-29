@@ -76,7 +76,7 @@ func (s *Service) CreateJoinCode(ctx context.Context, p Principal, boardName str
 		if err != nil {
 			return err
 		}
-		if err := requireActive(b); err != nil {
+		if err := requireContentWrite(b, me); err != nil {
 			return err
 		}
 		if me.PersonRole == ServerGuest {
@@ -174,6 +174,9 @@ func (s *Service) RevokeJoinCode(ctx context.Context, p Principal, boardName, id
 	err := s.writeAs(ctx, p, func(tx Tx) error {
 		b, me, err := s.access(tx, p, boardName)
 		if err != nil {
+			return err
+		}
+		if err := requireChannelWrite(b, me); err != nil {
 			return err
 		}
 		if me.PersonRole == ServerGuest {
@@ -395,15 +398,42 @@ func (s *Service) Join(ctx context.Context, p Principal, in JoinInput) (Joined, 
 	return out, nil
 }
 
+// A new seat can claim a free name. For session reuse this function is
+// called only on a mismatch. Neither a free name nor a retired address of
+// the same seat authorizes replacing its credential.
+func checkJoinName(tx ReadTx, b *Board, owner Member, name, reuseID string) error {
+	m, err := tx.MemberByAddress(b.ID, name)
+	missing := errors.Is(err, ErrNotFound)
+	if err != nil && !missing {
+		return err
+	}
+	if missing && reuseID == "" {
+		return nil
+	}
+	if reuseID != "" && (missing || m.ID == reuseID) {
+		return apierr.New(http.StatusConflict, "name_taken", "This session already has another name on the board.",
+			"Run aboard status to check the current name. Use a session without a seat on this board to add an agent.")
+	}
+	if m.Kind == "agent" && m.Name == name && m.Status == StatusActive && m.HumanID == owner.HumanID {
+		return apierr.New(http.StatusConflict, "name_taken", fmt.Sprintf("%q is already one of your agents on this board.", name),
+			"Open the agent's original session, or use Reconnect agent in its details to see how to reconnect.")
+	}
+	hint := "Choose another name, or leave the name out to get a free one."
+	if reuseID != "" {
+		hint = "Run aboard status to see this session's agent. Open a free session if you want to add another agent."
+	}
+	return apierr.New(http.StatusConflict, "name_taken", fmt.Sprintf("The name %q is taken or reserved on this board.", name), hint)
+}
+
 // seat makes a new agent of owner's person on b, in role, and records it.
 func (s *Service) seat(tx Tx, b *Board, owner Member, ownerName string, in JoinInput, role string, keyID, codeID *string, now time.Time, extra map[string]any) (Joined, error) {
 	taken := func(n string) bool { _, err := tx.MemberByAddress(b.ID, n); return err == nil }
 	name := in.Name
 	switch {
-	case name != "" && taken(name):
-		return Joined{}, apierr.New(http.StatusConflict, "name_taken", fmt.Sprintf("Someone on this board is already called %q.", name),
-			"Choose another name, or leave the name out to get a free one.")
 	case name != "":
+		if err := checkJoinName(tx, b, owner, name, ""); err != nil {
+			return Joined{}, err
+		}
 	case !b.Policy.ShowHarness:
 		name = rules.AllocateNumberedName("agent", taken)
 	default:

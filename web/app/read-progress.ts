@@ -6,11 +6,6 @@
 // (by when its request started or its event arrived) says how many are unread. Board
 // metadata, access and lifecycle always come from the fresh response; only the pair is
 // overlaid, and only for boards that response contains.
-//
-// Known limit: a stream event sent before the person left a board that arrives only
-// after they rejoined it looks the same as a new one, since neither carries anything
-// that says which membership it belongs to. Telling them apart needs an epoch from the
-// server, so old membership bookkeeping can persist without a server epoch.
 
 import type { Board, UnreadEvent } from "./api";
 
@@ -26,6 +21,12 @@ export class ReadProgress {
   private gen = 0;
   private pairs = new Map<string, Pair>();
   private listGen = 0;
+
+  /** A membership can be reused after a leave. Its old position cannot. */
+  forget(id?: string) {
+    if (id) this.pairs.delete(id);
+    else this.pairs.clear();
+  }
 
   /** Apply a stream update to each matching board, even if a list is in flight. */
   unread(u: UnreadEvent): (b: Board) => Board {
@@ -110,5 +111,34 @@ export class ReadProgress {
     const kept = this.pairs.get(b.id);
     if (kept?.off) return { ...b, read_up_to: undefined, unread: undefined };
     return kept ? { ...b, read_up_to: kept.read_up_to, unread: kept.unread } : b;
+  }
+}
+
+/** ReplyProgress compares personal snapshots and stream updates in either order. */
+export class ReplyProgress {
+  private stream?: number;
+  private snapshot?: number;
+  private received = false;
+
+  unread(revision?: number) {
+    // Older servers omit the snapshot field. As before, only changes after
+    // the initial unread event trigger a reload there.
+    if (revision !== undefined && revision < (this.stream ?? 0)) return false;
+    const advanced = revision !== undefined && revision > (this.stream ?? -1);
+    const repeated = this.received;
+    this.received = true;
+    if (advanced) this.stream = revision;
+    return advanced && (this.snapshot === undefined ? repeated : this.stale(this.snapshot));
+  }
+
+  stale(revision?: number) {
+    return revision !== undefined && revision < Math.max(this.stream ?? -1, this.snapshot ?? -1);
+  }
+
+  /** Accept a snapshot. A stale copy must not restore a dismissed reminder. */
+  board(b: Board): Board {
+    if (this.stale(b.reply_revision)) return { ...b, needs_reply: undefined };
+    this.snapshot = b.reply_revision;
+    return b;
   }
 }

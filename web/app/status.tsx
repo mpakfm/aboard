@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import type { AgentLine, Member, MemberRef, Task } from "./api";
 import { clockTime } from "./words";
 
-/** Tone is a status's colour: working, needs a person, on hold, idle, or off (no session). */
+/** Tone is a status's colour: working, needs a person, on hold, idle, or unconfirmed. */
 export type Tone = "working" | "needs" | "hold" | "idle" | "off";
 
 export type Status = {
@@ -41,7 +41,7 @@ export function blocksOf(tasks: Task[]): Map<string, Block[]> {
 
 /**
  * agentStatus works an agent's status out in the API's order: waiting on a person in
- * its session, paused or late, disconnected, working, then, for an idle agent, the
+ * its session, paused or late, unconfirmed, working, then, for an idle agent, the
  * blocking ask it is waiting on (a person first), else idle.
  */
 export function agentStatus(agent: Agent, blocks: Block[] = [], me: string | null = null): Status {
@@ -63,7 +63,7 @@ export function agentStatus(agent: Agent, blocks: Block[] = [], me: string | nul
       : { tone: "hold", word: "paused", sentence: `${name} is paused${on} and will be back.` };
   }
   if (presence === "no_session" || state === "disconnected") {
-    return { tone: "off", word: "disconnected", sentence: `${name} has no session open.` };
+    return { tone: "off", word: "session status unknown", sentence: `No current session state has been confirmed for ${name}.` };
   }
   if (presence === "working" || state === "working") {
     return { tone: "working", word: "working", sentence: `${name} is working: a turn is running in its session.` };
@@ -82,7 +82,7 @@ export function agentStatus(agent: Agent, blocks: Block[] = [], me: string | nul
 
 /**
  * StatusDot is a status's mark: a filled dot for working, idle and needing a person (the
- * last with a soft halo), two bars for on hold, and a ring for no session, so the tones
+ * last with a soft halo), two bars for on hold, and a ring for unknown status, so the tones
  * differ in shape as well as colour. Decorative: the word beside it says the status.
  */
 export function StatusDot({ tone, className }: { tone: Tone; className?: string }) {

@@ -274,6 +274,7 @@ func joinedOf(j board.Joined, p board.Principal) any {
 		Board  wireBoard  `json:"board"`
 		Reused *bool      `json:"reused,omitempty"`
 	}{Agent: memberOf(j.Agent, j.View.Board.Name), Token: j.Token, Board: boardOf(j.View, p)}
+	out.Board.ChannelReadOnly = j.View.Board.ChannelReadOnly(j.Agent)
 	if j.Reused {
 		out.Reused = &j.Reused
 	}
@@ -314,6 +315,7 @@ func (h *handlers) PostMessage(ctx context.Context, req PostMessageRequestObject
 		To           []string             `json:"to"`
 		Body         string               `json:"body"`
 		ReplyTo      *string              `json:"reply_to"`
+		ReadReplyTo  bool                 `json:"read_reply_to"`
 		Urgent       bool                 `json:"urgent"`
 		ExpectsReply bool                 `json:"expects_reply"`
 	}](req.Body)
@@ -321,7 +323,7 @@ func (h *handlers) PostMessage(ctx context.Context, req PostMessageRequestObject
 		return nil, err
 	}
 	p := principal(ctx)
-	m, err := h.svc.PostMessage(ctx, p, req.Board, board.NewMessage{Files: in.Files, Ask: in.Ask, Answer: in.Answer, About: in.About, To: in.To, Body: in.Body, ReplyTo: in.ReplyTo, Urgent: in.Urgent, ExpectsReply: in.ExpectsReply})
+	m, err := h.svc.PostMessage(ctx, p, req.Board, board.NewMessage{Files: in.Files, Ask: in.Ask, Answer: in.Answer, About: in.About, To: in.To, Body: in.Body, ReplyTo: in.ReplyTo, ReadReplyTo: in.ReadReplyTo, Urgent: in.Urgent, ExpectsReply: in.ExpectsReply})
 	if err != nil {
 		return nil, err
 	}

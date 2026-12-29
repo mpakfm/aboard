@@ -28,6 +28,7 @@ const (
 	BoardRestored               = "board.restored"
 	BoardDeleted                = "board.deleted"
 	BoardPolicyChanged          = "board.policy_changed"
+	BoardChannelChanged         = "board.channel_changed"
 	BoardTitled                 = "board.titled"
 	BoardAgentsAddPeopleChanged = "board.agents_add_people_changed"
 	MemberJoined                = "member.joined"
@@ -36,6 +37,8 @@ const (
 	MessagePosted               = "message.posted"
 	ReactionAdded               = "reaction.added"
 	MessageDeleted              = "message.deleted"
+	MessagePinned               = "message.pinned"
+	MessageUnpinned             = "message.unpinned"
 	ReactionRemoved             = "reaction.removed"
 	// People coming onto a board, leaving it and becoming its owners, and the board
 	// turning open or private.

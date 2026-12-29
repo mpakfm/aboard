@@ -3,11 +3,15 @@
 package e2e
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -40,6 +44,67 @@ func newRehearsal(t *testing.T, older string) *rehearsal {
 	installAt(t, older, r.installed)
 	e.bin = r.installed
 	return r
+}
+
+// Save the delivery state in the same quiet interval as the server snapshot.
+// After rollback a new message can have a discarded message's sequence number.
+func (r *rehearsal) saveDeliveryState() string {
+	r.t.Helper()
+	saved := r.t.TempDir()
+	for _, path := range r.localFiles() {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			copyFile(r.t, path, filepath.Join(saved, filepath.Base(path)))
+		}
+	}
+	journal := filepath.Join(r.stateDir(), "delivery.db")
+	if _, err := os.Stat(journal); err != nil {
+		r.t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", journal)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(r.t.Context(), "VACUUM INTO ?", filepath.Join(saved, "delivery.db")); err != nil {
+		r.t.Fatal(err)
+	}
+	return saved
+}
+
+func (r *rehearsal) localFiles() []string {
+	return []string{
+		filepath.Join(r.configDir(), "credentials.json"),
+		filepath.Join(r.configDir(), "servers.json"),
+		filepath.Join(r.configDir(), "local-owner-token"),
+		filepath.Join(r.stateDir(), "heads.json"),
+	}
+}
+
+// Save the later files separately, including both databases' sidecars.
+// Only this test's local profile is restored. The team server is untouched.
+func (r *rehearsal) restoreLocalFiles(saved, backup string) {
+	r.t.Helper()
+	if r.daemonPID() != 0 || r.serverPID() != 0 {
+		r.t.Fatal("stop the daemon and local server before restoring their databases")
+	}
+	later := r.t.TempDir()
+	paths := r.localFiles()
+	for _, db := range []string{filepath.Join(r.dataDir(), "aboard.db"), filepath.Join(r.stateDir(), "delivery.db")} {
+		paths = append(paths, db, db+"-wal", db+"-shm")
+	}
+	for _, path := range paths {
+		name := filepath.Base(path)
+		if err := os.Rename(path, filepath.Join(later, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			r.t.Fatal(err)
+		}
+		old := filepath.Join(saved, name)
+		if name == "aboard.db" {
+			old = backup
+		}
+		if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+			copyFile(r.t, old, path)
+		}
+	}
 }
 
 // boardRecord is what must survive an upgrade: each board's messages as an agent on it
@@ -175,6 +240,7 @@ func TestUpgradeFromAnOlderBuild(t *testing.T) {
 		report("doctor on the older build, not ok: %q", bad)
 	}
 	before := r.record(boards, agents)
+	saved := r.saveDeliveryState()
 	report("before: %d agents, unread %v", len(agents), before.unread)
 
 	// The upgrade: the install script puts the new aboard in the same folder.
@@ -235,11 +301,11 @@ func TestUpgradeFromAnOlderBuild(t *testing.T) {
 	report("CHECK servers shows local as the default: pass")
 
 	// Running sessions keep getting messages, without aboard resume.
-	writer.run("say", "--to", "@reviewer", "after the upgrade, to the waiting session")
+	firstClaude := writer.run("say", "--to", "@reviewer", "after the upgrade, to the waiting session", "--json").json(t)
 	if woke := waiting.wait(15 * time.Second); woke.code != 2 || !strings.Contains(woke.stderr, "after the upgrade, to the waiting session") {
 		t.Fatalf("the stop hook that waited across the upgrade wasn't woken with the new message\n%s", woke)
 	}
-	tester.run("say", "--to", "@builder", "after the upgrade, to builder")
+	firstCodex := tester.run("say", "--to", "@builder", "after the upgrade, to builder", "--json").json(t)
 	scribe.run("say", "--to", "@critic", "after the upgrade, to critic")
 	eventually(t, 15*time.Second, "the new daemon to hand the Codex sessions new messages", func() bool {
 		return r.codexGot("after the upgrade, to builder") && r.codexGot("after the upgrade, to critic")
@@ -304,41 +370,20 @@ func TestUpgradeFromAnOlderBuild(t *testing.T) {
 	}
 	report("CHECK team server: login ok; local stays default; no --server goes to local; --server reaches the team; local sessions unaffected: pass")
 
-	// Rollback: put the older aboard back first, so a waiting hook that starts the daemon
-	// again starts the older one; then stop everything and restore the backup.
+	// Freeze this test's waiting child so it cannot auto-start the daemon
+	// halfway through recovery. Resume the same hook after restoring both DBs.
 	since := r.record(boards, agents)
-	idle := reviewer.startHook("stop") // the reviewer's session waits across the rollback
+	idle := reviewer.startHook("stop")
 	if !idle.running(500 * time.Millisecond) {
 		t.Fatalf("the stop hook returned without a message\n%s", idle.wait(time.Second))
 	}
-	installAt(t, older, r.installed)
-	if d := r.runExit("down", "--json"); d.code != 0 {
-		// This is the older build's down. One from before the fix waits for no daemon to
-		// answer, and the waiting stop hook starts one again at once, so it gives up
-		// after 10s; the server and the daemon it found have stopped by then, as the
-		// recovery page says.
-		if field(t, d.json(t), "error.code") != "daemon_not_running" {
-			t.Fatalf("aboard down on the older build:\n%s", d)
-		}
-		report("rollback: the older build's aboard down gave up on a daemon the waiting hook started again: %v", field(t, d.json(t), "error.message"))
-	}
-	db := filepath.Join(r.dataDir(), "aboard.db")
-	if _, err := os.Stat(db); err != nil {
-		t.Fatalf("the local database isn't at %s: %v", db, err)
-	}
-	for _, suffix := range []string{"-wal", "-shm"} {
-		_ = os.Remove(db + suffix)
-	}
-	copyFile(t, backup, db)
-	// The older build takes the one server in servers.json as its default (fixed in
-	// #138), so its commands without --server would go to the team server. Moving the
-	// file aside keeps the team login for the next upgrade.
-	servers := filepath.Join(r.configDir(), "servers.json")
-	if err := os.Rename(servers, servers+".team"); err != nil {
+	if err := idle.cmd.Process.Signal(syscall.SIGSTOP); err != nil {
 		t.Fatal(err)
 	}
-	report("rollback: reinstall older; aboard down; cp %s %s; rm aboard.db-wal aboard.db-shm; mv servers.json servers.json.team",
-		strings.TrimPrefix(backup, r.home+"/"), strings.TrimPrefix(db, r.home+"/"))
+	r.run("down")
+	installAt(t, older, r.installed)
+	r.restoreLocalFiles(saved, backup)
+	report("rollback: restored the local database, delivery journal, logins and verified heads")
 	r.run("up")
 	r.run("daemon", "start")
 	report("rollback: aboard up; aboard daemon start")
@@ -347,6 +392,9 @@ func TestUpgradeFromAnOlderBuild(t *testing.T) {
 	}
 	r.verify(boards)
 	rolled := r.record(boards, agents)
+	if !maps.Equal(rolled.unread, before.unread) {
+		t.Fatalf("rollback unread counts: got %v, want %v", rolled.unread, before.unread)
+	}
 	for board, msgs := range before.messages {
 		if !slices.Equal(rolled.messages[board], msgs) {
 			t.Fatalf("board %s after the rollback:\nwant %q\ngot  %q", board, msgs, rolled.messages[board])
@@ -359,9 +407,18 @@ func TestUpgradeFromAnOlderBuild(t *testing.T) {
 	report("rollback: boards as before the upgrade; %d messages written after the upgrade are gone; unread %v", lost, rolled.unread)
 	r.run("init", "--yes", "--allow-commands") // the older skill back
 	if bad := r.notOK(); len(bad) > 0 {
-		report("doctor after rollback, not ok: %q", bad)
+		t.Fatalf("doctor after rollback, not ok: %q", bad)
 	}
-	writer.run("say", "--to", "@reviewer", "after the rollback, to reviewer")
+	if err := idle.cmd.Process.Signal(syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	reused := func(first, next map[string]any) {
+		t.Helper()
+		if field(t, first, "message.seq") != field(t, next, "message.seq") || field(t, first, "message.id") == field(t, next, "message.id") {
+			t.Fatal("expected a fresh message with a reused sequence number")
+		}
+	}
+	reused(firstClaude, writer.run("say", "--to", "@reviewer", "after the rollback, to reviewer", "--json").json(t))
 	if woke := idle.wait(15 * time.Second); woke.code != 2 || !strings.Contains(woke.stderr, "after the rollback, to reviewer") {
 		report("rollback: the stop hook that waited across it ended without the message (exit %d): %s", woke.code, strings.TrimSpace(woke.stderr))
 		t.Errorf("the session idle across the rollback wasn't woken\n%s", woke)
@@ -369,11 +426,39 @@ func TestUpgradeFromAnOlderBuild(t *testing.T) {
 			t.Fatalf("the session's next stop hook wasn't woken either\n%s", again)
 		}
 	}
-	tester.run("say", "--to", "@builder", "after the rollback, to builder")
+	reused(firstCodex, tester.run("say", "--to", "@builder", "after the rollback, to builder", "--json").json(t))
 	eventually(t, 15*time.Second, "a Codex session to get a message after the rollback", func() bool {
 		return r.codexGot("after the rollback, to builder")
 	})
-	report("rollback: sessions get messages on the older build: pass")
+	// Claude confirms on the next Stop. Codex confirms on queue acceptance.
+	confirm := reviewer.startHook("stop")
+	eventually(t, 15*time.Second, "both new messages to be acknowledged", func() bool {
+		return reviewer.unread() == 0 && builder.unread() == 0
+	})
+	if reviewer.hook("prompt", `"prompt":"continue"`).code != 0 || confirm.wait(5*time.Second).code != 0 {
+		t.Fatal("the confirming hook did not finish cleanly")
+	}
+	r.run("down")
+	r.run("up")
+	r.run("daemon", "start")
+	next := reviewer.startHook("stop")
+	writer.run("say", "--to", "@reviewer", "restart check for reviewer")
+	if got := next.wait(15 * time.Second); got.code != 2 || !strings.Contains(got.stderr, "restart check for reviewer") ||
+		strings.Contains(got.stderr, "after the rollback, to reviewer") {
+		t.Fatal("missing or duplicate Claude delivery on restart")
+	}
+	tester.run("say", "--to", "@builder", "restart check for builder")
+	eventually(t, 15*time.Second, "a new Codex delivery after restart", func() bool {
+		return r.codexGot("restart check for builder")
+	})
+	delivered := 0
+	for _, call := range r.fakeCodexCalls() {
+		delivered += strings.Count(call["message"], "after the rollback, to builder")
+	}
+	if delivered != 1 {
+		t.Fatalf("got %d Codex deliveries with the reused number, want one", delivered)
+	}
+	report("CHECK rollback: reused numbers, new IDs, acknowledgements and restart without duplicates: pass")
 	// Sequence numbers written after the upgrade are reused now; the record checks out.
 	for board, reader := range boards {
 		if a := r.runExit("audit", "verify", "--board", board, "--as", reader, "--json"); a.code != 0 {

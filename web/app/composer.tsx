@@ -20,6 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ApiError, type BoardFile, type Member, type MemberRef, type Message, post } from "./api";
 import { AttachButton, DraftChips, useDrafts } from "./attachments";
+import { replyTarget } from "./reply-target";
 import { messagePreview } from "./markdown";
 import { DropHint, useDrop } from "./files";
 import { type Candidate, type Query, candidates, knownTargets, mentionsIn, queryAt, segments, toSummary, toWords } from "./mentions";
@@ -35,6 +36,7 @@ type Props = {
   /** me is the person writing, left out of suggestions and of a reply's recipients. */
   me: string | null;
   replyTo: Message | null;
+  supportsReadReplyTo?: boolean;
   /** replyDefault is who a reply goes to unless the person changes it. */
   replyDefault: string[];
   identity: (from: MemberRef) => number;
@@ -68,7 +70,7 @@ export function startDraft(board: string, text: string) {
 }
 const nothing = () => {};
 
-export function Composer({ board, members, roles, me, replyTo, replyDefault, identity, onCancelReply, onPosted, onError, files = null, onFilesChanged = nothing }: Props) {
+export function Composer({ board, members, roles, me, replyTo, supportsReadReplyTo, replyDefault, identity, onCancelReply, onPosted, onError, files = null, onFilesChanged = nothing }: Props) {
   // picked are the recipients chosen outside the text: a reply's default ones and the
   // "To" menu's. Each shows as a chip that removes it.
   const [picked, setPicked] = useState<string[]>([]);
@@ -195,7 +197,7 @@ export function Composer({ board, members, roles, me, replyTo, replyDefault, ide
         {
           body: text,
           to: to.length > 0 ? to : ["all"],
-          ...(replyTo ? { reply_to: replyTo.id } : {}),
+          ...(replyTo ? replyTarget(replyTo, supportsReadReplyTo) : {}),
           ...(drafts.selectors.length > 0 ? { files: drafts.selectors } : {}),
         },
         key.current,

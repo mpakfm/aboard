@@ -200,10 +200,11 @@ func (s *Service) CreatePairing(ctx context.Context, p Principal, boardID, recip
 		if err != nil {
 			return err
 		}
-		if _, _, err = s.access(tx, p, b.Name); err != nil {
+		b, me, err := s.access(tx, p, b.Name)
+		if err != nil {
 			return err
 		}
-		if err := requireActive(b); err != nil {
+		if err := requireContentWrite(b, me); err != nil {
 			return err
 		}
 		person, err := caller(tx, p, stamp(s.clk.Now()))

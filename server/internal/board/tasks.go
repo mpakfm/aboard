@@ -153,7 +153,7 @@ func (s *Service) CreateTask(ctx context.Context, p Principal, name string, in N
 		if e != nil {
 			return e
 		}
-		if e := requireActive(b); e != nil {
+		if e := requireContentWrite(b, me); e != nil {
 			return e
 		}
 		if e := taskPermission(b, me, rules.CreateTasks); e != nil {
@@ -331,7 +331,7 @@ func (s *Service) selectTask(ctx context.Context, p Principal, name, sel string,
 		if e != nil {
 			return e
 		}
-		if e := requireActive(b); e != nil {
+		if e := requireContentWrite(b, me); e != nil {
 			return e
 		}
 		out, e = findTask(tx, b, sel)
@@ -376,7 +376,7 @@ func (s *Service) UpdateTask(ctx context.Context, p Principal, name, sel string,
 		if e != nil {
 			return e
 		}
-		if e := requireActive(b); e != nil {
+		if e := requireContentWrite(b, me); e != nil {
 			return e
 		}
 		out, e = findTask(tx, b, sel)
@@ -449,7 +449,7 @@ func (s *Service) FinishTask(ctx context.Context, p Principal, name, sel string,
 		if e != nil {
 			return e
 		}
-		if e := requireActive(b); e != nil {
+		if e := requireContentWrite(b, me); e != nil {
 			return e
 		}
 		out, e = findTask(tx, b, sel)
@@ -498,7 +498,7 @@ func (s *Service) DropTask(ctx context.Context, p Principal, name, sel string, i
 		if e != nil {
 			return e
 		}
-		if e := requireActive(b); e != nil {
+		if e := requireContentWrite(b, me); e != nil {
 			return e
 		}
 		out, e = findTask(tx, b, sel)

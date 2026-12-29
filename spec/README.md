@@ -29,6 +29,9 @@ codes with empty error bodies. The generated OpenAPI clients cover `/v1`.
 Opening a notification uses the regular board view and the public
 [`PUT /v1/messages/{message}/read`](openapi.yaml) operation for people.
 Individual reads update `unread` and receipts without advancing past a gap.
+[`PUT /v1/messages/{message}/reply-dismissal`](openapi.yaml) changes only the
+recipient's reminders. Its private stream update carries `reply_revision`
+even when the cursor and unread count stay the same. No board event is added.
 For the fork's message visibility and decision rules, see
 [private asks to people](../pulsar/private-asks.md).
 

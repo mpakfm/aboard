@@ -103,10 +103,10 @@ export default function Page() {
   const inboxPage = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("inbox");
   const view = lab?.Place && lab.place?.() ? (
     <lab.Place onSignOut={onSignOut} />
-  ) : inboxPage ? <Inbox onSignOut={onSignOut} /> : peoplePage || settingsPage ? <Settings onSignOut={onSignOut} /> : started.board ? (
-    <BoardView name={started.board} onSignOut={onSignOut} />
+  ) : inboxPage ? <Inbox key={started.session.id} onSignOut={onSignOut} /> : peoplePage || settingsPage ? <Settings onSignOut={onSignOut} /> : started.board ? (
+    <BoardView key={started.session.id + ":" + started.board} name={started.board} onSignOut={onSignOut} />
   ) : (
-    <BoardList onSignOut={onSignOut} />
+    <BoardList key={started.session.id} onSignOut={onSignOut} />
   );
   return (
     <div className={started.board && !inboxPage && !peoplePage && !settingsPage ?"flex h-dvh flex-col overflow-clip" : undefined}>

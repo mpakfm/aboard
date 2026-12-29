@@ -78,7 +78,11 @@ func (s *Service) lifecycleTarget(tx ReadTx, p Principal, selector string, allow
 		if p.Agent.BoardID != b.ID || !on || lifecycleOf(b) == LifecycleDeleted {
 			return Board{}, Member{}, Human{}, apierr.BoardNotFound(selector)
 		}
-		if _, _, err = seatOf(tx, *p.Agent); err != nil {
+		_, agent, err := seatOf(tx, *p.Agent)
+		if err != nil {
+			return Board{}, Member{}, Human{}, err
+		}
+		if err := requireChannelWrite(b, agent); err != nil {
 			return Board{}, Member{}, Human{}, err
 		}
 	} else if !on && b.Visibility == BoardPrivate && (person.Role != ServerAdmin || selector != b.ID) {
@@ -158,6 +162,9 @@ func (s *Service) changeLifecycle(ctx context.Context, p Principal, selector, ta
 		}
 		if target == LifecycleDeleted {
 			typ = events.BoardDeleted
+			if err := s.clearChannelPublisher(tx, &b, b.channelPublisher(), s.clk.Now()); err != nil {
+				return err
+			}
 		}
 		if _, err = s.append(tx, &b, typ, actor, s.clk.Now(), map[string]any{"person_id": person.ID, "before": before, "after": target}); err != nil {
 			return err

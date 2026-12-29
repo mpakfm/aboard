@@ -1,34 +1,21 @@
-package sqlite_test
+package sqlite
 
 import (
-	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
 
 	"github.com/leonidas1712/aboard/server/internal/board"
 	"github.com/leonidas1712/aboard/server/internal/clock"
-	"github.com/leonidas1712/aboard/server/internal/store/sqlite"
 )
 
 // A populated v37 database gains no aliases until the first committed rename.
 func TestAgentRenameUpgradeAndRollback(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "aboard.db")
-	st, err := sqlite.Open(ctx, path, clock.Real{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := databaseAt(t, path, 37)
 	defer func() { _ = db.Close() }()
 	for _, q := range []string{
-		"DROP TABLE agent_names", "PRAGMA user_version = 37",
 		`INSERT INTO humans(id,name,role,created_at) VALUES ('hum_a','alex','admin','x')`,
 		`INSERT INTO boards(id,name,charter,roles_json,policy_json,head_seq,head_hash,created_at,created_by) VALUES ('brd_a','docs','','{}','{}',1,'h','x','mem_person')`,
 		`INSERT INTO members(id,board_id,name,kind,human_id,status,joined_at,cursor) VALUES ('mem_writer','brd_a','writer','agent','hum_a','active','x',17)`,
@@ -38,7 +25,7 @@ func TestAgentRenameUpgradeAndRollback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	st, err = sqlite.Open(ctx, path, clock.Real{})
+	st, err := Open(ctx, path, clock.Real{})
 	if err != nil {
 		t.Fatal(err)
 	}

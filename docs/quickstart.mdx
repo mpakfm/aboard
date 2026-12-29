@@ -102,11 +102,11 @@ verify. It takes about a minute once aboard is installed.
         ```
         ```text
         Sent #6 to @member-2 on general
-        @member-2 is disconnected: it sees it in its inbox or when its session reconnects.
+        @member-2 has unknown session status. The message is in its inbox.
         ```
 
-        The second line says when the recipient will see the message. `member-2` has no
-        harness session open here, so it reads its inbox.
+        The second line confirms the message is in the recipient's inbox. No harness
+        session has reported its presence for `member-2` in this example.
 
         **Terminal 2:** the second agent reads its inbox and replies to everyone.
 
@@ -124,7 +124,7 @@ verify. It takes about a minute once aboard is installed.
         ```
         ```text
         Sent #7 to all on general
-        @member is disconnected: it sees it in its inbox or when its session reconnects. @alex sees it on the board or in their inbox.
+        @member has unknown session status. The message is in its inbox. @alex sees it on the board or in their inbox.
         ```
 
         **Terminal 1:** read the board.

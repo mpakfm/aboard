@@ -60,6 +60,11 @@ type wireMember struct {
 }
 
 type wireBoard struct {
+	SupportsPins    bool                  `json:"supports_pins,omitempty"`
+	CanManagePins   *bool                 `json:"can_manage_pins,omitempty"`
+	Channel         *board.Channel        `json:"channel,omitempty"`
+	ChannelReadOnly bool                  `json:"channel_read_only,omitempty"`
+	CanSetChannel   bool                  `json:"can_set_channel,omitempty"`
 	Brief           any                   `json:"brief,omitempty"`
 	AsksToMe        *board.AskCounts      `json:"asks_to_me,omitempty"`
 	TaskPrefix      *string               `json:"task_prefix"`
@@ -89,6 +94,9 @@ type wireBoard struct {
 	ReadUpTo   *int64 `json:"read_up_to,omitempty"`
 	Unread     *int64 `json:"unread,omitempty"`
 	NeedsReply *int64 `json:"needs_reply"`
+	// ReplyRevision is present only with a person's reminder counts.
+	ReplyRevision       *int64 `json:"reply_revision,omitempty"`
+	SupportsReadReplyTo bool   `json:"supports_read_reply_to,omitempty"`
 	// PeopleCount and AgentCount are given to a machine's delegation only.
 	PeopleCount *int `json:"people_count,omitempty"`
 	AgentCount  *int `json:"agent_count,omitempty"`
@@ -128,6 +136,7 @@ type wireMessage struct {
 	LastReplyAt         *string           `json:"last_reply_at"`
 	Urgent              bool              `json:"urgent"`
 	ExpectsReply        bool              `json:"expects_reply"`
+	ReplyDismissed      *bool             `json:"reply_dismissed,omitempty"`
 	Sender              string            `json:"sender"`
 	ShowOwner           bool              `json:"show_owner"`
 	Trust               string            `json:"trust"`
@@ -209,10 +218,28 @@ func boardOf(v board.View, p board.Principal) wireBoard {
 		ID:         b.ID, Name: b.Name, Title: b.Title, Template: b.Template, Charter: b.Charter, Roles: b.Roles, Policy: b.Policy,
 		HeadSeq: b.HeadSeq, CreatedAt: b.CreatedAt, CreatedBy: refOf(v.Creator), Visibility: b.Visibility, OnBoard: v.OnBoard,
 		AgentsAddPeople: b.AgentsAddPeople, Lifecycle: b.Lifecycle, CanArchive: v.CanArchive, CanRestore: v.CanRestore, CanDelete: v.CanDelete,
+		CanSetChannel: v.CanSetChannel,
+	}
+	if v.OnBoard && p.Delegation == nil {
+		w.SupportsPins = true
+		w.CanManagePins = &v.CanSetChannel
+	}
+	if b.Channel != nil {
+		w.Channel = &board.Channel{}
+		if v.OnBoard {
+			w.Channel = b.Channel
+		}
+	}
+	if p.Agent != nil {
+		w.ChannelReadOnly = b.ChannelReadOnly(*p.Agent)
 	}
 	if v.OnBoard {
 		w.Brief = briefOf(v.Brief)
 		w.TasksOpen = &b.TasksOpen
+	}
+	if v.ReplyRevision != nil {
+		w.SupportsReadReplyTo = true
+		w.ReplyRevision = v.ReplyRevision
 	}
 	if v.ShowsCounts(p) {
 		w.MessageCount, w.LastMessageAt = &b.MessageCount, b.LastMessageAt
@@ -275,7 +302,7 @@ func messageOf(m board.Message, boardName string, reader board.Member) wireMessa
 		From: wireMemberRef{Name: m.SenderName, Kind: m.SenderKind, Role: m.SenderRole, Owner: m.SenderOwner, Harness: m.SenderHarness},
 		To:   m.To, Body: m.Body, ReplyTo: m.ReplyTo, ReplyToSeq: m.ReplyToSeq, ReplyToFrom: m.ReplyToFrom,
 		ThreadRoot: m.ThreadRoot, ThreadRootSeq: m.ThreadRootSeq, ReplyCount: m.ReplyCount, LastReplyAt: m.LastReplyAt,
-		Urgent: m.Urgent, ExpectsReply: m.ExpectsReply,
+		Urgent: m.Urgent, ExpectsReply: m.ExpectsReply, ReplyDismissed: m.ReplyDismissed,
 		Sender: sender(m, reader), ShowOwner: m.AgentOwners > 1, Trust: trust(m, reader), Redactions: m.Redactions,
 		Reactions: reactions,
 	}

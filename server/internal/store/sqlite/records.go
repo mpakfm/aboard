@@ -258,15 +258,20 @@ func (t *tx) HumanCount() (int, error) {
 }
 
 const (
-	boardInsertColumns = "id, name, title, template, charter, roles_json, policy_json, head_seq, head_hash, created_at, created_by, message_count, last_message_at, visibility, lifecycle, agents_add_people, task_prefix"
+	boardInsertColumns = "id, name, title, template, charter, roles_json, policy_json, head_seq, head_hash, created_at, created_by, message_count, last_message_at, visibility, lifecycle, agents_add_people, task_prefix, channel_enabled, channel_publisher_id"
 	boardColumns       = boardInsertColumns + ", (SELECT count(*) FROM tasks WHERE tasks.board_id = boards.id AND tasks.state = 'open')"
 )
 
 func scanBoard(row interface{ Scan(...any) error }) (board.Board, error) {
 	var b board.Board
 	var roles, policy string
-	if err := row.Scan(&b.ID, &b.Name, &b.Title, &b.Template, &b.Charter, &roles, &policy, &b.HeadSeq, &b.HeadHash, &b.CreatedAt, &b.CreatedBy, &b.MessageCount, &b.LastMessageAt, &b.Visibility, &b.Lifecycle, &b.AgentsAddPeople, &b.TaskPrefix, &b.TasksOpen); err != nil {
+	var channelEnabled bool
+	var publisherID *string
+	if err := row.Scan(&b.ID, &b.Name, &b.Title, &b.Template, &b.Charter, &roles, &policy, &b.HeadSeq, &b.HeadHash, &b.CreatedAt, &b.CreatedBy, &b.MessageCount, &b.LastMessageAt, &b.Visibility, &b.Lifecycle, &b.AgentsAddPeople, &b.TaskPrefix, &channelEnabled, &publisherID, &b.TasksOpen); err != nil {
 		return board.Board{}, notFound(err)
+	}
+	if channelEnabled {
+		b.Channel = &board.Channel{PublisherID: publisherID}
 	}
 	if err := json.Unmarshal([]byte(roles), &b.Roles); err != nil {
 		return board.Board{}, fmt.Errorf("board %s roles: %w", b.ID, err)
@@ -287,9 +292,22 @@ func (t *tx) InsertBoard(b board.Board) error {
 	if err != nil {
 		return fmt.Errorf("encode policy: %w", err)
 	}
-	return t.exec("INSERT INTO boards ("+boardInsertColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	var publisherID *string
+	if b.Channel != nil {
+		publisherID = b.Channel.PublisherID
+	}
+	return t.exec("INSERT INTO boards ("+boardInsertColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		b.ID, b.Name, b.Title, b.Template, b.Charter, string(roles), string(policy), b.HeadSeq, b.HeadHash, b.CreatedAt, b.CreatedBy,
-		b.MessageCount, b.LastMessageAt, b.Visibility, lifecycleDefault(b.Lifecycle), b.AgentsAddPeople, b.TaskPrefix)
+		b.MessageCount, b.LastMessageAt, b.Visibility, lifecycleDefault(b.Lifecycle), b.AgentsAddPeople, b.TaskPrefix, b.Channel != nil, publisherID)
+}
+
+// SetBoardChannel changes both fields in the write that appends the channel event.
+func (t *tx) SetBoardChannel(boardID string, channel *board.Channel) error {
+	var publisherID *string
+	if channel != nil {
+		publisherID = channel.PublisherID
+	}
+	return t.exec("UPDATE boards SET channel_enabled = ?, channel_publisher_id = ? WHERE id = ?", channel != nil, publisherID, boardID)
 }
 
 // SetBoardPolicy replaces a board's policy.

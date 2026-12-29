@@ -21,3 +21,10 @@ func (h *handlers) ListRepliesWaiting(ctx context.Context, req ListRepliesWaitin
 	}
 	return convert[ListRepliesWaiting200JSONResponse](map[string]any{"messages": msgs, "more": listing.More, "count": listing.Count})
 }
+
+func (h *handlers) DismissReply(ctx context.Context, req DismissReplyRequestObject) (DismissReplyResponseObject, error) {
+	if err := h.svc.DismissReply(ctx, principal(ctx), req.Message); err != nil {
+		return nil, err
+	}
+	return DismissReply200JSONResponse{Dismissed: true}, nil
+}

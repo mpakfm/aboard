@@ -1,6 +1,9 @@
 "use client";
 
+import { BoardPins, PinsButton } from "./pins";
+import { MessageSearch } from "./discovery";
 import { useChatAttention } from "./tab-attention";
+import { problemText } from "./record";
 
 // BoardView shows one board as a room: the conversation in the centre with the message
 // box below it, the boards to move between on the left, and this board (its agents and
@@ -36,7 +39,7 @@ import { keyLabel, pressed, typing } from "./keys";
 import { BoardNav, BoardPanel, type Reveal, useSidebarKeys } from "./sidebars";
 import { type Entry, type Thread, Timeline, type MessageTarget } from "./timeline";
 import { threadsOf, useThreadPrefs } from "./threads";
-import { type Filter, filterActive, useBoard } from "./use-board";
+import { type BoardState, type Filter, filterActive, useBoard } from "./use-board";
 import { PairingLine } from "./pairing-line";
 import { type NowPart, boardLabel, eventLine, eventMatches, identitiesOf, identityOf, nowLine, personIdentity } from "./words";
 
@@ -52,6 +55,17 @@ const rightPanel: Limits = { initial: 300, min: 260, max: 440 };
 export default function BoardView({ name, onSignOut }: { name: string; onSignOut: () => void }) {
   const [filter, setFilter] = useState<Filter>({});
   const s = useBoard(name, filter);
+  useEffect(() => { if (s.membership) setFilter({}); }, [s.membership]);
+  return <BoardPins board={s.board} epoch={s.accessEpoch} revision={s.pinRevision} accessError={s.accessError} key={s.membership}><Room name={name} onSignOut={onSignOut} s={s} filter={filter} setFilter={setFilter} /></BoardPins>;
+}
+
+function Room({ name, onSignOut, s, filter, setFilter }: {
+  name: string;
+  onSignOut: () => void;
+  s: BoardState;
+  filter: Filter;
+  setFilter: React.Dispatch<React.SetStateAction<Filter>>;
+}) {
   const inboxCount = useChatAttention(s.boards);
   const [view, setView] = useState<View>("conversation");
   const [taskPanel, setTaskPanel] = useState<string | null>(null);
@@ -100,7 +114,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
     else setSheet("right");
   }, [rightPref, setRight, wide]);
   // A board opened from the Inbox says so in its link, and offers the way back.
-  const [link] = useState(() => new URLSearchParams(window.location.search));
+  const [link] = useState(() => new URLSearchParams(s.membership ? "" : window.location.search));
   const fromInbox = link.get("from") === "inbox";
   const targetID = link.get("message");
   const targetSeq = Number(link.get("seq"));
@@ -152,7 +166,9 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   const waiting = useMemo(() => {
     const ids = new Set<string>();
     for (const m of known) {
-      if (!asksForReply(m) || !s.toMe.has(m.id)) continue;
+      // An ordinary request carries its own recipient-specific flag even
+      // when the thread predates the most recent page addressed to me.
+      if (!asksForReply(m) || (m.reply_dismissed === undefined && !s.toMe.has(m.id))) continue;
       const replies = repliesTo.get(m.id) ?? [];
       const answered = m.to.includes("all") ? replies.length > 0 : replies.some((r) => r.sender === "self");
       if (!answered) ids.add(m.id);
@@ -245,7 +261,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
         roots.set(m.thread_root, null);
       }
     };
-    for (const m of s.shown ?? []) add(m);
+    for (const m of s.shown ?? []) add(byId.get(m.id) ?? m);
     for (const [id, only] of roots) {
       const root = byId.get(id);
       // A thread whose first message is still loading shows once it arrives.
@@ -363,12 +379,18 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
 
   const linkedMessage = useRef<string | null>(null);
   useEffect(() => {
+    if (s.accessEpoch) { setPending(null); setSeeking(false); }
+  }, [s.accessEpoch]);
+  useEffect(() => {
     if (s.messages === null) return;
     if (!targetID || linkedMessage.current === targetID) return;
     if (!Number.isSafeInteger(targetSeq) || targetSeq < 1) return;
     linkedMessage.current = targetID;
-    s.loadMessage(targetID, targetSeq).then(() => setPending({ id: targetID, behavior: "instant" }), setPostError);
-  }, [s.messages, s.loadMessage, targetID, targetSeq]);
+    s.loadMessage(targetID, targetSeq, link.get("board_id") ?? undefined).then(
+      () => setPending({ id: targetID, behavior: "instant" }),
+      (e) => { if (e?.name !== "AbortError") setPostError(e); },
+    );
+  }, [s.messages, s.loadMessage, targetID, targetSeq, link]);
   useEffect(() => {
     if (!pending) return;
     const m = byId.get(pending.id);
@@ -377,23 +399,23 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
 
   const linkedTask = useRef<string | null>(null);
   useEffect(() => {
-    const ref = new URLSearchParams(window.location.search).get("task");
+    const ref = link.get("task");
     if (ref && linkedTask.current !== ref && tasks.some((t) => t.ref === ref)) {
       linkedTask.current = ref;
       openTask(ref);
     }
-  }, [tasks, openTask]);
+  }, [tasks, openTask, link]);
 
   // A link from outside the board (an attachment in the Inbox) opens a file at a version.
   const linkedFile = useRef<string | null>(null);
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
+    const params = link;
     const id = params.get("file");
     if (!id || linkedFile.current === id || fileState.list === null) return;
     linkedFile.current = id;
     const version = Number(params.get("version"));
     openFile(id, Number.isSafeInteger(version) && version > 0 ? version : undefined);
-  }, [fileState.list, openFile]);
+  }, [fileState.list, openFile, link]);
 
   const onToggle = useCallback((root: string, open: boolean) => prefs.setOpen(root, open), [prefs]);
 
@@ -704,6 +726,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
               </div>
               <FilterChips filter={filter} setFilter={setFilter} showEvents={showEvents} setShowEvents={setShowEvents} me={me} />
               <PairingLine boardId={s.board?.id} head={s.board?.head_seq} />
+              {s.record.state === "failed" && <p role="alert" className="pb-3 font-bold">{problemText(s.record.problem)}</p>}
               {error !== null && (
                 <div className="pb-3">
                   <Problem error={error} />
@@ -716,9 +739,13 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
             </div>
             {centre(
               <>
-            {views.length > 1 && <div className={`${column} shrink-0 pb-3`}><div role="tablist" aria-label="Board views" className="board-views inline-flex max-w-full gap-0.5 overflow-x-auto rounded-box border border-rule bg-surface p-1">
+            <div className={`${column} flex shrink-0 items-center gap-1 pb-2`}>
+            {views.length > 1 && <div role="tablist" aria-label="Board views" className="board-views inline-flex max-w-full gap-0.5 overflow-x-auto rounded-box border border-rule bg-surface p-1">
               {views.map((v, i) => <button key={v} type="button" role="tab" id={`tab-${v}`} aria-selected={shownView === v} tabIndex={shownView === v ? 0 : -1} onKeyDown={(e) => { if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return; e.preventDefault(); const next = e.key === "Home" ? views[0] : e.key === "End" ? views[views.length - 1] : views[(i + (e.key === "ArrowRight" ? 1 : views.length - 1)) % views.length]; setView(next); document.getElementById(`tab-${next}`)?.focus(); }} aria-controls={`view-${v}`} onClick={() => setView(v)} className={cn("min-h-9 shrink-0 rounded-control px-3 transition-colors duration-[140ms] ease-out pointer-coarse:min-h-11", shownView === v ? "bg-selected font-bold text-ink" : "text-muted hover:bg-hover hover:text-ink", v === "files" && "animate-appear")}>{v === "conversation" ? "Conversation" : v === "tasks" ? <>Tasks <span className="font-normal text-muted tabular-nums">{tasks.length}</span></> : <>Files <span className="font-normal text-muted tabular-nums">{files.length}</span></>}</button>)}
-            </div></div>}
+            </div>}
+            {s.board?.on_board && <MessageSearch key={s.accessEpoch} board={s.board} boards={s.boards} accessError={s.accessError} />}
+            <PinsButton />
+            </div>
             {taskState.list?.more && shownView === "tasks" && <p className={`${column} py-2 text-meta text-muted`}>Showing the first {tasks.length} tasks.</p>}
             {taskState.error !== null && <div className={column}><Problem error={taskState.error} /></div>}
             {fileState.error !== null && <div className={column}><Problem error={fileState.error} /></div>}
@@ -761,7 +788,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
               </MessageDeletion>
             )}
             <div className={column}>
-              {isArchived(s.board) && s.board ? (
+              {!s.board ? null : isArchived(s.board) ? (
                 <ArchivedNotice board={s.board} onChanged={s.refresh} />
               ) : (
                 <Composer
@@ -770,6 +797,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
                   roles={roles}
                   me={me}
                   replyTo={replyTo && (byId.get(replyTo.id) ?? replyTo)}
+                  supportsReadReplyTo={s.board.supports_read_reply_to}
                   replyDefault={replyDefault}
                   files={!replyTo?.private_ask && fileState.list !== null ? files : null}
                   onFilesChanged={fileState.reload}

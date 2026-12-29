@@ -106,16 +106,69 @@ function Confirm-Daemon([string]$Executable, [int]$PIDToCheck, [string]$VersionT
     }
 }
 
+# A recently closed executable can still be mapped when the process exits.
+# Bound retries for access denied, sharing violation and lock violation.
+function Wait-AboardFileRetry([int]$Code, [int]$Attempt) {
+    if ($Attempt -ge 4 -or $Code -notin 5, 32, 33) {
+        return $false
+    }
+    Start-Sleep -Milliseconds (50 -shl $Attempt)
+    return $true
+}
+
+function Remove-AboardTemporaryFile([string]$Path) {
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            [IO.File]::Delete($Path)
+            return
+        } catch [IO.IOException], [UnauthorizedAccessException] {
+            $hr = $_.Exception.GetBaseException().HResult
+            $code = $hr -band 0xffff
+            if (!(Wait-AboardFileRetry $code $attempt)) {
+                # Cleanup must not hide a failed switch or its recovery result.
+                Write-Warning ("Temporary executable cleanup failed (HRESULT 0x{0:X8}). Close clients and check the installation directory." -f $hr) -WarningAction Continue
+                return
+            }
+        }
+    }
+}
+
+function Assert-AboardRetryFile([string]$Path, [string]$Hash) {
+    $attributes = Get-PlainAttributes $Path
+    if ($null -eq $attributes -or ($attributes -band [IO.FileAttributes]::Directory)) {
+        throw 'Cannot switch the Aboard executable. A file disappeared or changed during retry.'
+    }
+    Assert-TrustedAcl $Path $true
+    if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $Hash) {
+        throw 'Cannot switch the Aboard executable. A file changed during retry.'
+    }
+}
+
 function Move-AboardFile([string]$From, [string]$To, [bool]$Replace) {
     $flags = 0x8  # MOVEFILE_WRITE_THROUGH
     if ($Replace) {
         $flags = $flags -bor 0x1  # MOVEFILE_REPLACE_EXISTING
     }
     # This same-volume rename is the only operation that changes the installed name.
-    if (![AboardInstaller.Native]::MoveFileEx($From, $To, $flags)) {
+    for ($attempt = 0; ; $attempt++) {
+        if ([AboardInstaller.Native]::MoveFileEx($From, $To, $flags)) {
+            return
+        }
         $errorCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-        $message = [ComponentModel.Win32Exception]::new($errorCode).Message
-        throw "Cannot switch the Aboard executable. Close any processes using it before retrying. Windows error ${errorCode}: $message"
+        $activating = $From -eq $staging
+        if (!(Wait-AboardFileRetry $errorCode $attempt) -or @(Get-AboardProcess $To).Count -ne 0) {
+            $step = if ($activating) { 'activation' } else { 'rollback' }
+            $message = [ComponentModel.Win32Exception]::new($errorCode).Message
+            throw "Cannot switch the Aboard executable during $step. Close any processes using it before retrying. Windows error ${errorCode}: $message"
+        }
+        # Both handles were closed for the rename. Never retry with changed
+        # bytes, a redirected path, or a destination we have not inspected.
+        $sourceHash = if ($activating) { $expectedHash } else { $installedHash }
+        Assert-AboardRetryFile $From $sourceHash
+        if ($Replace) {
+            $targetHash = if ($activating) { $installedHash } else { $expectedHash }
+            Assert-AboardRetryFile $To $targetHash
+        }
     }
 }
 
@@ -375,9 +428,9 @@ try {
     try {
         if ($null -ne $lock) {
             try {
-                [IO.File]::Delete($staging)
+                Remove-AboardTemporaryFile $staging
                 if (!$keepBackup) {
-                    [IO.File]::Delete($backup)
+                    Remove-AboardTemporaryFile $backup
                 }
             } finally {
                 $lock.Dispose()

@@ -53,8 +53,16 @@ suffixes. It uses the first package's executable for the smoke test and
 sets `ABOARD_TEST_PACKAGES` to the parent of the `old` and `new` directories.
 This enables an upgrade and rollback with an unconfirmed delivery, and a
 refusal to replace the executable during a live Stop wait. Separate installer
-tests run in Windows PowerShell 5.1 and PowerShell 7. To build a package
-from a clean checkout, use an empty output directory.
+tests run in Windows PowerShell 5.1 and PowerShell 7. They hold the staged
+executable open across the rename. A short lock must allow the update to
+finish. A persistent lock must leave the old client and daemon working and
+report the failed switch even when cleanup also encounters the lock.
+
+On the fork's Windows release branches, the .8 workflow also verifies the
+published .7.2 ZIP against its pinned SHA-256 before running both shells
+through the upgrade to .8 and back. The candidate here is the package
+called `old` in the same-revision test, without the synthetic `.ci.1` suffix.
+To build a package from a clean checkout, use an empty output directory.
 
 ```bash
 scratch=$(mktemp -d)

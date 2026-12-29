@@ -42,8 +42,9 @@ echo "Building the older aboard at $older"
 build "$older" "$work/older"
 echo "Building the newer aboard at $newer"
 build "$newer" "$work/built"
-(cd "$work/src-$newer" && go build -o "$work/built/fakebin/codex" ./e2e/fakecodex)
-printf '#!/bin/sh\necho "${FAKE_CLAUDE_VERSION:-2.1.288} (Claude Code)"\n' >"$work/built/fakebin/claude"
+# Doctor must see both harness profiles with all configured hooks supported.
+(cd "$work/src-$newer" && go build -ldflags="-X main.versionNumber=0.160.0" -o "$work/built/fakebin/codex" ./e2e/fakecodex)
+printf '#!/bin/sh\necho "${FAKE_CLAUDE_VERSION:-2.1.312} (Claude Code)"\n' >"$work/built/fakebin/claude"
 chmod 755 "$work/built/fakebin/claude"
 
 run=(env ABOARD_E2E_BUILT="$work/built" ABOARD_UPGRADE_FROM="$work/older/aboard"

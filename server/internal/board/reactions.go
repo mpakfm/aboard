@@ -53,7 +53,7 @@ func (s *Service) React(ctx context.Context, p Principal, messageID, name string
 		if err != nil {
 			return err
 		}
-		if err := requireActive(b); err != nil {
+		if err := requireContentWrite(b, me); err != nil {
 			return err
 		}
 		if add && m.Deleted {
@@ -140,8 +140,20 @@ func (s *Service) annotate(tx ReadTx, b Board, me Member, msgs []Message) error 
 		return err
 	}
 	ids := make([]string, 0, len(msgs))
+	var requests []string
 	for _, m := range msgs {
 		ids = append(ids, m.ID)
+		if m.hasReplyReminder(me) {
+			requests = append(requests, m.ID)
+		}
+	}
+	var dismissed map[string]bool
+	if len(requests) > 0 {
+		var err error
+		dismissed, err = tx.DismissedReplies(me.ID, requests)
+		if err != nil {
+			return err
+		}
 	}
 	byMessage, err := tx.Reactions(ids)
 	if err != nil {
@@ -152,6 +164,9 @@ func (s *Service) annotate(tx ReadTx, b Board, me Member, msgs []Message) error 
 			return err
 		}
 		msgs[i].Reactions = countReactions(byMessage[msgs[i].ID], me)
+		if msgs[i].hasReplyReminder(me) {
+			msgs[i].ReplyDismissed = ptr(dismissed[msgs[i].ID])
+		}
 		projectPrivate(&msgs[i], me)
 	}
 	return nil
@@ -175,7 +190,7 @@ func countReactions(rs []Reaction, me Member) []ReactionCount {
 	return out
 }
 
-// messageTarget identifies the message changed by a reaction or deletion.
+// messageTarget identifies the message changed by a reaction, pin change or deletion.
 func messageTarget(e events.Event) (string, error) {
 	var d struct {
 		MessageID string `json:"message_id"`

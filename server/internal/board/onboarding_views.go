@@ -146,7 +146,11 @@ func (s *Service) validServerInviteRecord(tx ReadTx, inv ServerInvite) (ServerIn
 		return inv, issuer, inviteInvalid()
 	}
 	if inv.IssuingAgentID != "" {
-		if _, err := s.frozenAgent(tx, Approval{AgentID: inv.IssuingAgentID, ParentKeyID: inv.ParentKeyID, PersonID: inv.CreatedBy}); err != nil {
+		p, err := s.frozenAgent(tx, Approval{AgentID: inv.IssuingAgentID, ParentKeyID: inv.ParentKeyID, PersonID: inv.CreatedBy})
+		if err != nil {
+			return inv, issuer, inviteInvalid()
+		}
+		if err := requireAdminChannelWrite(tx, *p.Agent, AdminAction{Invite: &InvitePeopleInput{Boards: inv.Boards}}); err != nil {
 			return inv, issuer, inviteInvalid()
 		}
 	}

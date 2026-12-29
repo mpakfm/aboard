@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { ApiError, type Board, type DeliveryWarning, type MidturnPolicy, type Member, type MemberRef, type Message, type Task, addedBy, isArchived, setDelivery } from "./api";
 import { AgentMark } from "./agent-mark";
 import { AgentDescription } from "./agent-description";
+import { ReconnectAgent } from "./agent-reconnect";
 import { RenameAgent } from "./agent-rename";
 import { RemoveAgent, RemovedAgents } from "./agent-removal";
 import { attentionCount } from "./asks";
@@ -36,6 +37,7 @@ import type { RecordCheck } from "./use-board";
 import { LineText, StatusDot } from "./status";
 import { TaskChips, useAgentTasks, useStatus } from "./task-ui";
 import { appliedMode, boardLabel, charterBlocks, count, harnessName, relativeTime, rules } from "./words";
+import { ChannelControl } from "./channel";
 import { VisibilityControl } from "./visibility";
 import { newerFirst } from "./time";
 
@@ -295,6 +297,7 @@ export function BoardPanel({ board, members, record, me, meId, canInvite, from, 
         <Section id="board-details" title="Details" reveal={reveal}>
           <div className="flex flex-col gap-3">
             <Details board={board} agents={agents.length} people={people.length} record={record} />
+            <ChannelControl key={board.id + ":" + (board.channel ? board.channel.publisher_id ?? "on" : "off") + ":" + !!board.can_set_channel} board={board} agents={agents} onChanged={onLifecycle} />
             <VisibilityControl board={board} owner={people.some((p) => p.name === me && p.access === "admin")} onChanged={onLifecycle} />
             <LifecycleActions board={board} onChanged={onLifecycle} />
           </div>
@@ -534,9 +537,15 @@ function AgentItem({
   useEffect(() => {
     if (!open) return;
     const layer = (el: Element | null) => !!el?.closest('[role="menu"], [role="alertdialog"], [data-radix-popper-content-wrapper]');
-    const away = (e: PointerEvent) => {
+    const away = (e: MouseEvent) => {
       const target = e.target as Element;
       if (item.current?.contains(target) || layer(target)) return;
+      // Collapsing a card moves the next row. Let that row receive its
+      // click at the original position before closing this card.
+      // Menus can redirect the following click to the document body.
+      // Only another agent row should defer its outside press to click.
+      const row = target.closest(".agent-row");
+      if (e.type === "pointerdown" ? row : !row) return;
       setOpen(false);
     };
     // A menu that closed on this Escape has already handled it (and marked it), so one
@@ -547,9 +556,11 @@ function AgentItem({
       trigger.current?.focus();
     };
     document.addEventListener("pointerdown", away);
+    document.addEventListener("click", away);
     document.addEventListener("keydown", esc);
     return () => {
       document.removeEventListener("pointerdown", away);
+      document.removeEventListener("click", away);
       document.removeEventListener("keydown", esc);
     };
   }, [open]);
@@ -579,7 +590,9 @@ function AgentItem({
       </button>
       <LineText line={agent.line} late={agent.state === "late"} className="-mt-1 pb-1 pl-7" />
       {agent.presence === "waiting" && <p className="text-meta">Its session is waiting for a person, such as at a permission prompt.</p>}
-      {agent.delivery_warning && <DeliveryWarningLine reason={agent.delivery_warning} mine={mine} />}
+      {(agent.delivery_warning === "codex_no_daemon" || agent.delivery_warning === "codex_no_daemon_orca") && (
+        <DeliveryWarningLine reason={agent.delivery_warning} mine={mine} />
+      )}
       {tasks && (
         <p className="agent-tasks flex flex-wrap items-baseline gap-1 pb-2.5 pl-7">
           {tasks.length > 0 ? <TaskChips tags={tasks.map((t) => ({ id: t.id, ref: t.ref, how: "given" }))} /> : <span className="text-meta text-muted">on no task</span>}
@@ -597,6 +610,7 @@ function AgentItem({
           </p>
           <AgentDescription agent={agent} />
           <AgentDetails agent={agent} board={board} mine={mine} roleCharter={roleCharter} showOwner={showOwner} />
+          {mine && !archived && board && <ReconnectAgent board={board} agent={agent} />}
           {mine && !archived && board && <RenameAgent board={board} agent={agent} refresh={onRemoved} />}
           {agent.can_remove === true && board && <RemoveAgent board={board} agent={agent} onRemoved={onRemoved} />}
           <div className="flex flex-col gap-1 border-t border-rule pt-2 text-meta">
@@ -683,6 +697,7 @@ export function AgentDetails({
   const held = agent.delivery_mode ?? null;
   const applied = agent.delivery ? appliedMode(agent.delivery) : null;
   const mode = held ?? applied;
+  const deliveryUnconfirmed = mode !== "off" && (presence === "no_session" || !applied || Boolean(agent.delivery_warning));
   const midturn = useMidturn();
   const mid = mine && midturn.view ? effectiveMidturn(midturn.view, agent.id) : null;
   return (
@@ -717,24 +732,22 @@ export function AgentDetails({
           <dd>{harnessName(agent.harness)}</dd>
         </>
       )}
-      {mode && (
+      {(mode || deliveryUnconfirmed) && (
         <>
-          <dt className={label}>Delivery</dt>
+          <dt className={label}>Delivery mode</dt>
           <dd className="delivery">
             {mine && held && board ? (
               <DeliveryMenu board={board} agent={agent.name} mode={held} />
-            ) : (
+            ) : mode && (
               <span className="delivery-mode" title={modeRules[mode]}>
                 {mode}
               </span>
             )}
-            {held && applied && applied !== held && presence !== "no_session" && (
-              <p
-                className="delivery-applied mt-1 text-meta text-muted"
-                title="A delivery daemon from an older aboard keeps the mode on its own machine."
-              >
-                Its delivery daemon still applies {applied}.
-              </p>
+            {held && applied && applied !== held && (
+              <p className="delivery-applied mt-1 text-meta text-muted">Last reported delivery mode was {applied}.</p>
+            )}
+            {deliveryUnconfirmed && (
+              <p className="mt-1 text-meta text-muted">Automatic delivery unconfirmed.</p>
             )}
           </dd>
         </>
@@ -748,7 +761,7 @@ export function AgentDetails({
         </>
       )}
     </dl>
-    {mine && <AgentLocation agent={agent} board={board} />}
+    {mine && <AgentLocation agent={agent} />}
     </>
   );
 }
@@ -844,7 +857,7 @@ function DeliveryMenu({ board, agent, mode }: { board: string; agent: string; mo
           />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="delivery-modes w-[22rem] max-w-[calc(100vw-2rem)]">
-          <DropdownMenuLabel>When messages wake {agent}</DropdownMenuLabel>
+          <DropdownMenuLabel>Delivery mode for {agent}</DropdownMenuLabel>
           <p className="px-3 pb-1 text-meta text-muted">Each mode with the rule {agent} is told.</p>
           <DropdownMenuRadioGroup value={current} onValueChange={pick}>
             {settableModes.map((m) => (

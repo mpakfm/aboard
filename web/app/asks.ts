@@ -28,7 +28,7 @@ export function worthALook(facts: BoardFacts[], me: string, now: number): Notice
       if (owner?.presence !== "no_session" || !owner.presence_since) continue;
       const minutes = Math.floor((now - Date.parse(owner.presence_since)) / 60_000);
       if (minutes < 30) continue;
-      notices.push({ id: `${board.id}:${task.id}:disconnected`, board: board.name, title: board.title ?? board.name, who: owner.name, task: task.ref, text: `${task.ref}'s owner ${owner.name} has been disconnected for ${minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`}`, detail: task.title });
+      notices.push({ id: `${board.id}:${task.id}:disconnected`, board: board.name, title: board.title ?? board.name, who: owner.name, task: task.ref, text: `${task.ref}'s owner ${owner.name} has had unknown session status for ${minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`}`, detail: task.title });
     }
   }
   return notices;
@@ -38,10 +38,15 @@ export function orderedAsks(asks: Message[]): Message[] {
   return [...asks].filter((m) => m.ask?.state === "open").sort((a, b) => Number(b.ask!.blocking) - Number(a.ask!.blocking) || newerFirst(a.at, b.at) || (a.board === b.board ? b.seq - a.seq : b.id.localeCompare(a.id)));
 }
 
-// expects_reply records what the author asked for at posting time. A withdrawal
-// or a decision changes the ask state even without a loaded reply by the reader.
+// An open ask keeps its own prompt. Its decisions and private follow-ups
+// never create ordinary reminders, even if the author set expects_reply.
 export function asksForReply(m: Message): boolean {
-  return m.expects_reply && (!m.ask || m.ask.state === "open");
+  if (!m.expects_reply || m.reply_dismissed || m.deleted || m.answer) return false;
+  return m.ask ? m.ask.state === "open" : !m.private_ask;
+}
+
+export function canDismissReply(m: Message): boolean {
+  return m.reply_dismissed === false && !m.ask && asksForReply(m);
 }
 
 export function askCount(board: Board): number {

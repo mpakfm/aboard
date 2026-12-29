@@ -416,11 +416,10 @@ async function openPreview(page: Page, name: string) {
   return { panel, frame: page.frameLocator(`iframe[title="Preview of ${name}, v1"]`) };
 }
 
-// previewFrame is the preview's frame object, to read where it is.
-function previewFrame(page: Page) {
-  const frame = page.frames().find((f) => f !== page.mainFrame());
-  if (!frame) throw new Error("no preview frame");
-  return frame;
+// Chromium can leave Playwright's frame URL empty for a sandboxed srcdoc.
+// Check the actual document in the named preview, including its current location.
+async function expectSrcdoc(body: Locator) {
+  expect(await body.evaluate(() => [document.URL, location.href])).toEqual(["about:srcdoc", "about:srcdoc"]);
 }
 
 test("an HTML file previews in a sandbox that runs no script, follows no link and makes no request", async ({ page }) => {
@@ -467,7 +466,7 @@ test("an HTML file previews in a sandbox that runs no script, follows no link an
   await frame.locator("#svg text").click();
   // Let anything that slipped through arrive, then check that nothing did.
   await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
-  expect(previewFrame(page).url()).toBe("about:srcdoc");
+  await expectSrcdoc(frame.locator("body"));
   await expect(frame.locator("#state")).toHaveText("static");
   expect(page.url()).toBe(here);
   expect(page.context().pages()).toHaveLength(1);
@@ -480,7 +479,7 @@ test("an HTML file previews in a sandbox that runs no script, follows no link an
   const later = await openPreview(page, "refresh-later.html");
   await expect(later.frame.getByText("Refresh later")).toBeVisible();
   await page.evaluate(() => new Promise((done) => setTimeout(done, 1500)));
-  expect(previewFrame(page).url()).toBe("about:srcdoc");
+  await expectSrcdoc(later.frame.locator("body"));
 
   expect(requests).toEqual([]);
   expect(outside.hits).toEqual([]);

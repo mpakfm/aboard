@@ -147,6 +147,7 @@ type BrowserLogin struct {
 
 // Board is a board's current state.
 type Board struct {
+	Channel    *Channel
 	TaskPrefix *string
 	TasksOpen  int64
 	ID         string
@@ -339,7 +340,9 @@ type Message struct {
 	LastReplyAt  *string
 	Urgent       bool
 	ExpectsReply bool
-	Redactions   []Redaction
+	// ReplyDismissed is set only for the reader's ordinary reply requests.
+	ReplyDismissed *bool
+	Redactions     []Redaction
 	// Recipients are the member ids the message was addressed to when it was posted, in
 	// the order it named them; nil for a message to all or a legacy message whose
 	// recipients were not recorded. To distinguishes those cases.

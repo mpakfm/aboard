@@ -178,7 +178,7 @@ func TestAModeKeptOnThisMachineIsNamedByDoctor(t *testing.T) {
 	if field(t, status, "delivery") != "off" || field(t, status, "delivery_unconfirmed") != true {
 		t.Fatalf("status with the server down: %v", status)
 	}
-	if text := e.run("status", "--as", "writer").stdout; !strings.Contains(text, "delivery off (kept on this machine; the server couldn't be reached)") {
+	if text := e.run("status", "--as", "writer").stdout; !strings.Contains(text, "delivery mode off (kept on this machine; the server couldn't be reached)") {
 		t.Fatalf("status text with the server down:\n%s", text)
 	}
 	checks = kept()

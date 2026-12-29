@@ -2,7 +2,7 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parent
-HEAD = 'e.head(t.board,t.seq)'
+HEAD = 'e.head(t.board,t.seq,t.board_id)'
 EVENT = ';window.dispatchEvent(new CustomEvent("ab:head",{detail:{board:t.board,seq:t.seq}}))'
 
 

@@ -118,7 +118,7 @@ func (o *optionalValue) IsBoolFlag() bool { return true }
 
 func agentSelectionFlags(name string) bool {
 	switch name {
-	case "say", "read", "inbox", "status", "audit", "react", "ask", "task", "file", "brief", "board", "leave", "agent", "agents", "boards", "delivery", "delivery midturn", "allowance", "approvals", "resume":
+	case "say", "read", "search", "pins", "pin", "unpin", "inbox", "status", "audit", "react", "ask", "task", "file", "brief", "board", "leave", "agent", "agents", "boards", "delivery", "delivery midturn", "allowance", "approvals", "resume":
 		return true
 	default:
 		return false

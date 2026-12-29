@@ -60,7 +60,7 @@ func TestABoardsPeopleFromTheCLI(t *testing.T) {
 
 	people := maya.run("board", "people", "--json").json(t)
 	matchesCLISpec(t, "BoardPeopleOutput", people)
-	expectLines(t, maya.run("board", "people"), board+" · private · 2 people", "  maya (owner)", "  sam", "    @member · disconnected")
+	expectLines(t, maya.run("board", "people"), board+" · private · 2 people", "  maya (owner)", "  sam", "    @member · session status unknown")
 
 	added := sam.run("board", "add", "kim", "--json").json(t)
 	matchesCLISpec(t, "BoardAddOutput", added)
@@ -128,7 +128,7 @@ func TestABoardsPeopleFromTheCLI(t *testing.T) {
 	}
 	left := maya.run("board", "leave", "--json").json(t)
 	matchesCLISpec(t, "BoardLeaveOutput", left)
-	expectLines(t, sam.run("board", "people"), board+" · private · 1 person", "  sam (owner)", "    @member-2 · disconnected")
+	expectLines(t, sam.run("board", "people"), board+" · private · 1 person", "  sam (owner)", "    @member-2 · session status unknown")
 	sam.run("audit", "verify")
 }
 
@@ -191,7 +191,7 @@ func TestUpgradeMakesExistingBoardsOpenAndOwned(t *testing.T) {
 	if status != http.StatusOK || v["visibility"] != "open" || v["on_board"] != true {
 		t.Fatalf("the board after the upgrade: %d %v", status, v)
 	}
-	expectLines(t, e.run("board", "people", "--server", "local", "--board", "writer-reviewer"), "writer-reviewer · open · 1 person", "  alex (owner)", "    @writer · disconnected", "    @reviewer · disconnected")
+	expectLines(t, e.run("board", "people", "--server", "local", "--board", "writer-reviewer"), "writer-reviewer · open · 1 person", "  alex (owner)", "    @writer · session status unknown", "    @reviewer · session status unknown")
 	e.run("audit", "verify", "--server", "local", "--board", "writer-reviewer")
 }
 

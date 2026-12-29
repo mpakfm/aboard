@@ -398,6 +398,9 @@ func (s *Service) requestAdminTx(ctx context.Context, tx Tx, p Principal, action
 			if _, err = s.frozenAgent(tx, existing); err != nil {
 				return AdminActionResult{}, err
 			}
+			if err := requireAdminChannelWrite(tx, m, action); err != nil {
+				return AdminActionResult{}, err
+			}
 			if existing.Execution != nil && existing.Execution.Authorization.Via == "allowance" && !slices.Contains(allowance.Categories, actionCategory(action)) {
 				return AdminActionResult{}, apierr.New(http.StatusForbidden, "forbidden", "The allowance no longer permits this action.", "Ask the person to review their allowance.")
 			}
@@ -408,6 +411,9 @@ func (s *Service) requestAdminTx(ctx context.Context, tx Tx, p Principal, action
 		}
 	}
 	if err := s.validateAdmin(tx, owner, action); err != nil {
+		return AdminActionResult{}, err
+	}
+	if err := requireAdminChannelWrite(tx, m, action); err != nil {
 		return AdminActionResult{}, err
 	}
 	now := s.clk.Now()

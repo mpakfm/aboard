@@ -130,7 +130,7 @@ type agentPruneOutput struct {
 
 func runAgentPrune(ctx context.Context, a *app, args []string) error {
 	fs := a.flags("agent")
-	age := fs.String("disconnected-for", "7d", "how long an agent must have been disconnected, such as 7d, 2w or 36h; at least 1h")
+	age := fs.String("disconnected-for", "7d", "minimum time without a confirmed open session, such as 7d, 2w or 36h; at least 1h")
 	all := fs.Bool("all", false, "server admins: every agent on the server, not only yours")
 	dry := fs.Bool("dry-run", false, "list the agents, and remove nothing")
 	yes := fs.Bool("yes", false, "remove them without asking")
@@ -181,16 +181,16 @@ func runAgentPrune(ctx context.Context, a *app, args []string) error {
 		if *all {
 			none = "No agent on " + srv.URL + " has"
 		}
-		a.emit(out, fmt.Sprintf("%s been disconnected for at least %s.\n", none, daysText(d)))
+		a.emit(out, fmt.Sprintf("%s had unknown session status for at least %s.\n", none, daysText(d)))
 		return nil
 	}
-	listing := fmt.Sprintf("These agents %shave been disconnected for at least %s:\n%s", whose, daysText(d), pruneTable(preview.Agents, *all))
+	listing := fmt.Sprintf("These agents %shave had unknown session status for at least %s:\n%s", whose, daysText(d), pruneTable(preview.Agents, *all))
 	if *dry {
 		a.emit(out, listing)
 		return nil
 	}
 	if !*yes {
-		what := fmt.Sprintf("Pruning removes %s disconnected for at least %s: %s.", counted(len(preview.Agents), "agent"), daysText(d), pruneNames(preview.Agents))
+		what := fmt.Sprintf("Pruning removes %s with unknown session status for at least %s: %s.", counted(len(preview.Agents), "agent"), daysText(d), pruneNames(preview.Agents))
 		if !a.interactive() {
 			return newError("confirmation_required", what+" It needs a yes first.",
 				"Run "+command+" --yes to remove them, or --dry-run to only list them.")

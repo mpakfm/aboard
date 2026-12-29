@@ -196,7 +196,7 @@ test("the board view shows the room live, posts as the person and verifies the r
   await expect(nav).not.toContainText("Rules Aboard enforces");
 
   // The right panel is this board, headed by its title, in sections: agents, charter,
-  // rules and details. An agent with no session reads "disconnected", here and in the
+  // rules and details. Without a current session report, the status is unknown here and in the
   // "Now:" line.
   const crew = page.getByRole("complementary", { name: "Docs review" });
   for (const section of ["Agents", "Charter", "Rules Aboard enforces", "Details"]) {
@@ -204,8 +204,8 @@ test("the board view shows the room live, posts as the person and verifies the r
   }
   await expect(crew.getByRole("button", { name: "Add an agent" })).toBeVisible();
   await expect(crew.locator('[data-agent="writer"]')).toBeVisible();
-  await expect(crew.locator('[data-agent="reviewer"]')).toContainText("disconnected");
-  await expect(page.locator(".now")).toContainText("2 agents disconnected");
+  await expect(crew.locator('[data-agent="reviewer"]')).toContainText("session status unknown");
+  await expect(page.locator(".now")).toContainText("2 agents with unknown session status");
   await expect(crew.locator(".board-facts")).toContainText("writer-reviewer");
   await expect(crew.locator(".board-facts")).toContainText("Starter policy");
 
@@ -270,6 +270,13 @@ test("the board view shows the room live, posts as the person and verifies the r
   await expect(page.locator(".message", { hasText: "Second thought" })).not.toHaveAttribute("data-grouped", "true");
   await expect(page.locator(".message", { hasText: "And the glossary link" })).toHaveAttribute("data-grouped", "true");
   await expect(page.locator(".message", { hasText: "Agreed, I'll sketch one." })).not.toHaveAttribute("data-grouped", "true");
+
+  for (const body of ["Second thought", "And the glossary link"]) {
+    const row = page.locator(".message", { hasText: body });
+    await expect(row.locator(".message-seq")).toHaveText("#" + await row.getAttribute("data-seq"));
+    await expect(row.locator(".message-stamp time")).toHaveText(/^\d{2}:\d{2}$/);
+    await expect(row.locator(".message-stamp time")).toHaveAttribute("datetime", /T/);
+  }
 
   // Clicking a member in Who's here filters the timeline to them; the chip removes it.
   const writerSays = page.locator(".message", { hasText: "Draft is in notes.md." });
@@ -605,6 +612,8 @@ test("replies form threads that open in place, remember how they were left and s
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(thread.locator(".reply .body")).toHaveText(["The jitter range is too narrow.", "Fair, switching to full jitter."]);
+  await expect(thread.locator(".reply .message-seq").first()).toHaveText("#" + first.seq);
+  await expect(thread.locator(".reply .message-stamp time").first()).toHaveText(/^\d{2}:\d{2}$/);
   await page.reload();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await toggle.click();
@@ -1583,10 +1592,10 @@ test("each agent shows its delivery mode and its mid-turn setting, and its perso
   await page.reload();
   const mark = page.locator(".message", { hasText: "Urgent: check the intro." }).locator(".receipt-mark");
   await expect(mark).toHaveText(`@${kimAgent} · Queued`);
-  await expect(mark).toHaveAttribute("aria-label", new RegExp(`${kimAgent}: queued, arrives at the end of its turn`));
+  await expect(mark).toHaveAttribute("aria-label", new RegExp(`${kimAgent}: queued for turn end`));
 });
 
-test("an own agent shows where it ran and copies the commands to resume it; other people's agents show nothing", async ({ page, context }) => {
+test("an own agent shows where it ran and copies the command to reopen it; other people's agents show nothing", async ({ page, context }) => {
   const sharedEnv = env;
   const locationHome = mkdtempSync(join(tmpdir(), "aboard-web-location-"));
   env = { ...sharedEnv, HOME: locationHome, XDG_CONFIG_HOME: join(locationHome, ".config"), XDG_DATA_HOME: join(locationHome, ".local", "share"), XDG_STATE_HOME: join(locationHome, ".local", "state"), ABOARD_LOCAL_ADDR: `127.0.0.1:${await freePort()}` };
@@ -1634,8 +1643,6 @@ test("an own agent shows where it ran and copies the commands to resume it; othe
 
     await where.getByRole("button", { name: "Reopen that conversation" }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("cd '/work/it'\\''s a project' && claude --resume 5f1c2d3e-aaaa-bbbb-cccc-1234567890ab");
-    await where.getByRole("button", { name: "Pick it up on laptop" }).click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`aboard resume writer --board ${board} --server http://${env.ABOARD_LOCAL_ADDR}`);
 
     // An agent with no reported location says so, and offers no commands.
     reported = false;
@@ -1643,7 +1650,6 @@ test("an own agent shows where it ran and copies the commands to resume it; othe
     const unreported = await details("writer");
     await expect(unreported.locator(".agent-location")).toContainText("No session reported yet.");
     await expect(unreported.getByRole("button", { name: "Reopen that conversation" })).toHaveCount(0);
-    await expect(unreported.getByRole("button", { name: /^Pick it up/ })).toHaveCount(0);
 
     // Another person's agent never shows the section.
     await unreported.locator(".agent-row").click();
@@ -1920,7 +1926,7 @@ test("a board_unavailable hint for a board never seen, or for another board stil
   }
 });
 
-test("a board_unavailable hint whose fresh read fails for a while keeps the board shown", async ({ page }) => {
+test("a board_unavailable hint hides stale data until a fresh read succeeds", async ({ page }) => {
   const flaky = await newBoard("Flaky read");
   const board = flaky.name;
   await api(ownerKey(), "POST", `/v1/boards/${board}/messages`, { body: "Finished the plan", to: ["all"] });
@@ -1943,6 +1949,7 @@ test("a board_unavailable hint whose fresh read fails for a while keeps the boar
     });
     await stream.hint(flaky.id);
     await expect.poll(() => failed).toBeGreaterThan(0);
+    await expect(page.getByText("Finished the plan", { exact: true })).toBeHidden();
     await page.unroute(`**/v1/boards/${board}`);
     await expect(page.getByRole("region", { name: "Board unavailable" })).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Flaky read");
@@ -2090,11 +2097,13 @@ test("a board gone from a fresh list leaves the board view, and the others keep 
   await expect(keepLink.locator(".unread-count")).toHaveCount(0);
   await api(ownerKey(), "POST", `/v1/boards/${gone.name}/archive`, {});
   await api(ownerKey(), "POST", `/v1/boards/${gone.name}/delete`, {});
-  // The board view reads lists one at a time: the old one first, then a fresh one
-  // without the deleted board.
+  // Keep the first snapshot pending until the deletion hint has invalidated
+  // it. Otherwise the archive alone can legitimately start a second read
+  // before the deletion arrives and requires a third.
+  await expect(goneLink).toHaveCount(0);
+  await expect.poll(lists.count).toBe(2);
   await lists.release(0);
   await expect(keepLink.locator(".unread-count")).toHaveCount(0);
-  await expect.poll(lists.count).toBe(2);
   await lists.release(1);
   await expect(goneLink).toHaveCount(0);
   await expect(keepLink.locator(".unread-count")).toHaveCount(0);
@@ -2117,24 +2126,19 @@ test("a board gone from a fresh list leaves the board list, and an older list ca
   await api(ownerKey(), "POST", `/v1/boards/${keep.name}/ack`, { up_to: keep.seq });
   await expect(keepRow.locator(".unread")).toHaveCount(0);
   await api(ownerKey(), "POST", `/v1/boards/${gone.name}/archive`, {});
-  await expect.poll(lists.count).toBe(2);
+  // Archive is queued behind the pending list. Deletion invalidates it,
+  // so only one more list is needed, even if the old response arrives last.
   await api(ownerKey(), "POST", `/v1/boards/${gone.name}/delete`, {});
-  await expect.poll(lists.count).toBe(3);
-  // The newest list, read after the delete, arrives first; the older two after it.
-  await lists.release(2);
+  await expect.poll(lists.count).toBe(2);
+  await lists.release(1);
   await expect(goneRow).toHaveCount(0);
-  // Earlier tests may have left archived boards; the deleted one must not join them.
   const archivedNow = await archivedInList(page);
-  for (const older of [0, 1]) {
-    const shown = page.waitForResponse((r) => new URL(r.url()).pathname === "/v1/boards");
-    await lists.release(older);
-    await (await shown).finished();
-    await frames(page);
-    await expect(goneRow).toHaveCount(0);
-    expect(await archivedInList(page)).toBe(archivedNow);
-    await expect(keepRow).toBeVisible();
-    await expect(keepRow.locator(".unread")).toHaveCount(0);
-  }
+  await lists.release(0);
+  await frames(page);
+  await expect(goneRow).toHaveCount(0);
+  expect(await archivedInList(page)).toBe(archivedNow);
+  await expect(keepRow).toBeVisible();
+  await expect(keepRow.locator(".unread")).toHaveCount(0);
 });
 
 // holdEvents keeps the page's event stream connections waiting, like holdStream, and
@@ -2296,6 +2300,33 @@ test("a not-on-board read that started before a rejoin read never clears the rej
   expect(p.apply(fakeBoard(id, null))).toMatchObject({ read_up_to: undefined, unread: undefined });
 });
 
+test("direct replies appear separately from each recipient's delivery receipt", async ({ page }) => {
+  const pair = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Reply receipts", "--json"));
+  const board: string = pair.board.name;
+  aboard("join", pair.join.line);
+  const reviewer = agentToken("reviewer", board);
+  const messages = `/v1/boards/${board}/messages`;
+  const root = await api(ownerKey(), "POST", messages, { to: ["@writer", "@reviewer"], body: "Can you both check the dates?" });
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  const mark = page.locator(".message", { hasText: "Can you both check the dates?" }).locator(".receipt-mark");
+  await expect(mark).toHaveText("Pending");
+  const row = page.locator('[data-agent="reviewer"] .agent-row');
+  await expect(row).toContainText("session status unknown");
+  await row.click();
+  await expect(page.getByText("Automatic delivery unconfirmed.")).toBeVisible();
+
+  const answer = await api(reviewer, "POST", messages, { body: "The second date is correct.", reply_to: root.id, to: ["@alex"] });
+  await expect(mark).toHaveText("Pending · 1 of 2 replied");
+  await expect(mark).toHaveAttribute("aria-label", new RegExp(`reviewer: awaiting receipt, session status unknown · replied in #${answer.seq}`));
+  await hoverUntil(page, mark, async () => {
+    await expect(page.locator(".receipt-list")).toContainText(`reviewer: awaiting receipt, session status unknown · replied in #${answer.seq}`);
+    await expect(page.locator(".receipt-list")).toContainText("writer: awaiting receipt, session status unknown");
+  });
+  aboard("inbox", "--as", "reviewer", "--board", board);
+  await expect(mark).toHaveText("1 of 2 · 1 of 2 replied");
+  await expect(mark).toHaveAttribute("aria-label", new RegExp(`reviewer: received · replied in #${answer.seq}`));
+});
+
 test("an agent's reply to the person opens its thread, so the person reads it and its receipt says so", async ({ page }) => {
   const pair = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Replies to me", "--json"));
   const board: string = pair.board.name;
@@ -2346,7 +2377,7 @@ test("a message to a person is never pending, and a mixed one is pending for its
   await expect(mark("Mixed note for you both.")).toHaveText("@reviewer · Pending");
   await hoverUntil(page, mark("Mixed note for you both."), async () => {
     await expect(page.locator(".receipt-list")).toContainText(/alex: (unread|read)/, { timeout: 2000 });
-    await expect(page.locator(".receipt-list")).toContainText("reviewer: pending", { timeout: 2000 });
+    await expect(page.locator(".receipt-list")).toContainText("reviewer: awaiting receipt, session status unknown", { timeout: 2000 });
   });
   await page.mouse.move(0, 0);
   aboard("inbox", "--as", "reviewer", "--board", board);
@@ -2653,7 +2684,7 @@ test("task cards and the task panel show who is on each task, and Tell the team 
   const onIt = detail.locator(".on-it");
   await expect(onIt.locator('[data-on-task="claude"] [data-harness="claude-code"]')).toBeVisible();
   await expect(onIt.locator('[data-on-task="claude"]')).toContainText("Claude Code");
-  await expect(onIt.locator('[data-on-task="codex"]')).toContainText(/working|idle|disconnected/);
+  await expect(onIt.locator('[data-on-task="codex"]')).toContainText(/working|idle|session status unknown/);
   await capture("task-panel");
 
   // Hold fills in an ordinary message to the agents on the task, which can be edited;
@@ -3001,6 +3032,65 @@ async function useOverlay(page: Page) {
   return locale;
 }
 
+test("agent reconnect guidance stays with the owner and never changes the seat", async ({ page, context }) => {
+  const { name: board } = await newBoard("Reconnect guidance");
+  const owner = ownerKey();
+  const peer = await person("reconnect-peer");
+  await api(owner, "POST", `/v1/boards/${board}/people`, { handle: "reconnect-peer" });
+  for (const [key, name, harness] of [
+    [owner, "own-codex", "codex"],
+    [owner, "own-dsh", "dsh"],
+    [peer, "peer-codex", "codex"],
+  ]) {
+    const joined = await api(key, "POST", "/v1/join", { board, role: "member", name, harness });
+    if (harness === "dsh") {
+      await api(joined.token as string, "PUT", "/v1/me/location", { harness, session_id: "dsh:original", folder: "/synthetic/profile" });
+    }
+  }
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base() });
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  const ru = await useOverlay(page) === "ru";
+  const label = ru ? "Переподключить агента" : "Reconnect agent";
+  const dialog = page.getByRole("alertdialog", { name: label });
+  const panels = page.getByRole("complementary", { name: "Reconnect guidance" });
+  const mutations: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/v1/") && request.method() !== "GET") {
+      mutations.push(request.method() + " " + new URL(request.url()).pathname);
+    }
+  });
+  const show = async (agent: string) => {
+    const row = panels.locator(`[data-agent="${agent}"]`);
+    await row.locator(".agent-row").click();
+    await expect(row.locator(".agent-row")).toHaveAttribute("aria-expanded", "true");
+    return row.getByRole("button", { name: label, exact: true });
+  };
+
+  await (await show("own-codex")).click();
+  await expect(dialog).toContainText(ru ? "на том же устройстве" : "on the same device");
+  await expect(dialog).toContainText(ru ? "локальную привязку" : "local binding");
+  await expect(dialog).toContainText("aboard status");
+  await expect(dialog).toContainText(ru ? "не повторяйте join" : "do not repeat join");
+  const command = `aboard resume own-codex --server "${base()}" --board ${board}`;
+  await expect(dialog.locator("code")).toHaveText(command);
+  await dialog.getByRole("button", { name: ru ? "Скопировать команду" : "Copy command", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  const dsh = panels.locator('[data-agent="own-dsh"]');
+  const dshReconnect = await show("own-dsh");
+  await expect(dsh.locator(".loc-harness")).toHaveText("dsh");
+  await expect(dsh.getByRole("button", { name: /^Pick it up/ })).toHaveCount(0);
+  await dshReconnect.click();
+  await expect(dialog).toContainText(ru ? "в той же панели DSH" : "in the original DSH panel");
+  await expect(dialog.locator("code")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await expect(await show("peer-codex")).toHaveCount(0);
+  expect(mutations).toEqual([]);
+});
+
 test("an owner renames a live agent on one board and the session stays usable", async ({ page }) => {
   const pair = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Rename check", "--json"));
   aboard("join", pair.join.line);
@@ -3179,6 +3269,14 @@ test("withdrawing an ask clears exactly one pending action without a person post
     await closed(row, first.id, reason);
     // The second withdrawal reason is an unread thread reply until opened.
     await closed(other, second.id, "No longer needed");
+    // Open threads can exceed the remaining height of the timeline.
+    // Present all four rows instead of relying on the initial scroll position.
+    const messages = page.locator(".message[data-seq]");
+    await expect(messages).toHaveCount(4);
+    for (const message of await messages.all()) {
+      await message.scrollIntoViewIfNeeded();
+      await frames(page);
+    }
     await counts(0);
     await expect(page.locator(".message div.bg-attention, .now button.bg-attention")).toHaveCount(0);
     await expect(page).toHaveTitle("(1) aboard");
@@ -3345,4 +3443,154 @@ test("push opens an older folded reply and reads only that row across tabs", asy
   await expect(target).toBeInViewport();
   expect(unreadOn(board)).toBe(54);
   await app.close();
+});
+
+test("dismiss my group question after a colleague answers without affecting other reminders", async ({ page }) => {
+  const b = await newBoard("Question check");
+  const path = "/v1/boards/" + b.name;
+  const author = ownerKey();
+  const me = await person("reader-one");
+  const peer = await person("reader-two");
+  for (const handle of ["reader-one", "reader-two"]) await api(author, "POST", path + "/people", { handle });
+  const ask = (body: string) => api(author, "POST", path + "/messages", {
+    body, expects_reply: true, to: ["@reader-one", "@reader-two"],
+  });
+  const first = await ask("Who has reviewed this?");
+  await api(peer, "POST", path + "/messages", { body: "Already reviewed.", reply_to: first.id });
+  const next = await ask("Can someone send the notes?");
+  await api(me, "POST", path + "/ack", { up_to: next.seq });
+  await page.goto(base() + "/");
+  await page.getByLabel("Access key").fill(me);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^You are reader-one/ })).toBeVisible();
+  await page.goto(base() + "/?board=" + b.name);
+  const ru = await useOverlay(page) === "ru";
+  const label = ru ? "Снять у меня" : "Dismiss for me";
+  const row = page.locator(`.message[data-id="${first.id}"]`);
+  const second = page.locator(`.message[data-id="${next.id}"]`);
+  const count = async (n: number) => {
+    await expect(page).toHaveTitle(n ? `(${n}) aboard` : "aboard");
+    for (const icon of [page.locator(".inbox-count"), page.locator(".needs-reply-count [aria-hidden]")]) {
+      if (n) await expect(icon).toHaveText(String(n));
+      else await expect(icon).toHaveCount(0);
+    }
+  };
+  await count(2);
+  await expect(page.locator(".now")).toContainText(ru ? "2 вопроса без вашего ответа" : "2 questions waiting for your reply");
+  await expect(row).toContainText(ru ? "reader-two · есть ответ" : "reader-two replied");
+  await row.getByRole("button", { name: label }).click();
+  await count(1);
+  await expect(row.locator(".bg-attention")).toHaveCount(0);
+  await expect(page.locator(".now")).toContainText(ru ? "alex ждёт вашего ответа" : "alex asked you a question");
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect(second.getByRole("button", { name: label })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await second.getByRole("button", { name: label }).click();
+  await expect(second.locator(".bg-attention")).toHaveCount(0);
+  await expect(second).not.toContainText(ru ? "Ждёт ответа" : "Asks for a reply");
+  await expect(second.locator(".reply-button")).toHaveCount(1);
+  await expect(row.locator(".answered")).toContainText("reader-two");
+  await expect(page).toHaveTitle("aboard");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await count(0);
+  await expect(page.locator(".now")).not.toContainText(ru ? "ждёт вашего ответа" : "asked you a question");
+  expect((await api(peer, "GET", path)).needs_reply).toBe(1);
+});
+
+test("dismissing an older request inside a folded thread refreshes a second tab", async ({ page, context }) => {
+  const b = await newBoard("Older request");
+  const path = "/v1/boards/" + b.name;
+  const author = ownerKey();
+  const me = await person("reader-old");
+  await api(author, "POST", path + "/people", { handle: "reader-old" });
+  const post = (body: string, extra = {}) => api(author, "POST", path + "/messages", { to: ["@reader-old"], body, ...extra });
+  const root = await post("Original discussion");
+  const question = await post("Have we covered this?", { reply_to: root.id, expects_reply: true });
+  for (let i = 0; i < 51; i++) await post("Later note " + i);
+  await page.goto(base() + "/");
+  await page.getByLabel("Access key").fill(me);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^You are reader-old/ })).toBeVisible();
+  const second = await context.newPage();
+  const link = `${base()}/?board=${b.name}&message=${question.id}&seq=${question.seq}`;
+  for (const p of [page, second]) {
+    await p.goto(link);
+    await expect(p.getByText("Have we covered this?", { exact: true })).toBeVisible();
+    await expect(p.getByRole("button", { name: "Dismiss for me" })).toBeVisible();
+  }
+  const thread = page.locator(`[data-thread="${root.id}"]`);
+  await thread.locator(".thread-toggle").click();
+  await expect(thread).toContainText("is waiting for your reply in this thread");
+  await thread.getByRole("button", { name: "Dismiss for me" }).click();
+  for (const p of [page, second]) {
+    await expect(p.getByRole("button", { name: "Dismiss for me" })).toHaveCount(0);
+    await expect(p.locator(".now")).not.toContainText("asked you a question");
+    await expect(p.locator(".needs-reply-count")).toHaveCount(0);
+  }
+});
+
+test("channel publisher is selected by seat and the owner can disable the channel", async ({ page }) => {
+  const { name: board } = await newBoard("Publisher selection");
+  const owner = ownerKey();
+  const path = `/v1/boards/${board}`;
+  const joined = await api(owner, "POST", "/v1/join", { board, role: "member", name: "editor" });
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  const ru = await useOverlay(page) === "ru";
+  const config = page.getByRole("button", { name: ru ? "Настройки канала" : "Channel settings", exact: true });
+  const modal = page.getByRole("alertdialog");
+  const save = modal.getByRole("button", { name: ru ? "Применить" : "Apply", exact: true });
+  await config.click();
+  await modal.getByRole("checkbox").check();
+  await modal.getByRole("combobox").selectOption({ label: "@editor" });
+  await modal.getByRole("button", { name: ru ? "Отмена" : "Cancel", exact: true }).click();
+  expect((await api(owner, "GET", path)).channel).toBeUndefined();
+  await config.click();
+  await modal.getByRole("checkbox").check();
+  await modal.getByRole("combobox").selectOption({ label: "@editor" });
+  await save.click();
+  await expect(page.getByTestId("channel-publisher")).toContainText("@editor");
+  expect(joined.agent).toMatchObject({ id: expect.any(String) });
+  expect((await api(owner, "GET", path)).channel).toEqual({ publisher_id: (joined.agent as { id: string }).id });
+  await config.click();
+  await modal.getByRole("combobox").selectOption("");
+  await save.click();
+  await expect(page.getByTestId("channel-publisher")).toContainText(ru ? "Агенты могут только читать." : "read-only");
+  expect((await api(owner, "GET", path)).channel).toEqual({});
+  await config.click();
+  await modal.getByRole("checkbox").uncheck();
+  await save.click();
+  await expect(page.getByTestId("channel-publisher")).toHaveCount(0);
+  expect((await api(owner, "GET", path)).channel).toBeUndefined();
+});
+
+test("an explicit mobile reply reads its parent without acknowledging the gap above", async ({ page }) => {
+  const { name: room } = await newBoard("Reply after a gap");
+  const owner = ownerKey();
+  const pat = await person("pat");
+  const path = `/v1/boards/${room}`;
+  await api(owner, "POST", path + "/people", { handle: "pat" });
+  const a = await api(pat, "POST", path + "/messages", { body: "Skipped first message", to: ["@alex"] });
+  for (let i = 0; i < 16; ++i) {
+    await api(owner, "POST", path + "/messages", { body: "My own update " + i, to: ["all"] });
+  }
+  const b = await api(pat, "POST", path + "/messages", { body: "Answer here", to: ["@alex"], expects_reply: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLink(page, JSON.parse(aboard("open", "--board", room, "--json")).url);
+  const target = page.locator(`[data-id="${b.id}"]`);
+  await expect(target).toBeInViewport();
+  await expect(page.locator(`[data-id="${a.id}"]`)).not.toBeInViewport();
+  await target.getByRole("button", { name: "Reply", exact: true }).click();
+  await page.getByRole("combobox", { name: "Message pat" }).fill("Done");
+  const posted = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === path + "/messages");
+  await page.getByRole("button", { name: "Post", exact: true }).click();
+  expect((await posted).postDataJSON()).toMatchObject({ reply_to: b.id, read_reply_to: true });
+  const receipt = async (seq: unknown) => {
+    const result = await api(pat, "GET", path + "/messages/" + seq + "/receipts");
+    return (result.recipients as { state: string }[])[0].state;
+  };
+  await expect.poll(() => receipt(b.seq)).toBe("read");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "First unread", exact: true })).toContainText("1");
+  expect(await receipt(a.seq)).toBe("pending");
+  expect((await api(owner, "GET", path)).unread).toBe(1);
 });

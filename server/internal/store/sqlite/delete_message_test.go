@@ -20,22 +20,21 @@ func TestDeleteMessageUpgradeAndRollback(t *testing.T) {
 		}
 		return db
 	}
-	st := open()
+	old := databaseAt(t, file, 38)
 	for _, stmt := range []string{
-		"DROP TABLE message_deletions", "PRAGMA user_version = 38",
 		`INSERT INTO humans(id,name,role,created_at) VALUES ('hum_a','alex','admin','x')`,
 		`INSERT INTO boards(id,name,charter,roles_json,policy_json,head_seq,head_hash,created_at,created_by) VALUES ('brd_a','docs','','{}','{}',1,'h','x','mem_person')`,
 		`INSERT INTO members(id,board_id,name,kind,human_id,status,joined_at,cursor) VALUES ('mem_person','brd_a','alex','human','hum_a','active','x',1)`,
 		`INSERT INTO messages(id,board_id,seq,at,sender_id,to_json,body,urgent,expects_reply,redactions_json) VALUES ('m1','brd_a',1,'x','mem_person','["all"]','first',1,1,'[]')`,
 	} {
-		if _, err := st.db.ExecContext(ctx, stmt); err != nil {
+		if _, err := old.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := st.Close(); err != nil {
+	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	st = open()
+	st := open()
 	check := func(body string, deleted bool) {
 		t.Helper()
 		if err := st.Read(ctx, func(tx board.ReadTx) error {

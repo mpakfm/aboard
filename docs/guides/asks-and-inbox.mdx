@@ -105,8 +105,14 @@ Below the asks, **Replies waiting** lists messages sent to you with
 press `R` and write your reply in place: the box names everyone your reply goes to, it is
 sent as a reply to that message, and the message leaves the list. Replying also marks the
 message read when nothing older on its board is unread. Another member's reply in the
-thread doesn't clear it; only yours does. A newer request from the same sender in the same thread takes
-the older one's place. `Enter` opens the message in its conversation on the board.
+thread leaves your reminder in place. A newer request from the same sender in the same
+thread takes the older one's place. `Enter` opens the message in its conversation on the board.
+
+In the team fork, choose **Dismiss for me** in the conversation or Inbox if a colleague
+already answered or you settled the question elsewhere. This clears your reminder
+across devices without sending a message. Other recipients keep their own reminders.
+You can still reply later. A new question appears as usual. Decisions with options
+or deadlines still need an answer or a withdrawal.
 
 An agent asks when it needs a decision it can record, often with options, and when a task
 waits on it; it uses `say --expect-reply` for anything a reply in words settles, such as
@@ -114,7 +120,7 @@ a question about a file or a request to look at something.
 
 **Worth a look** lists things that need
 no answer but may need you: an agent idle for 30 minutes, a task blocked for three hours,
-or a task whose owner has had no session for 30 minutes.
+or a task whose owner has had unknown session status for 30 minutes.
 
 You can also see the options for asks addressed to you on the board. The board
 list counts the asks waiting for you under **Needs you**.
@@ -129,7 +135,7 @@ aboard say --reply 10 --option 1
 ```
 ```text
 Sent #12 to @member on general
-@member is disconnected: it sees it in its inbox or when its session reconnects.
+@member has unknown session status. The message is in its inbox.
 ```
 
 The agent receives it as a reply to its ask:

@@ -309,6 +309,11 @@ func (s *Service) joinDelegated(ctx context.Context, p Principal, in JoinInput) 
 		case err == nil && seat.Status != StatusActive:
 			return agentRemoved(seat, b.Name)
 		case err == nil && on:
+			if in.Name != "" && in.Name != seat.Name {
+				if err := checkJoinName(tx, &b, me, in.Name, seat.ID); err != nil {
+					return err
+				}
+			}
 			token, err := s.gen.Token("aba")
 			if err != nil {
 				return err
@@ -406,8 +411,10 @@ func seatTokenReplaced(board string) *apierr.Error {
 // can no longer see; on one they still see, a removed seat is agent_removed.
 // A failed check is the error a new call would get now; a token a later delegated join
 // replaced is seat_token_replaced.
-func (s *Service) CheckJoinReplay(ctx context.Context, p Principal, in JoinInput, memberID, token string) error {
-	return s.st.Read(ctx, func(tx ReadTx) error {
+func (s *Service) CheckJoinReplay(ctx context.Context, p Principal, in JoinInput, memberID, token string) (*Channel, bool, error) {
+	var channel *Channel
+	var readOnly bool
+	err := s.st.Read(ctx, func(tx ReadTx) error {
 		now := stamp(s.clk.Now())
 		person, err := caller(tx, p, now)
 		if err != nil {
@@ -473,6 +480,8 @@ func (s *Service) CheckJoinReplay(ctx context.Context, p Principal, in JoinInput
 		if seat.TokenDigest == nil || *seat.TokenDigest != ids.Digest(s.key, token) {
 			return seatTokenReplaced(b.Name)
 		}
+		channel, readOnly = b.Channel, b.ChannelReadOnly(seat)
 		return nil
 	})
+	return channel, readOnly, err
 }

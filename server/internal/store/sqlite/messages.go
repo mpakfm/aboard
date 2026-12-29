@@ -73,6 +73,9 @@ func (t *tx) DeleteMessageText(id, marker string) error {
 	return err
 }
 
+const threadTarget = ` LEFT JOIN messages tr ON tr.id = m.thread_root
+    LEFT JOIN members target ON target.id = json_extract(COALESCE(tr.ask_json,m.ask_json),'$.to')`
+
 const messageSelect = `SELECT m.id, m.board_id, m.seq, m.at, m.sender_id, m.to_json, m.body, m.reply_to,
 	m.urgent, m.expects_reply, m.redactions_json, m.mentions_json, s.name, s.kind, s.role, s.owner, s.human_id, s.harness, r.seq,
 	m.thread_root, tr.seq, rs.name, m.recipients_json,
@@ -82,8 +85,7 @@ const messageSelect = `SELECT m.id, m.board_id, m.seq, m.at, m.sender_id, m.to_j
     EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = m.id),
     EXISTS (SELECT 1 FROM messages child WHERE child.reply_to = m.id)
 	FROM messages m JOIN members s ON s.id = m.sender_id LEFT JOIN messages r ON r.id = m.reply_to
-	LEFT JOIN members rs ON rs.id = r.sender_id LEFT JOIN messages tr ON tr.id = m.thread_root
-    LEFT JOIN members target ON target.id = json_extract(COALESCE(tr.ask_json,m.ask_json),'$.to')`
+	LEFT JOIN members rs ON rs.id = r.sender_id` + threadTarget
 
 // addressedTo is a SQL condition matching messages whose targets include all, @name or
 // role:R, or owner:handle with its recorded recipient ID. Parameters are @name,
@@ -227,14 +229,23 @@ func (t *tx) CountUnread(reader board.Member, addressedOnly, mentions bool) (int
 	return n, err
 }
 
+// A private ask makes the whole thread private, including ordinary-looking
+// follow-ups. A missing target must not turn it into a public thread.
+const privateAskRoots = `FROM messages p LEFT JOIN members person ON person.id = json_extract(p.ask_json, '$.to')
+	WHERE p.ask_json <> 'null' AND person.kind IS NOT 'agent' AND p.id = `
+
+// Only ordinary requests to the original recipient can be reminders.
+// An answer may carry expects_reply too, but remains a structured decision.
+const replyReminder = `m.board_id = ? AND m.expects_reply AND m.ask_json = 'null' AND m.answer_json = 'null'
+	AND NOT EXISTS (SELECT 1 ` + privateAskRoots + `m.thread_root)
+	AND NOT EXISTS (SELECT 1 FROM reply_dismissals d WHERE d.member_id = ? AND d.message_id = m.id)
+	AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)`
+
 func needsReplyCountQuery(reader board.Member) (sqlText string, params []any) {
-	visible, args := visibleTo(reader, true)
 	query := `SELECT COUNT(*) FROM messages m
-		WHERE m.board_id = ? AND m.expects_reply AND m.ask_json = 'null' AND m.sender_id <> ?
-		AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)
-		AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = m.id AND r.sender_id = ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=r.id))
-		AND ` + visible
-	return query, append([]any{reader.BoardID, reader.ID, reader.ID, reader.ID}, args...)
+		WHERE ` + replyReminder + ` AND m.sender_id <> ?
+		AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = m.id AND r.sender_id = ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=r.id))`
+	return query, []any{reader.BoardID, reader.ID, reader.ID, reader.ID, reader.ID}
 }
 
 // CountNeedsReply uses recorded recipient ids so a reused name cannot inherit questions.
@@ -248,25 +259,45 @@ func (t *tx) CountNeedsReply(reader board.Member) (int64, error) {
 // RepliesWaiting keeps the newest recorded request per sender and thread that the
 // addressed person has not answered, irrespective of their read position.
 func (t *tx) RepliesWaiting(reader board.Member, limit int) ([]board.Message, int64, error) {
-	where := `m.board_id = ? AND m.expects_reply AND m.ask_json = 'null'
-		AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)
+	where := replyReminder + `
 		AND NOT EXISTS (SELECT 1 FROM messages r
 			WHERE r.thread_root = COALESCE(m.thread_root, m.id) AND r.seq > m.seq AND r.sender_id = ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=r.id))
 		AND NOT EXISTS (SELECT 1 FROM messages newer
 			WHERE newer.board_id = m.board_id AND newer.sender_id = m.sender_id
-			AND newer.expects_reply AND newer.ask_json = 'null' AND newer.seq > m.seq
+			AND newer.expects_reply AND newer.ask_json = 'null' AND newer.answer_json = 'null' AND newer.seq > m.seq
 			AND COALESCE(newer.thread_root, newer.id) = COALESCE(m.thread_root, m.id)
 			AND EXISTS (SELECT 1 FROM json_each(newer.recipients_json) WHERE value = ?))`
-	args := []any{reader.BoardID, reader.ID, reader.ID, reader.ID}
-	visible, params := visibleTo(reader, true)
-	where += " AND " + visible
-	args = append(args, params...)
+	args := []any{reader.BoardID, reader.ID, reader.ID, reader.ID, reader.ID}
 	var count int64
 	if err := t.tx.QueryRowContext(t.ctx, "SELECT COUNT(*) FROM messages m WHERE "+where, args...).Scan(&count); err != nil {
 		return nil, 0, err
 	}
 	msgs, err := t.queryMessages(where+" ORDER BY m.at DESC, m.id DESC LIMIT ?", append(args, limit)...)
 	return msgs, count, err
+}
+
+func (t *tx) DirectReplySeqs(messageID string, reader board.Member, readAll bool) (map[string]int64, error) {
+	visible, args := visibleAs("r", reader, readAll)
+	rows, err := t.queryWhere(`SELECT r.sender_id, MIN(r.seq)
+		FROM messages original JOIN json_each(original.recipients_json) recipient
+		JOIN messages r ON r.reply_to = original.id AND r.sender_id = recipient.value`,
+		`original.id = ? AND r.board_id = original.board_id
+		AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = r.id)
+		AND `+visible, "GROUP BY r.sender_id", append([]any{messageID}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	replies := make(map[string]int64)
+	for rows.Next() {
+		var id string
+		var seq int64
+		if err := rows.Scan(&id, &seq); err != nil {
+			return nil, err
+		}
+		replies[id] = seq
+	}
+	return replies, rows.Err()
 }
 
 // visibleTo returns the condition and arguments that keep the messages reader may see.
@@ -297,9 +328,7 @@ func privateVisibility(alias string, reader board.Member, fallback string, args 
 	}
 	// The target id lives on the root even when this row is a reply to a reply.
 	cond := `COALESCE((SELECT CASE WHEN person.id = ? OR (` + eligible + `)` + status + ` THEN 1 ELSE 0 END
-    FROM messages p LEFT JOIN members person ON person.id = json_extract(p.ask_json, '$.to')
-    WHERE p.id = COALESCE(` + alias + `.thread_root, ` + alias + `.id)
-    AND p.ask_json <> 'null' AND person.kind IS NOT 'agent'), (` + fallback + `))`
+    ` + privateAskRoots + `COALESCE(` + alias + `.thread_root, ` + alias + `.id)), (` + fallback + `))`
 	return cond, append(params, args...)
 }
 
@@ -493,12 +522,42 @@ func (t *tx) Asks(boardID string) ([]board.Message, error) {
 	return t.queryMessages("m.board_id = ? AND m.ask_json <> 'null' ORDER BY m.seq", boardID)
 }
 
+// For private asks both projections ignore old decisions from anyone
+// except the person asked or a withdrawing author.
+const recordedDecision = `(target.kind = 'agent' OR m.sender_id = target.id OR
+	(m.sender_id = tr.sender_id AND json_extract(m.answer_json,'$.withdrawn')))`
+
+// Unary + strips the TEXT affinity of q.id, letting SQLite seek into
+// messages_answers, whose JSON expression has no affinity.
+const askStatusesQuery = `SELECT json_extract(q.ask_json,'$.blocking'), json_extract(q.ask_json,'$.going_at'),
+	(SELECT COALESCE(json_extract(m.answer_json,'$.withdrawn'),0)
+	 FROM messages m` + threadTarget + `
+	 WHERE json_extract(m.answer_json,'$.ask_id') = +q.id AND ` + recordedDecision + `
+	 ORDER BY m.seq DESC LIMIT 1)
+	FROM messages q
+	WHERE q.board_id = ? AND q.ask_json <> 'null' AND json_extract(q.ask_json,'$.to') = ?`
+
+func (t *tx) AskStatuses(boardID, memberID string) ([]board.AskStatus, error) {
+	rows, err := t.tx.QueryContext(t.ctx, askStatusesQuery, boardID, memberID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []board.AskStatus
+	for rows.Next() {
+		var a board.AskStatus
+		if err := rows.Scan(&a.Blocking, &a.GoingAt, &a.DecisionWithdrawn); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // LatestAnswer reads the last recorded decision or withdrawal.
 func (t *tx) LatestAnswer(askID string) (board.Message, error) {
 	ms, e := t.queryMessages(`json_extract(m.answer_json, '$.ask_id') = ?
-      AND (target.kind = 'agent' OR m.sender_id = target.id OR
-        (m.sender_id = tr.sender_id AND json_extract(m.answer_json,'$.withdrawn')))
-      ORDER BY m.seq DESC LIMIT 1`, askID)
+      AND `+recordedDecision+` ORDER BY m.seq DESC LIMIT 1`, askID)
 	if e != nil {
 		return board.Message{}, e
 	}

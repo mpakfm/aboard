@@ -48,6 +48,8 @@ type ReadTx interface {
 	BlobVersions() ([]Blob, error)
 	// Asks returns immutable ask messages on one board.
 	Asks(boardID string) ([]Message, error)
+	// AskStatuses returns the fields needed to count this member's open asks.
+	AskStatuses(boardID, memberID string) ([]AskStatus, error)
 	// LatestAnswer returns the latest recorded answer or withdrawal.
 	LatestAnswer(askID string) (Message, error)
 	TaskMessageCounts(boardID, taskID string, reader Member, readAll bool, since int64) (messages, threads, messagesSince int, err error)
@@ -174,10 +176,26 @@ type ReadTx interface {
 	// total before limit. Only the newest request per sender/thread remains, until
 	// a later thread reply from reader. Recorded recipient ids determine eligibility.
 	RepliesWaiting(reader Member, limit int) ([]Message, int64, error)
+	// DismissedReplies and ReplyRevision belong to this membership alone.
+	DismissedReplies(memberID string, messageIDs []string) (map[string]bool, error)
+	ReplyRevision(memberID string) (int64, error)
+	// SearchCandidates visits undeleted messages in descending (at, board, seq)
+	// order, strictly before the given position. A nonzero number selects one
+	// seq across boards. Returning false stops the scan. When allOrdinary
+	// is true, the reader sees all ordinary messages in every selected board.
+	// Private-thread checks are always required.
+	SearchCandidates(boardIDs []string, allOrdinary bool, number int64, before SearchPosition, visit func(SearchCandidate) bool) error
 	// MessageByID finds a message, with its sender and the seq of the message it replies to.
 	MessageByID(id string) (Message, error)
 	// MessagesBySeq returns the board's messages among seqs, keyed by seq.
 	MessagesBySeq(boardID string, seqs []int64) (map[int64]Message, error)
+	// IsPinned reports whether the message already has a pin on this board.
+	IsPinned(boardID, messageID string) (bool, error)
+	// PinRefs reads a batch of message references in descending pin event order.
+	PinRefs(boardID string, reader Member, readAll bool, before int64, limit int) ([]PinRef, error)
+	// DirectReplySeqs returns the first visible, undeleted direct reply from each
+	// original recipient, keyed by the recipient's membership ID.
+	DirectReplySeqs(messageID string, reader Member, readAll bool) (map[string]int64, error)
 	// Thread returns up to limit replies after seq in the thread rootID starts that
 	// reader may see, oldest first. readAll means as for Timeline.
 	Thread(rootID string, reader Member, readAll bool, after int64, limit int) ([]Message, error)
@@ -297,6 +315,8 @@ type Tx interface {
 	InsertBoard(b Board) error
 	// SetBoardPolicy replaces a board's policy.
 	SetBoardPolicy(boardID string, p rules.Policy) error
+	// SetBoardChannel updates the channel setting; nil restores ordinary room behavior.
+	SetBoardChannel(boardID string, channel *Channel) error
 	// SetBoardAgentsAddPeople changes the board gate without altering its message policy.
 	SetBoardAgentsAddPeople(boardID string, allowed bool) error
 	// SetAgentsAddPeople changes the server-wide gate.
@@ -336,6 +356,8 @@ type Tx interface {
 	SetCursor(memberID string, seq int64) error
 	// MarkMessageRead records one row beyond the cursor, returning true on insertion.
 	MarkMessageRead(memberID string, seq int64) (bool, error)
+	// DismissReply returns true only for the first dismissal by this member.
+	DismissReply(memberID, messageID string) (bool, error)
 	// MergeMessageReads folds consecutive individual reads into the person's cursor.
 	MergeMessageReads(reader Member) (int64, error)
 	// SetPresence replaces an agent's presence.
@@ -357,6 +379,10 @@ type Tx interface {
 	InsertMessage(m Message) error
 	// DeleteMessageText keeps the row at its original sequence.
 	DeleteMessageText(id, marker string) error
+	// InsertPin records the owner and event of a new pin without copying text.
+	InsertPin(boardID, messageID, actorID string, seq int64, at string) error
+	// DeletePin removes the pin if present, including on message deletion.
+	DeletePin(boardID, messageID string) error
 	// InsertReaction adds a member's reaction to a message, which it hasn't made yet.
 	InsertReaction(r Reaction) error
 	// DeleteReaction removes a member's reaction to a message, if there is one.

@@ -26,6 +26,77 @@ func credentialsOf(t *testing.T, e *env) []map[string]any {
 	return c.Agents
 }
 
+func TestJoinRejectsCurrentAndRetiredNamesWithoutChangingTheBoundSeat(t *testing.T) {
+	t.Parallel()
+	tm := newTeam(t)
+	maya := tm.person("maya")
+	board := tm.newBoard(tm.admin, "open")
+	source := maya.claudeSession("s-join-source")
+	target := maya.claudeSession("s-join-target")
+	source.run("join", "--board", board, "--name", "previous-reviewer")
+	target.run("join", "--board", board, "--name", "assistant")
+	maya.run("agent", "rename", "previous-reviewer", "reviewer", "--board", board)
+	line := field(t, maya.run("invite", "--board", board, "--json").json(t), "join_line").(string)
+	creds := credentialsOf(t, maya)
+
+	for _, variant := range [][]string{{"--board", board}, {board}, {line}} {
+		for _, tc := range []struct {
+			name, code string
+			own        bool
+		}{
+			{"reviewer", "name_taken", true},
+			{"previous-reviewer", "name_taken", false},
+			{"Reviewer", "invalid_request", false},
+			{"free-new-name", "name_taken", false},
+		} {
+			if variant[0] == line && tc.name == "free-new-name" {
+				// A person's pairing code creates a new seat. Exercise
+				// that success only after checking every refusal below.
+				continue
+			}
+			args := append([]string{"join"}, variant...)
+			args = append(args, "--name", tc.name, "--json")
+			r := target.runExit(args...)
+			if r.code != 1 || errorCode(t, r.json(t)) != tc.code {
+				t.Fatalf("join --name %s returned exit %d, want error %s", tc.name, r.code, tc.code)
+			}
+			if got := strings.Contains(r.stdout+r.stderr, "Reconnect agent"); got != tc.own {
+				t.Errorf("join --name %s: reconnect hint = %t, want %t", tc.name, got, tc.own)
+			}
+		}
+	}
+	if got := target.run("status", "--json").json(t)["agent"]; got != "assistant" {
+		t.Fatalf("refusal changed the target session's agent to %v", got)
+	}
+	checkTokens := func() {
+		t.Helper()
+		for _, c := range creds {
+			if status, _ := tm.call("GET", "/v1/me", c["token"].(string), nil); status != 200 {
+				t.Fatalf("an existing seat lost its token: got HTTP %d", status)
+			}
+		}
+	}
+	checkTokens()
+	// With a free name the code creates and binds a separate seat.
+	created := target.run("join", line, "--name", "free-new-name", "--json").json(t)
+	if field(t, created, "agent.name") != "free-new-name" || field(t, created, "previous_agent.name") != "assistant" {
+		t.Fatal("the pairing code did not create and bind a separate seat")
+	}
+	if len(credentialsOf(t, maya)) != len(creds)+1 {
+		t.Fatal("the pairing code must add one credential")
+	}
+	// The same owner can use the pairing code again in another session.
+	other := maya.claudeSession("s-join-other")
+	joined := other.run("join", line, "--name", "second-new-name", "--json").json(t)
+	if field(t, joined, "agent.name") != "second-new-name" || len(credentialsOf(t, maya)) != len(creds)+2 {
+		t.Fatal("the same pairing code must let another session create its own seat")
+	}
+	if got := target.run("status", "--json").json(t)["agent"]; got != "free-new-name" {
+		t.Fatalf("the second pairing changed the target session's agent to %v", got)
+	}
+	checkTokens()
+}
+
 // A session joins a board its person can see by name, with no code: the daemon asks
 // the server through the machine's delegation, saves the seat with its member id, and
 // binds it. Joining again from the same session gets the same seat with a new token,

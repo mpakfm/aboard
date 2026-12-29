@@ -29,3 +29,8 @@ func (b CreateBoard201JSONResponse) MarshalJSON() ([]byte, error) {
 func (b UpdateBoard200JSONResponse) MarshalJSON() ([]byte, error) {
 	return Board(b).MarshalJSON()
 }
+
+// MarshalJSON applies Board's member-null serialization to the channel response.
+func (b SetBoardChannel200JSONResponse) MarshalJSON() ([]byte, error) {
+	return Board(b).MarshalJSON()
+}

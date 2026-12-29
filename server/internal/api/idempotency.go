@@ -87,7 +87,10 @@ func idempotent(o Options, next http.Handler) http.Handler {
 			// A delegated join's answer holds a token and is never kept: a repeat is a new
 			// call, which the server answers by finding the same seat.
 			(r.URL.Path == "/v1/join" && principal(r.Context()).Delegation != nil)
-		if key == "" || r.Method == http.MethodGet || secret {
+		// Search uses a body to keep the query out of URLs. Like a GET it must
+		// always check current access, even if a client supplies a key.
+		search := r.Method == http.MethodPost && r.URL.Path == "/v1/search/messages"
+		if key == "" || r.Method == http.MethodGet || search || secret {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -132,7 +135,7 @@ func idempotent(o Options, next http.Handler) http.Handler {
 			if r.URL.Path == "/v1/join" {
 				// A stored join answer holds the agent's token: it is returned only
 				// while the caller may still have it.
-				if err := checkJoinReplay(ctx, o.Service, body, saved); err != nil {
+				if err := checkJoinReplay(ctx, o.Service, body, &saved); err != nil {
 					writeError(w, o.Log, err)
 					return
 				}
@@ -174,7 +177,7 @@ func idempotent(o Options, next http.Handler) http.Handler {
 // checkJoinReplay rechecks a stored answer to a join with a person's key or a code
 // before it is returned again: the service decides from the request and the seat and
 // token the answer holds. A stored refusal still needs current board access.
-func checkJoinReplay(ctx context.Context, svc *board.Service, request []byte, saved SavedResponse) error {
+func checkJoinReplay(ctx context.Context, svc *board.Service, request []byte, saved *SavedResponse) error {
 	var in struct {
 		Code  string `json:"code"`
 		Board string `json:"board"`
@@ -185,6 +188,10 @@ func checkJoinReplay(ctx context.Context, svc *board.Service, request []byte, sa
 			ID string `json:"id"`
 		} `json:"agent"`
 		Token string `json:"token"`
+		Board struct {
+			Channel  *board.Channel `json:"channel"`
+			ReadOnly bool           `json:"channel_read_only"`
+		} `json:"board"`
 	}
 	if err := json.Unmarshal(request, &in); err != nil {
 		if saved.Status >= http.StatusBadRequest {
@@ -192,13 +199,44 @@ func checkJoinReplay(ctx context.Context, svc *board.Service, request []byte, sa
 		}
 		return fmt.Errorf("decode the stored join's request: %w", err)
 	}
-	if saved.Status != http.StatusCreated {
+	if saved.Status != http.StatusCreated && saved.Status != http.StatusOK {
 		return svc.CheckBoardReplay(ctx, principal(ctx), board.Replay{Name: in.Board, JoinCode: in.Code})
 	}
 	if err := json.Unmarshal(saved.Body, &answer); err != nil {
 		return fmt.Errorf("decode the stored join's answer: %w", err)
 	}
-	return svc.CheckJoinReplay(ctx, principal(ctx), board.JoinInput{Code: in.Code, Board: in.Board, Role: in.Role}, answer.Agent.ID, answer.Token)
+	channel, readOnly, err := svc.CheckJoinReplay(ctx, principal(ctx), board.JoinInput{Code: in.Code, Board: in.Board, Role: in.Role}, answer.Agent.ID, answer.Token)
+	if err != nil {
+		return err
+	}
+	if channel == nil && answer.Board.Channel == nil {
+		return nil
+	}
+	var result map[string]json.RawMessage
+	if err := json.Unmarshal(saved.Body, &result); err != nil {
+		return err
+	}
+	var room map[string]json.RawMessage
+	if err := json.Unmarshal(result["board"], &room); err != nil {
+		return err
+	}
+	delete(room, "channel")
+	delete(room, "channel_read_only")
+	if channel != nil {
+		room["channel"], err = json.Marshal(channel)
+		if err != nil {
+			return err
+		}
+	}
+	if readOnly {
+		room["channel_read_only"] = json.RawMessage("true")
+	}
+	result["board"], err = json.Marshal(room)
+	if err != nil {
+		return err
+	}
+	saved.Body, err = json.Marshal(result)
+	return err
 }
 
 // checkBoardReplay identifies cached board data without trusting the cached response
@@ -358,7 +396,14 @@ func checkBoardReplay(ctx context.Context, svc *board.Service, method, path stri
 		}
 	case len(parts) >= 3 && parts[0] == "v1" && parts[1] == "boards":
 		in.Name = parts[2]
-		in.Tasks = len(parts) >= 4 && (parts[3] == "tasks" || parts[3] == "files")
+		if len(parts) == 5 && parts[3] == "pins" && (method == http.MethodPut || method == http.MethodDelete) {
+			return svc.CheckPinReplay(ctx, principal(ctx), in.Name, parts[4])
+		}
+		if len(parts) == 4 && parts[3] == "channel" && method == http.MethodPut {
+			return svc.CheckChannelReplay(ctx, principal(ctx), in.Name)
+		}
+		in.ContentWrite = len(parts) == 3 && method == http.MethodPatch ||
+			len(parts) >= 4 && (parts[3] == "tasks" || parts[3] == "messages" || parts[3] == "join-codes")
 		in.FileWrite = len(parts) >= 4 && parts[3] == "files"
 		if len(parts) == 4 && parts[3] == "people" && method == http.MethodPost {
 			var add struct {
@@ -389,6 +434,8 @@ func checkBoardReplay(ctx context.Context, svc *board.Service, method, path stri
 			in.MessageID = result.ID
 		}
 	case len(parts) >= 3 && parts[0] == "v1" && parts[1] == "messages":
+		in.ReplyDismissal = len(parts) == 4 && parts[3] == "reply-dismissal"
+		in.ContentWrite = method == http.MethodDelete && len(parts) == 3 || len(parts) == 5 && parts[3] == "reactions"
 		in.MessageID = parts[2]
 	case path == "/v1/me/inbox/ack" || path == "/v1/me/presence":
 		in.OwnSeat = true

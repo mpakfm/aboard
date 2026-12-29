@@ -20,6 +20,13 @@ export type Role = { charter?: string; can: (string | { claim_tasks: string[] })
 export type MemberRef = { name: string; kind: "agent" | "human"; role: string | null; owner: string | null; harness?: string | null };
 
 export type Board = {
+  supports_pins?: boolean;
+  can_manage_pins?: boolean;
+  supports_read_reply_to?: boolean;
+  reply_revision?: number;
+  channel?: { publisher_id?: string };
+  can_set_channel?: boolean;
+  channel_read_only?: boolean;
   id: string;
   name: string;
   /** title is free text people read beside the name; null when the board has none. */
@@ -40,7 +47,7 @@ export type Board = {
   /** read_up_to is the contiguous position. Unread excludes own posts and individual reads. Both are absent off-board. */
   read_up_to?: number;
   unread?: number;
-  /** needs_reply counts questions to this person without their own direct reply. */
+  /** needs_reply excludes direct replies and reminders dismissed by this person. */
   needs_reply?: number | null;
   asks_to_me?: { blocking: number; going_with: number };
   /** lifecycle is archived for a read-only board; absent means active. */
@@ -85,9 +92,10 @@ export function changeLifecycle(board: string, action: "archive" | "restore" | "
   return post<LifecycleResult>(`/v1/boards/${encodeURIComponent(board)}/${action}`, {});
 }
 
-/** Receipt is whether a message has reached one of its recipients; presence is an agent's now, null for a person. */
+/** Receipt records delivery or reading, and a visible direct reply by that recipient. */
 export type Receipt = {
   member: MemberRef; state: "pending" | "received" | "read"; presence: Presence | null;
+  reply_seq?: number;
   /** queued says the recipient reported the message waiting for turn end; its state is unchanged. */
   queued?: { boundary: "turn_end"; expires_at: string };
 };
@@ -96,7 +104,7 @@ export type Receipt = {
 export type Receipts = { board: string; seq: number; message_id: string; to: string[]; to_everyone: boolean; available: boolean; recipients: Receipt[] };
 
 /** UnreadEvent is the person's own read position and unread count on one of their boards. */
-export type UnreadEvent = { board: string; board_id?: string; read_up_to: number; unread: number };
+export type UnreadEvent = { reply_revision?: number; board: string; board_id?: string; read_up_to: number; unread: number };
 
 /** ReadEvent says one of the person's own agents acknowledged its messages up to read_up_to. */
 export type ReadEvent = { board: string; agent: string; read_up_to: number };
@@ -115,6 +123,7 @@ export type Me = {
   server_role?: "admin" | "member" | "guest" | null;
 };
 
+/** no_session means current session state has not been confirmed. */
 export type Presence = "working" | "idle" | "waiting" | "no_session";
 
 /** DeliveryMode is when an agent's session is woken; auto is all's earlier name. */
@@ -159,7 +168,7 @@ export type Member = MemberRef & {
 };
 
 /** DeliveryWarning is a reason an agent's session reported that delivery can't reach it (DeliveryWarning in the spec). */
-export type DeliveryWarning = "codex_no_daemon" | "codex_no_daemon_orca";
+export type DeliveryWarning = "codex_no_daemon" | "codex_no_daemon_orca" | "not_waiting";
 
 /** AgentState is the server's word for an agent now (AgentState in the spec). */
 export type AgentState = "working" | "paused" | "late" | "waiting" | "idle" | "disconnected";
@@ -242,6 +251,7 @@ export type Message = {
   last_reply_at: string | null;
   urgent: boolean;
   expects_reply: boolean;
+  reply_dismissed?: boolean;
   sender: Sender;
   show_owner: boolean;
   /** reactions are the emoji on the message, in the set's order; empty when there are none. */
@@ -386,6 +396,13 @@ export const signedOutEvent = "aboard:signed-out";
 
 function writeHeaders(): Record<string, string> {
   return current ? { "X-Aboard-CSRF": current.csrf_token } : {};
+}
+
+/** These denials concern the whole room. A missing row or an owner-only
+ * operation does not invalidate membership. */
+export function roomDenied(e: unknown): boolean {
+  return e instanceof ApiError && ((e.status === 403 && e.code === "not_on_board") ||
+    (e.status === 404 && e.code === "board_not_found"));
 }
 
 async function failure(resp: Response): Promise<ApiError> {
@@ -558,13 +575,13 @@ export async function signOut(): Promise<void> {
   current = null;
 }
 
-export async function get<T>(path: string, query: Record<string, string | number | boolean | undefined> = {}): Promise<T> {
+export async function get<T>(path: string, query: Record<string, string | number | boolean | undefined> = {}, signal?: AbortSignal): Promise<T> {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) {
     if (v !== undefined && v !== "" && v !== false) params.set(k, String(v));
   }
   const qs = params.toString();
-  const resp = await fetch(qs ? `${path}?${qs}` : path, { credentials: "same-origin" });
+  const resp = await fetch(qs ? `${path}?${qs}` : path, { credentials: "same-origin", signal });
   if (resp.ok) return (await resp.json()) as T;
   throw await failure(resp);
 }
@@ -615,6 +632,13 @@ export async function send<T>(method: "PUT" | "DELETE" | "POST", path: string, k
   throw await failure(resp);
 }
 
+/** Local reply actions also refresh the current tab if its stream is offline. */
+export const repliesChanged = "aboard:replies-changed";
+
+export function dismissReply(message: string): Promise<{ dismissed: boolean }> {
+  return send("PUT", `/v1/messages/${encodeURIComponent(message)}/reply-dismissal`);
+}
+
 export type ReadPosition = { board: string; read_up_to: number; unread: number };
 
 export function markMessageRead(message: string): Promise<ReadPosition> {
@@ -643,6 +667,8 @@ export function react(message: string, name: ReactionName, add: boolean): Promis
 const silentLimit = 60_000;
 
 export type PresenceEvent = {
+  board_id?: string;
+  member_id?: string;
   board: string;
   agent: string;
   presence: Presence;
@@ -658,7 +684,7 @@ export type PresenceEvent = {
 
 export type StreamHandlers = {
   /** head runs each time a board's head moves, and for every board when the stream (re)opens. */
-  head: (board: string, seq: number) => void;
+  head: (board: string, seq: number, boardId?: string) => void;
   /** presence runs each time an agent's presence changes. */
   presence?: (p: PresenceEvent) => void;
   /** unread runs with the person's read position and unread count on a board, for each board when the stream opens and on every change. */
@@ -667,11 +693,13 @@ export type StreamHandlers = {
   read?: (r: ReadEvent) => void;
   /**
    * unavailable runs when a board this stream showed may no longer be open to the person,
-   * with only its id. It is a hint to read the board again, never proof it is gone.
+   * with its id and sometimes a member id. Read the board again before showing it.
    */
-  unavailable?: (boardId: string) => void;
+  unavailable?: (boardId: string, memberId?: string) => void;
   /** open runs each time the stream connects, so a reader can reread what it may have missed. */
-  open?: () => void;
+  open?: (reconnected: boolean) => void;
+  /** Membership at the start of this stream, if the server advertises its size. */
+  initial?: (ids: ReadonlySet<string>, names: ReadonlyMap<string, string>) => void;
   /** error gets a refused session; following then ends. */
   error: (e: ApiError) => void;
 };
@@ -682,6 +710,7 @@ export type StreamHandlers = {
  * again, so nothing is missed. It returns a function that stops.
  */
 export function follow(on: StreamHandlers): () => void {
+  let retrying = false;
   const stopped = new AbortController();
   (async () => {
     for (let wait = 1000; !stopped.signal.aborted; wait = Math.min(wait * 2, 30_000)) {
@@ -693,29 +722,42 @@ export function follow(on: StreamHandlers): () => void {
         // Firefox can leave a second tab waiting for the first, never-ending
         // response to finish before it starts a request for the same URL.
         const resp = await fetch("/v1/stream", { cache: "no-store", credentials: "same-origin", signal: conn.signal });
+        conn.signal.throwIfAborted();
         if (resp.status === 401 || resp.status === 403) {
           on.error(await failure(resp));
           return;
         }
         if (resp.ok && resp.body) {
           wait = 500; // connected: the next retry starts short again
-          on.open?.();
+          on.open?.(retrying);
+          const count = resp.headers.get("X-Aboard-Initial-Heads");
+          let remaining = count && /^\d+$/.test(count) ? Number(count) : -1;
+          const ids = new Set<string>();
+          const names = new Map<string, string>();
+          if (remaining === 0) on.initial?.(ids, names);
           await readEvents(resp.body, () => {
             clearTimeout(silence);
             silence = setTimeout(stop, silentLimit);
           }, (event, data) => {
+            if (conn.signal.aborted) return;
             if (event === "head") {
-              const head = JSON.parse(data) as { board: string; seq: number };
-              on.head(head.board, head.seq);
+              const head = JSON.parse(data) as { board: string; board_id?: string; seq: number };
+              on.head(head.board, head.seq, head.board_id);
+              if (remaining > 0 && head.board_id) {
+                ids.add(head.board_id);
+                names.set(head.board, head.board_id);
+                if (--remaining === 0) on.initial?.(ids, names);
+              }
             } else if (event === "presence") {
               on.presence?.(JSON.parse(data) as PresenceEvent);
             } else if (event === "unread") {
-              on.unread?.(JSON.parse(data) as UnreadEvent);
+              const u = JSON.parse(data) as UnreadEvent;
+              on.unread?.(u);
             } else if (event === "read") {
               on.read?.(JSON.parse(data) as ReadEvent);
             } else if (event === "board_unavailable") {
-              const hint = JSON.parse(data) as { board_id?: string };
-              if (hint.board_id) on.unavailable?.(hint.board_id);
+              const hint = JSON.parse(data) as { board_id?: string; member_id?: string };
+              if (hint.board_id) on.unavailable?.(hint.board_id, hint.member_id);
             }
           });
         }
@@ -726,6 +768,7 @@ export function follow(on: StreamHandlers): () => void {
         stopped.signal.removeEventListener("abort", stop);
       }
       if (stopped.signal.aborted) return;
+      retrying = true;
       await reconnectWait(stopped.signal, reconnectDelay(wait));
     }
   })();
@@ -912,4 +955,36 @@ export async function putFile(board: string, name: string, base: number, body: B
   });
   if (resp.ok) return (await resp.json()) as BoardFile;
   throw await failure(resp);
+}
+
+export type MessageLocation = { board: string; board_id: string; message_id: string; seq: number };
+export type SearchHit = MessageLocation & { board_title: string; at: string; snippet: string };
+export type SearchPage = { items: SearchHit[]; next_cursor: string | null };
+
+// This POST keeps private text out of URLs. Never replay a page across access changes.
+export async function searchMessages(body: { query: string; board?: string; cursor?: string }, signal: AbortSignal): Promise<SearchPage> {
+  const resp = await fetch("/v1/search/messages", {
+    method: "POST",
+    credentials: "same-origin",
+    signal, cache: "no-store",
+    headers: { ...writeHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (resp.ok) return await resp.json() as SearchPage;
+  throw await failure(resp);
+}
+
+export function messageLink(hit: MessageLocation): string {
+  return "/?" + new URLSearchParams({ board: hit.board, board_id: hit.board_id, message: hit.message_id, seq: String(hit.seq) });
+}
+
+export type PinnedMessage = Pick<SearchHit, "message_id" | "seq" | "at" | "snippet"> & { pinned_seq: number; pinned_at: string };
+export type PinPage = { items: PinnedMessage[]; next_before: number | null };
+
+export function listPins(board: string, before: number | undefined, signal: AbortSignal) {
+  return get<PinPage>(`/v1/boards/${encodeURIComponent(board)}/pins`, { before }, signal);
+}
+
+export function setPinned(board: string, id: string, pinned: boolean) {
+  return send<{ ok: boolean }>(pinned ? "PUT" : "DELETE", `/v1/boards/${encodeURIComponent(board)}/pins/${encodeURIComponent(id)}`);
 }
