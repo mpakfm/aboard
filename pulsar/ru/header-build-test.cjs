@@ -51,3 +51,21 @@ test('reply reminders, the Now line and failures match the interface language', 
   }
   assert.ok(ru.includes('вопрос вопроса вопросов'));
 });
+
+test('search, channel, receipt and reconnect labels match the interface language', () => {
+  const bundle = (lang) => fs.readFileSync(path.join(__dirname, '../sound', lang + '.js'), 'utf8');
+  const ru = bundle('ru'), en = bundle('en');
+  for (const [source, translated] of [
+    ['Search messages', 'Поиск сообщений'],
+    ['All my boards', 'Все мои комнаты'],
+    ['Channel settings', 'Настройки канала'],
+    ['Enable channel mode', 'Включить режим канала'],
+    ['Reconnect agent', 'Переподключить агента'],
+    ['session status unknown', 'статус сессии неизвестен'],
+    [' · replied in #', ' · ответ №'],
+  ]) {
+    assert.ok(en.includes(source), source);
+    assert.ok(ru.includes(translated), translated);
+    assert.ok(!ru.includes(source), source);
+  }
+});
