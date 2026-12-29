@@ -18,6 +18,8 @@ export function boardAudit(id: string, path: string, report: (check: RecordCheck
   let retry: ReturnType<typeof setTimeout> | undefined;
   // Keep each observed checkpoint until its page verifies. Another tab
   // can advance storage while this reader awaits either HTTP or hashing.
+  // Hold hashes from the current pass until its final checkpoint. Another
+  // tab can finish inside an earlier page while the next page is in flight.
   const checkpoints = new Map<number, string>();
   function checkpoint() {
     const saved = rememberedHead(id);
@@ -45,6 +47,7 @@ export function boardAudit(id: string, path: string, report: (check: RecordCheck
         if (broken) return;
         if (chain.lastSeq >= target) {
           if (!latest || latest.seq < chain.lastSeq) rememberHead(id, chain.lastSeq, chain.lastHash);
+          checkpoints.clear();
           report({ state: "verified", count: chain.checked });
           return;
         }
@@ -71,7 +74,7 @@ export function boardAudit(id: string, path: string, report: (check: RecordCheck
           return;
         }
         chain = result.chain;
-        for (const seq of checkpoints.keys()) if (seq <= chain.lastSeq) checkpoints.delete(seq);
+        for (const e of page.events) checkpoints.set(e.seq, e.hash);
         report({ state: "checking" }, page.events);
       }
     } catch (e) {

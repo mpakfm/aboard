@@ -9,7 +9,7 @@ const hash = (value: unknown) => "sha256:" + createHash("sha256").update(canonic
 
 // Keep the browser's real subscription, event parser, cursors and verifier.
 // Control network ordering and corrupt just one response at the wire.
-function fixture() {
+function fixture(delayAfter = 0) {
   const events: BoardEvent[] = [];
   const rows: Message[] = [];
   const board = { id: "board", name: "room", head_seq: 0, on_board: true, reply_revision: 0, read_up_to: 0, unread: 2 };
@@ -53,7 +53,7 @@ function fixture() {
       }
       case "/v1/boards/room/events": {
         const page = { events: events.slice(after, after + limit), next_after: events.length > after + limit ? after + limit : null, head_seq: events.length };
-        if (after || !delay) return Response.json(page);
+        if (after !== delayAfter || !delay) return Response.json(page);
         delay = false;
         return new Promise<Response>((resolve) => {
           releaseAudit = (bad) => {
@@ -295,9 +295,9 @@ test("a stale jump cannot reveal a row deleted while another projected row is lo
   } finally { wire.stop(); }
 });
 
-for (const held of [140, 160]) {
+for (const held of [140, 160, 300]) {
   test(`an audit held at ${held} checks the checkpoint another tab recorded at 150`, async () => {
-    const wire = fixture();
+    const wire = fixture(held === 300 ? 200 : 0);
     const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
     let remembered = "";
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
@@ -307,6 +307,7 @@ for (const held of [140, 160]) {
       for (let i = 0; i < held; i++) wire.post();
       remembered = JSON.stringify({ seq: 100, hash: wire.events[99].hash });
       await flush();
+      if (held === 300) await expect.poll(() => wire.requests.some((url) => url.includes("/events?after=200&"))).toBe(true);
       while (wire.events.length < 150) wire.post();
       const checkpoint = remembered = JSON.stringify({ seq: 150, hash: held < 150 ? wire.events[149].hash : "other branch" });
       wire.releaseAudit();
