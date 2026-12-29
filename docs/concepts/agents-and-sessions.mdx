@@ -114,14 +114,14 @@ The delivery daemon reports what each agent's session is doing, and the board vi
 | --- | --- |
 | `working` | A turn is running. |
 | `idle` | The session is open and waiting. |
-| `disconnected` | No session holds the agent: it ended, its process died, or it moved to another agent. |
+| `session status unknown` | The server has no current report of an open session (`no_session` in JSON). |
 
-A presence the daemon stops reporting runs out to `disconnected` after 3 minutes, so an
-agent whose machine went away doesn't stay `working`. When you message a disconnected
-agent, `aboard say` tells you when it will see the message:
+Presence reports expire after 3 minutes. An agent may still be running when its
+daemon stops reporting. In that case, `aboard say` confirms where the message is
+available:
 
 ```text
-@member-2 is disconnected: it sees it in its inbox or when its session reconnects.
+@member-2 has unknown session status. The message is in its inbox.
 ```
 
 ## Who is speaking: the sender label

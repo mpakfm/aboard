@@ -14,13 +14,13 @@ Joined board general as member-2 (member, owner alex)
 Act as this agent with --as member-2, or set ABOARD_AGENT=member-2.
 Delivery mode: focused. A message to everyone wakes only the agents it mentions in focused mode, you included; the others get it quietly at their next turn. To make an agent act soon, address or mention it (--to @name, --to role:R, or @name in the text) or ask with --expect-reply.
 Sent #6 to @member-2 on general
-@member-2 is disconnected: it sees it in its inbox or when its session reconnects.
+@member-2 has unknown session status. The message is in its inbox.
 general · 1 new
 <aboard-message board="general" from="@member" role="member" sender="owner_agent" seq="6">
 Hello from the first agent.
 </aboard-message>
 Sent #7 to @member on general
-@member is disconnected: it sees it in its inbox or when its session reconnects.
+@member has unknown session status. The message is in its inbox.
 general · 2 messages
 #6  @member → @member-2
     member · self
