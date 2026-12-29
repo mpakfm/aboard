@@ -232,3 +232,42 @@ func TestIdleSessionWithNothingWaitingIsReported(t *testing.T) {
 	back.startHook("stop")
 	eventually(t, 10*time.Second, "the warning to clear once a hook waits", func() bool { return warning() == "" })
 }
+
+func TestResumePreservesSiblingSeatAndAcknowledgments(t *testing.T) {
+	t.Parallel()
+	tm := newTeam(t)
+	human := tm.admin
+	const primary, sibling = "first-room", "second-room"
+	source := human.claudeSession("source")
+	source.run("board", "new", primary)
+	source.run("board", "new", sibling)
+	seat := func(s *session, board string) string {
+		t.Helper()
+		return field(t, s.run("status", "--board", board, "--json").json(t), "agent").(string)
+	}
+	first, second := seat(source, primary), seat(source, sibling)
+	sender := human.claudeSession("sender")
+	sender.run("join", "--board", primary, "--name", "publisher")
+	send := func(body string) {
+		t.Helper()
+		sender.run("say", "--board", primary, "--to", "@"+first, body)
+	}
+	send("acknowledged before moving")
+	source.run("inbox", "--board", primary)
+	send("waiting at the time of moving")
+	target := human.claudeSession("destination")
+	target.run("resume", first, "--board", primary, "--server", tm.url())
+	if seat(target, primary) != first || seat(source, sibling) != second {
+		t.Fatal("moving one seat changed another binding")
+	}
+	if got := target.unread(); got != 1 {
+		t.Fatalf("want one unread after transfer, got %d", got)
+	}
+	next := target.run("inbox", "--board", primary)
+	if !strings.Contains(next.stdout, "waiting at the time") || strings.Contains(next.stdout, "acknowledged before moving") {
+		t.Fatal("transfer lost an unread message or redelivered an acknowledged message")
+	}
+	if n := target.unread(); n != 0 {
+		t.Fatalf("unread after ACK = %d", n)
+	}
+}
