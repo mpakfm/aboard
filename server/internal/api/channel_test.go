@@ -256,7 +256,11 @@ func TestBoardChannelSerializesPublishingAndFreezesInArchive(t *testing.T) {
 	for range 4 {
 		before := s.call("GET", base, s.owner, nil, "")
 		s.want(before, 200, "")
-		after := int(before.body["head_seq"].(float64))
+		head, ok := before.body["head_seq"].(float64)
+		if !ok {
+			t.Fatal("board response has no head sequence")
+		}
+		after := int(head)
 		published := make(chan answer, 1)
 		go func() {
 			defer close(published)

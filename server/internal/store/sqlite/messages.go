@@ -275,12 +275,12 @@ func (t *tx) RepliesWaiting(reader board.Member, limit int) ([]board.Message, in
 
 func (t *tx) DirectReplySeqs(messageID string, reader board.Member, readAll bool) (map[string]int64, error) {
 	visible, args := visibleAs("r", reader, readAll)
-	rows, err := t.tx.QueryContext(t.ctx, `SELECT r.sender_id, MIN(r.seq)
+	rows, err := t.queryWhere(`SELECT r.sender_id, MIN(r.seq)
 		FROM messages original JOIN json_each(original.recipients_json) recipient
-		JOIN messages r ON r.reply_to = original.id AND r.sender_id = recipient.value
-		WHERE original.id = ? AND r.board_id = original.board_id
+		JOIN messages r ON r.reply_to = original.id AND r.sender_id = recipient.value`,
+		`original.id = ? AND r.board_id = original.board_id
 		AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = r.id)
-		AND `+visible+" GROUP BY r.sender_id", append([]any{messageID}, args...)...)
+		AND `+visible, "GROUP BY r.sender_id", append([]any{messageID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
