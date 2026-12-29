@@ -50,7 +50,7 @@ func TestJoinRejectsCurrentAndRetiredNamesWithoutChangingTheBoundSeat(t *testing
 			{"free-new-name", "name_taken", false},
 		} {
 			if variant[0] == line && tc.name == "free-new-name" {
-				// A person's one-use pairing code creates a new seat. Exercise
+				// A person's pairing code creates a new seat. Exercise
 				// that success only after checking every refusal below.
 				continue
 			}
@@ -77,14 +77,22 @@ func TestJoinRejectsCurrentAndRetiredNamesWithoutChangingTheBoundSeat(t *testing
 		}
 	}
 	checkTokens()
-	// The conflicting names did not consume the code. Unlike a delegated
-	// board-name join, redeeming it creates and binds a separate seat.
+	// With a free name the code creates and binds a separate seat.
 	created := target.run("join", line, "--name", "free-new-name", "--json").json(t)
 	if field(t, created, "agent.name") != "free-new-name" || field(t, created, "previous_agent.name") != "assistant" {
 		t.Fatal("the pairing code did not create and bind a separate seat")
 	}
 	if len(credentialsOf(t, maya)) != len(creds)+1 {
 		t.Fatal("the pairing code must add one credential")
+	}
+	// The same owner can use the pairing code again in another session.
+	other := maya.claudeSession("s-join-other")
+	joined := other.run("join", line, "--name", "second-new-name", "--json").json(t)
+	if field(t, joined, "agent.name") != "second-new-name" || len(credentialsOf(t, maya)) != len(creds)+2 {
+		t.Fatal("the same pairing code must let another session create its own seat")
+	}
+	if got := target.run("status", "--json").json(t)["agent"]; got != "free-new-name" {
+		t.Fatalf("the second pairing changed the target session's agent to %v", got)
 	}
 	checkTokens()
 }
