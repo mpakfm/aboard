@@ -109,7 +109,10 @@ func (w *queuedTurn) observe(event rpcMessage) error {
 		ThreadID string
 		Turn     struct{ Status string }
 	}
-	if json.Unmarshal(event.Params, &params) != nil || params.ThreadID != w.id {
+	if json.Unmarshal(event.Params, &params) != nil {
+		return errors.New("codex sent an invalid turn notification")
+	}
+	if params.ThreadID != w.id {
 		return nil
 	}
 	w.startup.Stop()

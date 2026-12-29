@@ -17,7 +17,7 @@ func TestResumeOnlyOwnQueueHead(t *testing.T) {
 	}{{"unrelated", false}, {"stalled", true}, {"ours", true}} {
 		accepted := map[string]bool{delivery.BundleHash("ours"): true, delivery.BundleHash("stalled"): true}
 		w := queuedTurn{id: chatA, accepted: accepted, startup: time.NewTimer(time.Minute)}
-		defer w.startup.Stop()
+		t.Cleanup(func() { w.startup.Stop() })
 		calls, reads := 0, 0
 		call := func(_ int, method string, _ any) (*rpcMessage, error) {
 			switch method {
