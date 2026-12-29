@@ -6326,6 +6326,14 @@ components:
       type: object
       required: [id, name, title, template, charter, roles, policy, head_seq, message_count, last_message_at, created_at, created_by, visibility, on_board]
       properties:
+        supports_read_reply_to:
+          type: boolean
+          description: A person may send read_reply_to on an ordinary direct reply. Treat absence as false.
+        reply_revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Personal reminder revision at the same snapshot as the board counts. Compare with the first unread stream update as well as later ones.
         channel: { $ref: "#/components/schemas/BoardChannel" }
         channel_read_only:
           type: boolean
@@ -7181,6 +7189,14 @@ components:
         reply_to:
           type: string
           pattern: "^msg_[0-9A-HJKMNP-TV-Z]{26}$"
+        read_reply_to:
+          type: boolean
+          default: false
+          description: |
+            On an ordinary direct reply, a person can acknowledge the displayed parent
+            in the same transaction. Earlier gaps stay unread. Omit for agents, your
+            own messages, formal decisions and private threads. Omission preserves
+            the existing read position.
         urgent:
           type: boolean
           default: false

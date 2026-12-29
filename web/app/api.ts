@@ -20,6 +20,8 @@ export type Role = { charter?: string; can: (string | { claim_tasks: string[] })
 export type MemberRef = { name: string; kind: "agent" | "human"; role: string | null; owner: string | null; harness?: string | null };
 
 export type Board = {
+  supports_read_reply_to?: boolean;
+  reply_revision?: number;
   channel?: { publisher_id?: string };
   can_set_channel?: boolean;
   channel_read_only?: boolean;
