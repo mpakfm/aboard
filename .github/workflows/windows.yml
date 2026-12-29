@@ -98,6 +98,22 @@ jobs:
         run: |
           ./e2e/windows/installer.ps1 -OldPackage "$env:RUNNER_TEMP/aboard-packages/old" -NewPackage "$env:RUNNER_TEMP/aboard-packages/new"
 
+      - name: Upgrade the published .7.2 client to .8 and roll back
+        if: github.repository == 'mpakfm/aboard' && startsWith(github.ref, 'refs/heads/release/windows-') && env.ABOARD_TEST_VERSION == '0.1.7+mpakfm.8'
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'aboard-7.2.zip'
+          $previous = Join-Path $env:RUNNER_TEMP 'aboard-7.2'
+          $candidate = Join-Path $env:RUNNER_TEMP 'aboard-packages/old'
+          Invoke-WebRequest -Uri 'https://github.com/mpakfm/aboard/releases/download/mpakfm-0.1.7.7.2/aboard-windows-amd64.zip' -OutFile $zip
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne 'ae77f7b3e179d7d92a0c7fbb3b2ed381540fa49917ba0d284b7df1c6d30bb4e8') {
+            throw 'Unexpected .7.2 release archive.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $previous
+          powershell.exe -NoProfile -NonInteractive -File ./e2e/windows/installer.ps1 -OldPackage $previous -NewPackage $candidate
+          if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell .7.2 upgrade failed.' }
+          ./e2e/windows/installer.ps1 -OldPackage $previous -NewPackage $candidate
+
       - name: Verify the tested package and build the public ZIP
         shell: pwsh
         run: |

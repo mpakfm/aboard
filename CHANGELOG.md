@@ -34,6 +34,8 @@ delivery daemons, harness adapters) and whether it is additive. See the
 - Joining by board name with a different explicit name preserves the current
   seat and its credential, including when that name is available. Redeeming
   a pairing code with a free name still creates a separate seat.
+- On Windows, the installer retries briefly when a file is locked during
+  an update or rollback. A cleanup warning preserves the original error.
 
 ### Contract changes
 

@@ -247,6 +247,42 @@ try {
     Assert-Installed $oldVersion $oldHash
     $restored = Assert-Daemon $oldVersion $restored.pid
 
+    # Deny delete sharing on the real staging file. Only the test package
+    # releases the handle at a deterministic point after the first failed move.
+    $locked = Copy-Package $NewPackage 'locked-stage'
+    $script = Join-Path $locked 'install-windows.ps1'
+    $template = [IO.File]::ReadAllText($script)
+    $capture = '$errorCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()'
+    Assert ($template.Contains($capture) -and $template.Contains($switchLine)) 'Missing switch or error probe.'
+    $hold = '    $lockProbe.Handle = [IO.File]::OpenRead($staging)'
+    $release = @'
+        $lockProbe.Failures++
+        if ($lockProbe.Release) { $lockProbe.Handle.Dispose() }
+'@
+    $template = $template.Replace($switchLine, $hold + [Environment]::NewLine + $switchLine)
+    [IO.File]::WriteAllText($script, $template.Replace($capture, $capture + [Environment]::NewLine + $release))
+    $lockProbe = @{ Handle = $null; Release = $false; Failures = 0 }
+    try {
+        Expect-Rejection $locked 'Cannot switch the Aboard executable'
+        Assert ($lockProbe.Failures -gt 1) 'A staging lock did not trigger a retry.'
+    } finally {
+        if ($lockProbe.Handle) { $lockProbe.Handle.Dispose() }
+    }
+    Assert-Installed $oldVersion $oldHash
+    $restored = Assert-Daemon $oldVersion $restored.pid
+    $lockProbe = @{ Handle = $null; Release = $true; Failures = 0 }
+    try {
+        $null = Invoke-Installer $locked
+        Assert ($lockProbe.Failures -ge 1) 'The transient lock was not exercised.'
+    } finally {
+        if ($lockProbe.Handle) { $lockProbe.Handle.Dispose() }
+    }
+    Assert-Installed $newVersion $newHash
+    $updated = Assert-Daemon $newVersion $restored.pid
+    $null = Invoke-Installer $OldPackage
+    Assert-Installed $oldVersion $oldHash
+    $restored = Assert-Daemon $oldVersion $updated.pid
+
     $null = Invoke-Installer $NewPackage
     Assert-Installed $newVersion $newHash
     $updated = Assert-Daemon $newVersion $restored.pid
@@ -284,7 +320,15 @@ try {
     if ($errorId -notmatch '^[A-Za-z0-9_]+$') {
         $errorId = $_.CategoryInfo.Reason
     }
-    throw "W5 failed ($errorId) at $($positions -join ', ')."
+    $cause = $_.Exception.GetBaseException()
+    $detail = ''
+    if ($cause.Message -match 'during (activation|rollback)\..*Windows error (\d+):') {
+        $code = [int]$Matches[2]
+        $detail = ' {0} Win32={1} HRESULT=0x8007{1:X4}' -f $Matches[1], $code
+    } elseif ($cause -is [IO.IOException] -or $cause -is [UnauthorizedAccessException]) {
+        $detail = ' file operation HRESULT=0x{0:X8}' -f $cause.HResult
+    }
+    throw "W5 failed ($errorId)$detail at $($positions -join ', ')."
 } finally {
     try {
         if ($installed -and (Test-Path -LiteralPath $installed -PathType Leaf)) {
