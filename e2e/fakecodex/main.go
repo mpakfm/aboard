@@ -39,7 +39,9 @@ import (
 	"slices"
 )
 
-const version = "codex-cli 0.159.3"
+// The upgrade rehearsal selects a version with the full hook set at link
+// time. Keep the older default for the queue and fallback fixtures.
+var versionNumber = "0.159.3"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -48,7 +50,7 @@ func main() {
 func run(args []string) int {
 	switch {
 	case len(args) == 1 && args[0] == "--version":
-		fmt.Println(version)
+		fmt.Println("codex-cli " + versionNumber)
 		return 0
 	case len(args) >= 1 && args[0] == "queue":
 		return queue(args[1:])
@@ -288,7 +290,7 @@ func appServer() int {
 				family = "windows"
 			}
 			reply(req.ID, map[string]any{
-				"userAgent": p.ClientInfo.Name + "/0.159.3", "codexHome": home,
+				"userAgent": p.ClientInfo.Name + "/" + versionNumber, "codexHome": home,
 				"platformFamily": family, "platformOs": platform,
 			})
 			_ = out.Encode(map[string]any{"method": "remoteControl/status/changed", "params": map[string]any{"status": "disabled"}})
@@ -344,7 +346,7 @@ func appServer() int {
 			thread := map[string]any{
 				"id": id, "sessionId": p.ThreadID, "parentThreadId": nil, "forkedFromId": nil,
 				"source": "cli", "threadSource": nil, "agentNickname": nil, "agentRole": nil,
-				"status": map[string]any{"type": status}, "cliVersion": "0.159.3", "turns": []any{},
+				"status": map[string]any{"type": status}, "cliVersion": versionNumber, "turns": []any{},
 			}
 			if info != nil && info.Parent != "" {
 				thread["source"] = map[string]any{"subAgent": map[string]any{"thread_spawn": map[string]any{
