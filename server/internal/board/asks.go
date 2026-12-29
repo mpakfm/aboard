@@ -238,26 +238,19 @@ func projectAsk(tx ReadTx, me Member, m *Message, now time.Time) error {
 		ref := taskRef(t)
 		a.Task = &ref
 	}
-	a.State = "open"
 	latest, e := tx.LatestAnswer(m.ID)
 	if e != nil && !errors.Is(e, ErrNotFound) {
 		return e
 	}
+	status := AskStatus{GoingAt: a.GoingAt}
 	if latest.Answer != nil {
-		a.State = "answered"
-		if latest.Answer.Withdrawn {
-			a.State = "withdrawn"
-		}
+		status.DecisionWithdrawn = &latest.Answer.Withdrawn
 		a.AnswerSeq = ptr(latest.Seq)
 		a.AnswerOption = latest.Answer.Option
-	} else if a.GoingAt != nil {
-		at, e := time.Parse(time.RFC3339Nano, *a.GoingAt)
-		if e != nil {
-			return e
-		}
-		if !now.Before(at) {
-			a.State = "went_with"
-		}
+	}
+	a.State, e = status.state(now)
+	if e != nil {
+		return e
 	}
 	if a.State == "withdrawn" {
 		a.CanAnswer = false
@@ -388,23 +381,49 @@ type AskCounts struct {
 	GoingWith int64 `json:"going_with"`
 }
 
+// AskStatus holds an ask's timing and latest decision without its private text.
+type AskStatus struct {
+	Blocking bool
+	GoingAt  *string
+	// DecisionWithdrawn is nil until a decision is recorded.
+	DecisionWithdrawn *bool
+}
+
+func (a AskStatus) state(now time.Time) (string, error) {
+	if a.DecisionWithdrawn != nil {
+		if *a.DecisionWithdrawn {
+			return "withdrawn", nil
+		}
+		return "answered", nil
+	}
+	if a.GoingAt != nil {
+		at, err := time.Parse(time.RFC3339Nano, *a.GoingAt)
+		if err != nil {
+			return "", err
+		}
+		if !now.Before(at) {
+			return "went_with", nil
+		}
+	}
+	return "open", nil
+}
+
 func (s *Service) askCounts(tx ReadTx, b Board, me Member) (AskCounts, error) {
 	out := AskCounts{}
-	ms, e := tx.Asks(b.ID)
-	if e != nil {
-		return out, e
+	statuses, err := tx.AskStatuses(b.ID, me.ID)
+	if err != nil {
+		return out, err
 	}
-	for _, m := range ms {
-		if m.Ask.To != me.ID {
+	now := s.clk.Now()
+	for _, a := range statuses {
+		state, err := a.state(now)
+		if err != nil {
+			return out, err
+		}
+		if state != "open" {
 			continue
 		}
-		if e := projectAsk(tx, me, &m, s.clk.Now()); e != nil {
-			return out, e
-		}
-		if m.Ask.State != "open" {
-			continue
-		}
-		if m.Ask.Blocking {
+		if a.Blocking {
 			out.Blocking++
 		} else {
 			out.GoingWith++

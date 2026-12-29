@@ -48,6 +48,8 @@ type ReadTx interface {
 	BlobVersions() ([]Blob, error)
 	// Asks returns immutable ask messages on one board.
 	Asks(boardID string) ([]Message, error)
+	// AskStatuses returns the fields needed to count this member's open asks.
+	AskStatuses(boardID, memberID string) ([]AskStatus, error)
 	// LatestAnswer returns the latest recorded answer or withdrawal.
 	LatestAnswer(askID string) (Message, error)
 	TaskMessageCounts(boardID, taskID string, reader Member, readAll bool, since int64) (messages, threads, messagesSince int, err error)

@@ -57,6 +57,7 @@ func Run(t *testing.T, open func(t *testing.T) board.Store) {
 		{"CountUnreadCountsWhatInboxOrTheTimelineHasLeft", countUnreadCountsWhatInboxOrTheTimelineHasLeft},
 		{"IndividualReadsRespectGaps", individualReadsRespectGaps},
 		{"QuestionsUseRecordedRecipientsAndOnlyTheirDirectReply", questionsUseRecordedRecipientsAndOnlyTheirDirectReply},
+		{"AskStatusesFollowTheLatestAuthorizedDecision", askStatusesFollowTheLatestAuthorizedDecision},
 		{"RepliesWaitingUseRecordedRecipientsAndLatestRequests", repliesWaitingUseRecordedRecipientsAndLatestRequests},
 		{"MessageRecipientsRoundTrip", messageRecipientsRoundTrip},
 		{"MessageByIDFillsSenderAndReply", messageByIDFillsSenderAndReply},
@@ -1790,6 +1791,51 @@ func questionsUseRecordedRecipientsAndOnlyTheirDirectReply(t *testing.T, st boar
 		return tx.InsertMessage(board.Message{ID: "own_reply", BoardID: "brd_docs", Seq: 10, At: at, SenderID: c.alex.ID, To: []string{"all"}, ReplyTo: &questionID})
 	})
 	check(1)
+}
+
+func askStatusesFollowTheLatestAuthorizedDecision(t *testing.T, st board.Store) {
+	c := newConversation(t, st)
+	root := "private"
+	write(t, st, func(tx board.Tx) error {
+		return tx.InsertMessage(board.Message{
+			ID: root, BoardID: c.alex.BoardID, Seq: 6, At: at, SenderID: c.writer.ID,
+			Ask: &board.Ask{To: c.alex.ID, Blocking: true},
+		})
+	})
+	// A historical answer to a private ask by a third seat never counts,
+	// even if it is newer than the actual decision.
+	for i, step := range []struct {
+		from     board.Member
+		withdraw bool
+		want     *bool
+	}{
+		{c.other, false, nil},
+		{c.alex, false, ptr(false)},
+		{c.other, true, ptr(false)},
+		{c.writer, true, ptr(true)},
+	} {
+		write(t, st, func(tx board.Tx) error {
+			return tx.InsertMessage(board.Message{
+				ID: fmt.Sprintf("answer_%d", i), BoardID: c.alex.BoardID, Seq: int64(7 + i), At: at, SenderID: step.from.ID,
+				ReplyTo: &root, ThreadRoot: &root, Answer: &board.Answer{AskID: root, Withdrawn: step.withdraw},
+			})
+		})
+		read(t, st, func(tx board.ReadTx) error {
+			got, err := tx.AskStatuses(c.alex.BoardID, c.alex.ID)
+			if err != nil {
+				return err
+			}
+			want := []board.AskStatus{{Blocking: true, DecisionWithdrawn: step.want}}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("after answer %d: statuses %+v, want %+v", i, got, want)
+			}
+			others, err := tx.AskStatuses(c.alex.BoardID, c.other.ID)
+			if len(others) != 0 {
+				t.Errorf("other member saw %d asks", len(others))
+			}
+			return err
+		})
+	}
 }
 
 func individualReadsRespectGaps(t *testing.T, st board.Store) {

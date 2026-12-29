@@ -73,6 +73,9 @@ func (t *tx) DeleteMessageText(id, marker string) error {
 	return err
 }
 
+const threadTarget = ` LEFT JOIN messages tr ON tr.id = m.thread_root
+    LEFT JOIN members target ON target.id = json_extract(COALESCE(tr.ask_json,m.ask_json),'$.to')`
+
 const messageSelect = `SELECT m.id, m.board_id, m.seq, m.at, m.sender_id, m.to_json, m.body, m.reply_to,
 	m.urgent, m.expects_reply, m.redactions_json, m.mentions_json, s.name, s.kind, s.role, s.owner, s.human_id, s.harness, r.seq,
 	m.thread_root, tr.seq, rs.name, m.recipients_json,
@@ -82,8 +85,7 @@ const messageSelect = `SELECT m.id, m.board_id, m.seq, m.at, m.sender_id, m.to_j
     EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = m.id),
     EXISTS (SELECT 1 FROM messages child WHERE child.reply_to = m.id)
 	FROM messages m JOIN members s ON s.id = m.sender_id LEFT JOIN messages r ON r.id = m.reply_to
-	LEFT JOIN members rs ON rs.id = r.sender_id LEFT JOIN messages tr ON tr.id = m.thread_root
-    LEFT JOIN members target ON target.id = json_extract(COALESCE(tr.ask_json,m.ask_json),'$.to')`
+	LEFT JOIN members rs ON rs.id = r.sender_id` + threadTarget
 
 // addressedTo is a SQL condition matching messages whose targets include all, @name or
 // role:R, or owner:handle with its recorded recipient ID. Parameters are @name,
@@ -519,12 +521,42 @@ func (t *tx) Asks(boardID string) ([]board.Message, error) {
 	return t.queryMessages("m.board_id = ? AND m.ask_json <> 'null' ORDER BY m.seq", boardID)
 }
 
+// For private asks both projections ignore old decisions from anyone
+// except the person asked or a withdrawing author.
+const recordedDecision = `(target.kind = 'agent' OR m.sender_id = target.id OR
+	(m.sender_id = tr.sender_id AND json_extract(m.answer_json,'$.withdrawn')))`
+
+// Unary + strips the TEXT affinity of q.id, letting SQLite seek into
+// messages_answers, whose JSON expression has no affinity.
+const askStatusesQuery = `SELECT json_extract(q.ask_json,'$.blocking'), json_extract(q.ask_json,'$.going_at'),
+	(SELECT COALESCE(json_extract(m.answer_json,'$.withdrawn'),0)
+	 FROM messages m` + threadTarget + `
+	 WHERE json_extract(m.answer_json,'$.ask_id') = +q.id AND ` + recordedDecision + `
+	 ORDER BY m.seq DESC LIMIT 1)
+	FROM messages q
+	WHERE q.board_id = ? AND q.ask_json <> 'null' AND json_extract(q.ask_json,'$.to') = ?`
+
+func (t *tx) AskStatuses(boardID, memberID string) ([]board.AskStatus, error) {
+	rows, err := t.tx.QueryContext(t.ctx, askStatusesQuery, boardID, memberID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []board.AskStatus
+	for rows.Next() {
+		var a board.AskStatus
+		if err := rows.Scan(&a.Blocking, &a.GoingAt, &a.DecisionWithdrawn); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // LatestAnswer reads the last recorded decision or withdrawal.
 func (t *tx) LatestAnswer(askID string) (board.Message, error) {
 	ms, e := t.queryMessages(`json_extract(m.answer_json, '$.ask_id') = ?
-      AND (target.kind = 'agent' OR m.sender_id = target.id OR
-        (m.sender_id = tr.sender_id AND json_extract(m.answer_json,'$.withdrawn')))
-      ORDER BY m.seq DESC LIMIT 1`, askID)
+      AND `+recordedDecision+` ORDER BY m.seq DESC LIMIT 1`, askID)
 	if e != nil {
 		return board.Message{}, e
 	}
