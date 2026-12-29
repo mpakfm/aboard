@@ -2,6 +2,7 @@
 
 import { MessageSearch } from "./discovery";
 import { useChatAttention } from "./tab-attention";
+import { problemText } from "./record";
 
 // BoardView shows one board as a room: the conversation in the centre with the message
 // box below it, the boards to move between on the left, and this board (its agents and
@@ -37,7 +38,7 @@ import { keyLabel, pressed, typing } from "./keys";
 import { BoardNav, BoardPanel, type Reveal, useSidebarKeys } from "./sidebars";
 import { type Entry, type Thread, Timeline, type MessageTarget } from "./timeline";
 import { threadsOf, useThreadPrefs } from "./threads";
-import { type Filter, filterActive, useBoard } from "./use-board";
+import { type BoardState, type Filter, filterActive, useBoard } from "./use-board";
 import { PairingLine } from "./pairing-line";
 import { type NowPart, boardLabel, eventLine, eventMatches, identitiesOf, identityOf, nowLine, personIdentity } from "./words";
 
@@ -53,6 +54,17 @@ const rightPanel: Limits = { initial: 300, min: 260, max: 440 };
 export default function BoardView({ name, onSignOut }: { name: string; onSignOut: () => void }) {
   const [filter, setFilter] = useState<Filter>({});
   const s = useBoard(name, filter);
+  useEffect(() => { if (s.membership) setFilter({}); }, [s.membership]);
+  return <Room key={s.membership} name={name} onSignOut={onSignOut} s={s} filter={filter} setFilter={setFilter} />;
+}
+
+function Room({ name, onSignOut, s, filter, setFilter }: {
+  name: string;
+  onSignOut: () => void;
+  s: BoardState;
+  filter: Filter;
+  setFilter: React.Dispatch<React.SetStateAction<Filter>>;
+}) {
   const inboxCount = useChatAttention(s.boards);
   const [view, setView] = useState<View>("conversation");
   const [taskPanel, setTaskPanel] = useState<string | null>(null);
@@ -101,7 +113,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
     else setSheet("right");
   }, [rightPref, setRight, wide]);
   // A board opened from the Inbox says so in its link, and offers the way back.
-  const [link] = useState(() => new URLSearchParams(window.location.search));
+  const [link] = useState(() => new URLSearchParams(s.membership ? "" : window.location.search));
   const fromInbox = link.get("from") === "inbox";
   const targetID = link.get("message");
   const targetSeq = Number(link.get("seq"));
@@ -366,12 +378,18 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
 
   const linkedMessage = useRef<string | null>(null);
   useEffect(() => {
+    if (s.accessEpoch) { setPending(null); setSeeking(false); }
+  }, [s.accessEpoch]);
+  useEffect(() => {
     if (s.messages === null) return;
     if (!targetID || linkedMessage.current === targetID) return;
     if (!Number.isSafeInteger(targetSeq) || targetSeq < 1) return;
     linkedMessage.current = targetID;
-    s.loadMessage(targetID, targetSeq).then(() => setPending({ id: targetID, behavior: "instant" }), setPostError);
-  }, [s.messages, s.loadMessage, targetID, targetSeq]);
+    s.loadMessage(targetID, targetSeq, link.get("board_id") ?? undefined).then(
+      () => setPending({ id: targetID, behavior: "instant" }),
+      (e) => { if (e?.name !== "AbortError") setPostError(e); },
+    );
+  }, [s.messages, s.loadMessage, targetID, targetSeq, link]);
   useEffect(() => {
     if (!pending) return;
     const m = byId.get(pending.id);
@@ -380,23 +398,23 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
 
   const linkedTask = useRef<string | null>(null);
   useEffect(() => {
-    const ref = new URLSearchParams(window.location.search).get("task");
+    const ref = link.get("task");
     if (ref && linkedTask.current !== ref && tasks.some((t) => t.ref === ref)) {
       linkedTask.current = ref;
       openTask(ref);
     }
-  }, [tasks, openTask]);
+  }, [tasks, openTask, link]);
 
   // A link from outside the board (an attachment in the Inbox) opens a file at a version.
   const linkedFile = useRef<string | null>(null);
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
+    const params = link;
     const id = params.get("file");
     if (!id || linkedFile.current === id || fileState.list === null) return;
     linkedFile.current = id;
     const version = Number(params.get("version"));
     openFile(id, Number.isSafeInteger(version) && version > 0 ? version : undefined);
-  }, [fileState.list, openFile]);
+  }, [fileState.list, openFile, link]);
 
   const onToggle = useCallback((root: string, open: boolean) => prefs.setOpen(root, open), [prefs]);
 
@@ -707,6 +725,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
               </div>
               <FilterChips filter={filter} setFilter={setFilter} showEvents={showEvents} setShowEvents={setShowEvents} me={me} />
               <PairingLine boardId={s.board?.id} head={s.board?.head_seq} />
+              {s.record.state === "failed" && <p role="alert" className="pb-3 font-bold">{problemText(s.record.problem)}</p>}
               {error !== null && (
                 <div className="pb-3">
                   <Problem error={error} />
@@ -767,7 +786,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
               </MessageDeletion>
             )}
             <div className={column}>
-              {isArchived(s.board) && s.board ? (
+              {!s.board ? null : isArchived(s.board) ? (
                 <ArchivedNotice board={s.board} onChanged={s.refresh} />
               ) : (
                 <Composer

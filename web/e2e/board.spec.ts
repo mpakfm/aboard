@@ -1917,7 +1917,7 @@ test("a board_unavailable hint for a board never seen, or for another board stil
   }
 });
 
-test("a board_unavailable hint whose fresh read fails for a while keeps the board shown", async ({ page }) => {
+test("a board_unavailable hint hides stale data until a fresh read succeeds", async ({ page }) => {
   const flaky = await newBoard("Flaky read");
   const board = flaky.name;
   await api(ownerKey(), "POST", `/v1/boards/${board}/messages`, { body: "Finished the plan", to: ["all"] });
@@ -1940,6 +1940,7 @@ test("a board_unavailable hint whose fresh read fails for a while keeps the boar
     });
     await stream.hint(flaky.id);
     await expect.poll(() => failed).toBeGreaterThan(0);
+    await expect(page.getByText("Finished the plan", { exact: true })).toBeHidden();
     await page.unroute(`**/v1/boards/${board}`);
     await expect(page.getByRole("region", { name: "Board unavailable" })).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Flaky read");
