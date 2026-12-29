@@ -528,7 +528,7 @@ func (s *session) onRequest(ctx context.Context, req Request) Response {
 			// Logged like a start, so a session that ends early shows in the log.
 			s.d.log.Info("session ended", "session", s.key.String(), "agents", len(s.agents))
 		}
-		s.setOpen(ctx, false)
+		s.closeSession(ctx, false)
 	case OpBind:
 		if preflight := s.preflightBinding(*req.Agent); preflight.Error != nil {
 			return preflight
@@ -608,7 +608,7 @@ func (s *session) checkAlive(ctx context.Context) {
 		s.waiter = nil
 	}
 	s.working = false
-	s.setOpen(ctx, false)
+	s.closeSession(ctx, true)
 }
 
 // presence is what the session's agent is doing now.
@@ -722,16 +722,21 @@ func (s *session) unhand(ctx context.Context) {
 	}
 }
 
-func (s *session) setOpen(ctx context.Context, open bool) {
-	if !open {
-		if s.d.resumeCodex(s.key) {
-			s.inTurn = false
-		}
-		s.runtimeHookBoot, s.runtimeExtensionBoot = "", ""
-		s.locationEpoch.Add(1)
-		// A session that closed starts no turn; what it was handed isn't stalled.
+func (s *session) closeSession(ctx context.Context, processExited bool) {
+	resumable := s.d.resumeCodex(s.key)
+	if resumable {
+		s.inTurn = false
+	}
+	s.runtimeHookBoot, s.runtimeExtensionBoot = "", ""
+	s.locationEpoch.Add(1)
+	// A resumable Codex queue can outlive its process without a SessionEnd.
+	if !processExited || !resumable {
 		s.forgetAwaiting()
 	}
+	s.setOpen(ctx, false)
+}
+
+func (s *session) setOpen(ctx context.Context, open bool) {
 	s.open = open
 	s.started = s.started || open
 	s.saveSession(ctx)
@@ -1611,7 +1616,7 @@ func (s *session) tryDeliver(ctx context.Context) {
 	handoff, handed, prepareErr := s.prepare(ctx, c, prefix, c.text)
 	if prepareErr != nil {
 		if waking {
-			s.setOpen(ctx, false)
+			s.closeSession(ctx, false)
 		}
 		s.gatherUntil = s.now().Add(s.prepareFailed("prepare handoff", prepareErr))
 		return
@@ -1666,7 +1671,7 @@ func (s *session) tryDeliver(ctx context.Context) {
 		s.failed(ctx, handed, err)
 	}
 	if waking && err != nil {
-		s.setOpen(ctx, false)
+		s.closeSession(ctx, false)
 	}
 	for _, a := range s.agents {
 		s.maybeAck(a)

@@ -23,11 +23,17 @@ func (p wakeProbe) ResumeQueued(_ context.Context, _, _ string, hashes map[strin
 }
 
 func TestCodexResumeRestoresStallDeadline(t *testing.T) {
-	t.Run("expired", func(t *testing.T) { testResumeAfterRestart(t, 2*delivery.StallAfter) })
-	t.Run("remaining", func(t *testing.T) { testResumeAfterRestart(t, delivery.StallAfter/2) })
+	t.Run("expired", func(t *testing.T) { testResumeAfterRestart(t, 2*delivery.StallAfter, nil) })
+	t.Run("remaining", func(t *testing.T) { testResumeAfterRestart(t, delivery.StallAfter/2, nil) })
+	t.Run("process exited", func(t *testing.T) {
+		testResumeAfterRestart(t, 2*delivery.StallAfter, &delivery.Process{PID: 7123, Start: 1})
+	})
+	t.Run("process exited before deadline", func(t *testing.T) {
+		testResumeAfterRestart(t, delivery.StallAfter/2, &delivery.Process{PID: 7123, Start: 1})
+	})
 }
 
-func testResumeAfterRestart(t *testing.T, downtime time.Duration) {
+func testResumeAfterRestart(t *testing.T, downtime time.Duration, proc *delivery.Process) {
 	r := newRig(t)
 	r.status()
 	probe := wakeProbe{Adapter: r.codex, attempts: make(chan map[string]bool, 2)}
@@ -36,7 +42,7 @@ func testResumeAfterRestart(t *testing.T, downtime time.Duration) {
 		cfg.Adapters = []delivery.Adapter{probe}
 	}
 	r.restart()
-	req := delivery.Request{Op: delivery.OpRegister, Harness: "codex", Session: "t1", Boot: "b1"}
+	req := delivery.Request{Op: delivery.OpRegister, Harness: "codex", Session: "t1", Boot: "b1", Process: proc}
 	r.ok(req)
 	r.bind("codex", "t1", reviewer)
 	req.Op = delivery.OpPrompt
@@ -44,16 +50,21 @@ func testResumeAfterRestart(t *testing.T, downtime time.Duration) {
 	req.Op = delivery.OpTurnEnd
 	r.ok(req)
 	first := r.post(reviewer, "first wake", false)
-	r.eventually("first accepted", delivery.QueueGather, func() bool {
-		return len(probe.attempts) == 1 && r.server.Cursor(reviewer) == first
-	})
+	r.eventually("first accepted", delivery.QueueGather, func() bool { return len(probe.attempts) == 1 })
+	r.eventually("first acknowledged", 0, func() bool { return r.server.Cursor(reviewer) == first })
 	if len(r.stalledSeqs()) != 0 {
 		t.Fatal("first delivery already stalled before restart")
 	}
 	r.stop()
+	if proc != nil {
+		r.procs.Kill(*proc) // No SessionEnd while the daemon is down.
+	}
 	r.clock.Advance(downtime)
 	r.start()
 	r.status()
+	if proc != nil {
+		r.eventually("dead process closed", 0, func() bool { return r.status().OpenSessions == 0 })
+	}
 	if downtime < delivery.StallAfter {
 		if len(r.stalledSeqs()) != 0 {
 			t.Fatal("delivery stalled too early on restart")
@@ -64,7 +75,7 @@ func testResumeAfterRestart(t *testing.T, downtime time.Duration) {
 	r.post(reviewer, "second wake", false)
 	r.eventually("wake after restart", delivery.QueueGather, func() bool { return len(probe.attempts) == 2 })
 	got := r.codex.Handed("t1")
-	if len(got) != 2 || strings.Contains(got[1], "first wake") || !strings.Contains(got[1], "second wake") {
+	if len(got) != 2 || !strings.Contains(got[0], "first wake") || strings.Contains(got[1], "first wake") || !strings.Contains(got[1], "second wake") {
 		t.Fatalf("unexpected replay: %q", got)
 	}
 	<-probe.attempts

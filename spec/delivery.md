@@ -588,9 +588,11 @@ session boot whose seat generations still match. A change of owner, generation,
 boot or Codex home cancels a pending resume. An existing writer keeps control.
 A failed resume does not resend the bundle. After a stall, a new bundle can
 request another wake. A daemon restart preserves the original stall deadline
-based on acceptance time. The worker does not approve interactive requests and
-closes after the turn ends and the thread is no longer active. If turn events
-arrive during a status check, the worker discards the stale snapshot.
+based on acceptance time, even if the registered Codex process exited without
+a session-end hook while the daemon was down. The worker does not approve
+interactive requests and closes after the turn ends and the thread is no longer
+active. If turn events arrive during a status check, the worker discards
+the stale snapshot.
 
 On Windows the adapter uses a native executable. Shell wrappers cannot carry
 the bundle. Failure to start the process, including a command line that is
