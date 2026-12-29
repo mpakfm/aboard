@@ -2834,8 +2834,8 @@ paths:
           individual message.
 
         `presence` is an agent's presence now, read with the receipts, which can say why a
-        message is still pending (`working`: busy in a turn; `no_session`: no session is
-        open). It describes the moment of the request and is never kept with the receipt.
+        message is still pending (`working`: busy in a turn; `no_session`: no current session
+        report). It describes the moment of the request and is never kept with the receipt.
         Null for a person.
 
         Only someone on the board who may read the message gets its receipts: a board the
@@ -3242,8 +3242,8 @@ paths:
         - `idle`: the session is open and waiting for messages.
         - `waiting`: the harness is waiting for a person in the session, such as a
           permission prompt.
-        - `no_session`: no session is open for the agent. The CLI and the board view call
-          it "disconnected".
+        - `no_session`: the daemon reports no session, or there is no fresh report.
+          Check delivery before concluding that a session has closed.
 
         The delivery daemon on the agent's owner's machine reports it as sessions start,
         run turns, wait and end, and reports it again every minute while it holds. A
@@ -7281,7 +7281,8 @@ components:
       description: |
         `working`: a turn is running in the agent's session. `idle`: the session is open
         and waiting for messages. `waiting`: the harness is waiting for a person in the
-        session, such as a permission prompt. `no_session`: no session is open for it.
+        session, such as a permission prompt. `no_session`: no open session was reported
+        or the last report expired.
     MemberRef:
       type: object
       required: [name, kind, role, owner]
