@@ -276,7 +276,7 @@ func TestPinsFilterPagesEventsAndExportByOriginalAudience(t *testing.T) {
 			}
 			if !withheld {
 				target := []answer{first, hidden, last, hidden}[i]
-				if string(e.Data) != fmt.Sprintf(`{"message_id":"%s"}`, target.str("id")) {
+				if string(e.Data) != fmt.Sprintf(`{"message_id":%q}`, target.str("id")) {
 					t.Fatal(string(e.Data))
 				}
 			}
@@ -484,4 +484,48 @@ func TestPinsRollbackCacheFailureAndRecovery(t *testing.T) {
 	if got := s.pinList(s.owner, pins); len(got.Items) != 1 || got.Items[0] != want.Items[0] {
 		t.Fatal(got)
 	}
+}
+
+func TestPinsRecheckAudienceWhenVisibilityChanges(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	name, writer, reviewer := s.pair("starter")
+	room := "/v1/boards/" + name
+	pins := room + "/pins"
+	msg := s.searchPost(s.owner, name, map[string]any{"body": "for the writer", "to": []string{"@writer"}})
+	target := pins + "/" + msg.str("id")
+	s.checkPinReceipt(s.call("PUT", target, s.owner, nil, ""))
+	check := func(token string, visible bool) {
+		t.Helper()
+		current := s.pinList(token, pins)
+		want := 0
+		if visible {
+			want = 1
+		}
+		if len(current.Items) != want || current.NextBefore != nil {
+			t.Fatal(current)
+		}
+		evs, _ := s.eventsOf(token, name)
+		for _, e := range evs {
+			if e.Type == "message.pinned" {
+				if e.DataWithheld == visible || strings.Contains(string(e.Data), msg.str("id")) != visible {
+					t.Fatalf("visibility did not follow access to the original message: %+v", e)
+				}
+				return
+			}
+		}
+		t.Fatal("missing pin event")
+	}
+	check(reviewer, true)
+	s.want(s.call("DELETE", target, reviewer, nil, "denied"), 403, "human_token_required")
+	policy := func(preset string) {
+		t.Helper()
+		s.want(s.call("PATCH", room, s.owner, map[string]any{"policy": map[string]any{"preset": preset}}, ""), 200, "")
+	}
+	policy("recommended")
+	check(writer, true)
+	check(reviewer, false)
+	s.want(s.call("DELETE", target, reviewer, nil, "denied"), 404, "message_not_found")
+	policy("starter")
+	check(reviewer, true)
 }
