@@ -1,5 +1,6 @@
 "use client";
 
+import { MessageSearch } from "./discovery";
 import { useChatAttention } from "./tab-attention";
 
 // BoardView shows one board as a room: the conversation in the centre with the message
@@ -718,9 +719,12 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
             </div>
             {centre(
               <>
-            {views.length > 1 && <div className={`${column} shrink-0 pb-3`}><div role="tablist" aria-label="Board views" className="board-views inline-flex max-w-full gap-0.5 overflow-x-auto rounded-box border border-rule bg-surface p-1">
+            <div className={`${column} flex shrink-0 items-center gap-1 pb-2`}>
+            {views.length > 1 && <div role="tablist" aria-label="Board views" className="board-views inline-flex max-w-full gap-0.5 overflow-x-auto rounded-box border border-rule bg-surface p-1">
               {views.map((v, i) => <button key={v} type="button" role="tab" id={`tab-${v}`} aria-selected={shownView === v} tabIndex={shownView === v ? 0 : -1} onKeyDown={(e) => { if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return; e.preventDefault(); const next = e.key === "Home" ? views[0] : e.key === "End" ? views[views.length - 1] : views[(i + (e.key === "ArrowRight" ? 1 : views.length - 1)) % views.length]; setView(next); document.getElementById(`tab-${next}`)?.focus(); }} aria-controls={`view-${v}`} onClick={() => setView(v)} className={cn("min-h-9 shrink-0 rounded-control px-3 transition-colors duration-[140ms] ease-out pointer-coarse:min-h-11", shownView === v ? "bg-selected font-bold text-ink" : "text-muted hover:bg-hover hover:text-ink", v === "files" && "animate-appear")}>{v === "conversation" ? "Conversation" : v === "tasks" ? <>Tasks <span className="font-normal text-muted tabular-nums">{tasks.length}</span></> : <>Files <span className="font-normal text-muted tabular-nums">{files.length}</span></>}</button>)}
-            </div></div>}
+            </div>}
+            {s.board?.on_board && <MessageSearch board={s.board} boards={s.boards} />}
+            </div>
             {taskState.list?.more && shownView === "tasks" && <p className={`${column} py-2 text-meta text-muted`}>Showing the first {tasks.length} tasks.</p>}
             {taskState.error !== null && <div className={column}><Problem error={taskState.error} /></div>}
             {fileState.error !== null && <div className={column}><Problem error={fileState.error} /></div>}

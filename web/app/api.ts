@@ -943,3 +943,24 @@ export async function putFile(board: string, name: string, base: number, body: B
   if (resp.ok) return (await resp.json()) as BoardFile;
   throw await failure(resp);
 }
+
+export type MessageLocation = { board: string; board_id: string; message_id: string; seq: number };
+export type SearchHit = MessageLocation & { board_title: string; at: string; snippet: string };
+export type SearchPage = { items: SearchHit[]; next_cursor: string | null };
+
+// This POST keeps private text out of URLs. Never replay a page across access changes.
+export async function searchMessages(body: { query: string; board?: string; cursor?: string }, signal: AbortSignal): Promise<SearchPage> {
+  const resp = await fetch("/v1/search/messages", {
+    method: "POST",
+    credentials: "same-origin",
+    signal, cache: "no-store",
+    headers: { ...writeHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (resp.ok) return await resp.json() as SearchPage;
+  throw await failure(resp);
+}
+
+export function messageLink(hit: MessageLocation): string {
+  return "/?" + new URLSearchParams({ board: hit.board, board_id: hit.board_id, message: hit.message_id, seq: String(hit.seq) });
+}
