@@ -40,13 +40,11 @@ func (s *testServer) searchPost(token, name string, data map[string]any) answer 
 func (s *testServer) checkHits(token, query string, expected ...answer) {
 	s.t.Helper()
 	page := s.search(token, api.MessageSearchRequest{Query: query})
-	if page.NextCursor != nil || len(page.Items) != len(expected) {
-		s.t.Fatalf("search %q got %v, want %d messages on one page", query, page, len(expected))
+	sameID := func(hit api.MessageSearchHit, want answer) bool {
+		return hit.MessageId == want.str("id")
 	}
-	for i, hit := range page.Items {
-		if hit.MessageId != expected[i].str("id") {
-			s.t.Errorf("search %q, item %d: unexpected message %s", query, i, hit.MessageId)
-		}
+	if page.NextCursor != nil || !slices.EqualFunc(page.Items, expected, sameID) {
+		s.t.Fatalf("search %q got %v, want %d messages on one page", query, page, len(expected))
 	}
 }
 
@@ -190,6 +188,10 @@ func TestMessageSearchPrivateDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
+	var saved int
+	if err := db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM idempotency WHERE key='search-read'").Scan(&saved); err != nil || saved != 0 {
+		t.Fatalf("search saved %d responses: %v", saved, err)
+	}
 	if _, err := db.ExecContext(t.Context(), "UPDATE messages SET ask_json=json_set(ask_json,'$.to','missing') WHERE id=?", ask.str("id")); err != nil {
 		t.Fatal(err)
 	}
@@ -226,8 +228,15 @@ func TestMessageSearchValidationAndCookie(t *testing.T) {
 		t.Fatal("search omitted CSRF")
 	}
 	for _, q := range []api.MessageSearchRequest{
-		{}, {Query: "   "}, {Query: "needle" + strings.Repeat("я", 251)}, {Query: "needle", Limit: ptr(51)},
-		{Query: "needle", Limit: ptr(0)}, {Query: "needle", Cursor: ptr("bad")}, {Query: "needle", Cursor: ptr(strings.Repeat("z", 1025))},
+		{},
+		{Query: "   "},
+		{Query: "#0"},
+		{Query: "№999999999999999999999999999999999999999999"},
+		{Query: "needle" + strings.Repeat("я", 251)},
+		{Query: "needle", Limit: ptr(51)},
+		{Query: "needle", Limit: ptr(0)},
+		{Query: "needle", Cursor: ptr("bad")},
+		{Query: "needle", Cursor: ptr(strings.Repeat("z", 1025))},
 	} {
 		got := s.call("POST", searchPath, s.owner, q, "")
 		if got.status != http.StatusBadRequest || got.code() == "" || got.str("error", "hint") == "" || strings.Contains(got.raw, "needle") {

@@ -15,17 +15,17 @@ func (t *tx) SearchCandidates(boardIDs []string, number int64, before board.Sear
 	list, args := in(boardIDs)
 	// A reply inherits the original ask even when the reply named everyone.
 	// An unresolved root or either missing membership cannot establish visibility.
-	query := `SELECT m.id,m.board_id,m.seq,m.at,m.sender_id,m.body,m.to_json,m.recipients_json,
- m.thread_root,m.answer_json,COALESCE(r.ask_json,m.ask_json),r.sender_id,target.kind
- FROM messages m
- LEFT JOIN messages r ON r.id=m.thread_root AND r.board_id=m.board_id
- LEFT JOIN members target ON target.id=json_extract(COALESCE(r.ask_json,m.ask_json),'$.to')
-  AND target.board_id=m.board_id
- WHERE m.board_id IN ` + list + `
- AND (m.reply_to IS NULL OR r.id IS NOT NULL)
- AND (COALESCE(r.ask_json,m.ask_json)='null' OR (target.id IS NOT NULL AND EXISTS (
-  SELECT 1 FROM members a WHERE a.id=COALESCE(r.sender_id,m.sender_id) AND a.board_id=m.board_id)))
- AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=m.id)`
+	query := `SELECT m.id, m.board_id, m.seq, m.at, m.sender_id, m.body, m.to_json, m.recipients_json,
+		m.thread_root, m.answer_json, COALESCE(r.ask_json, m.ask_json), r.sender_id, target.kind
+		FROM messages m
+		LEFT JOIN messages r ON r.id = m.thread_root AND r.board_id = m.board_id
+		LEFT JOIN members target ON target.id = json_extract(COALESCE(r.ask_json, m.ask_json), '$.to')
+			AND target.board_id = m.board_id
+		WHERE m.board_id IN ` + list + `
+		AND (m.reply_to IS NULL OR r.id IS NOT NULL)
+		AND (COALESCE(r.ask_json, m.ask_json) = 'null' OR (target.id IS NOT NULL AND EXISTS (
+			SELECT 1 FROM members a WHERE a.id = COALESCE(r.sender_id, m.sender_id) AND a.board_id = m.board_id)))
+		AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = m.id)`
 	if number != 0 {
 		query += " AND m.seq=?"
 		args = append(args, number)
@@ -39,10 +39,13 @@ func (t *tx) SearchCandidates(boardIDs []string, number int64, before board.Sear
 		return err
 	}
 	defer func() { _ = rows.Close() }()
+	// Scan reuses the same destinations for the whole page. Reset the
+	// projection so a private decision cannot carry over to the next row.
+	var c board.SearchCandidate
+	var to, answer, ask string
+	var recipients, rootSender, targetKind *string
 	for rows.Next() {
-		var c board.SearchCandidate
-		var to, answer, ask string
-		var recipients, rootSender, targetKind *string
+		c = board.SearchCandidate{}
 		if err := rows.Scan(&c.ID, &c.BoardID, &c.Seq, &c.At, &c.SenderID, &c.Body, &to, &recipients,
 			&c.ThreadRoot, &answer, &ask, &rootSender, &targetKind); err != nil {
 			return err
