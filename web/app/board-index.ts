@@ -1,4 +1,4 @@
-import { type Board, type Member, type UnreadEvent, follow, get } from "./api";
+import { ApiError, type Board, type Member, type UnreadEvent, follow, get } from "./api";
 import { ReadProgress, ReplyProgress } from "./read-progress";
 
 type ListOptions = {
@@ -9,6 +9,7 @@ type ListOptions = {
   changed?: (board: Board) => void;
   replies?: (board: string) => void;
   snapshot?: (rows: Board[]) => void;
+  mismatch?: () => void;
 };
 
 /**
@@ -19,6 +20,22 @@ type ListOptions = {
 export function boardIndex(on: ListOptions) {
   let rows: Board[] | null = null;
   let request: AbortController | null = null;
+  // Check either arrival order once. A missing head can be the only indication
+  // of membership lost before the first stream started watching the room.
+  let initialIds: ReadonlySet<string> | undefined;
+  function mismatch(snapshot: Board[]) {
+    const ids = initialIds;
+    initialIds = undefined;
+    if (!ids || !snapshot.some((b) => b.on_board && !ids.has(b.id))) return false;
+    invalidate();
+    on.mismatch?.();
+    return true;
+  }
+  function initial(ids: ReadonlySet<string>) {
+    if (stopped) return;
+    initialIds = ids;
+    if (rows) mismatch(rows);
+  }
   let again = false;
   let stopped = false;
   const behind = new Set<string>();
@@ -39,7 +56,7 @@ export function boardIndex(on: ListOptions) {
       const result = await get<{ boards: Board[] }>("/v1/boards", { lifecycle: "all" }, controller.signal);
       if (controller.signal.aborted) return;
       const fresh = on.progress.list(result.boards, gen);
-      if (!fresh) return;
+      if (!fresh || mismatch(fresh)) return;
       const old = new Map(rows?.map((b) => [b.id, b]));
       rows = fresh.map((b) => {
         if (!b.on_board) { revisions.delete(b.id); return b; }
@@ -81,6 +98,7 @@ export function boardIndex(on: ListOptions) {
     else void load();
   }
   function invalidate(id?: string) {
+    initialIds = undefined;
     request?.abort();
     request = null;
     on.progress.forget(id);
@@ -121,7 +139,7 @@ export function boardIndex(on: ListOptions) {
     if (rows) on.rows(rows = rows.map((b) => on.progress.apply(b)));
   }
   return {
-    refresh, invalidate, head, unread, apply,
+    refresh, invalidate, initial, head, unread, apply,
     has: (id: string) => rows?.some((b) => b.id === id) ?? false,
     find: (name: string) => rows?.find((b) => b.name === name),
     stop: () => { stopped = true; request?.abort(); },
@@ -156,12 +174,23 @@ export function watchBoardList(setBoards: (rows: Board[]) => void, setFact: (id:
       if (!controller.signal.aborted) reset(b.id);
     }
   };
+  const clearFacts = () => { for (const id of members.keys()) reset(id); };
+  function refused(e: unknown) {
+    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+      stop();
+      index.stop();
+      clearFacts();
+      setBoards([]);
+    }
+    setError(e);
+  }
   const index = boardIndex({
-    progress: new ReadProgress(), rows: setBoards, error: setError, changed: loadFacts,
+    progress: new ReadProgress(), rows: setBoards, error: refused, changed: loadFacts, mismatch: clearFacts,
     snapshot: () => { for (const id of members.keys()) if (!index.has(id)) reset(id); },
   });
   index.refresh();
   const stop = follow({
+    initial: index.initial,
     head: index.head,
     presence: (p) => {
       const b = index.find(p.board);
@@ -170,11 +199,11 @@ export function watchBoardList(setBoards: (rows: Board[]) => void, setFact: (id:
     unavailable: (id) => { reset(id); index.invalidate(id); },
     open: (reconnected) => {
       if (!reconnected) return;
-      for (const id of members.keys()) reset(id);
+      clearFacts();
       index.invalidate();
     },
     unread: index.unread,
-    error: setError,
+    error: refused,
   });
   return () => { stop(); index.stop(); for (const controller of members.values()) controller.abort(); };
 }

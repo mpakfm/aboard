@@ -129,6 +129,7 @@ export function watchInbox({
   const index = boardIndex({
     progress: new ReadProgress(),
     rows: setBoards,
+    mismatch: () => { clearAccess(); reread(); },
     error: (e) => problem("boards", e ?? undefined),
     replies: loadReplies,
     snapshot: (rows) => {
@@ -153,6 +154,7 @@ export function watchInbox({
   };
   load();
   const stop = follow({
+    initial: index.initial,
     unread: index.unread,
     open: (reconnected) => { problem("stream"); if (reconnected) reset(); },
     head: (name, seq, id) => {

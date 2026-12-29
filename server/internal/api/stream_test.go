@@ -19,8 +19,9 @@ const streamWait = 5 * time.Second
 // eventStream reads an open GET /v1/stream one block at a time: an event or a comment,
 // without the blank line that ends it.
 type eventStream struct {
-	t      *testing.T
-	blocks chan string
+	initialHeads string
+	t            *testing.T
+	blocks       chan string
 	// unreads holds the `unread` events, kept apart from blocks so that tests of other
 	// events read on as a client that ignores them would.
 	unreads chan string
@@ -59,7 +60,7 @@ func (s *testServer) openStreamWith(sign func(*http.Request)) *eventStream {
 		cancel()
 		s.t.Fatalf("stream status %d: %s", resp.StatusCode, body)
 	}
-	st := &eventStream{t: s.t, blocks: make(chan string, 256), unreads: make(chan string, 256), done: make(chan struct{}), cancel: cancel}
+	st := &eventStream{initialHeads: resp.Header.Get("X-Aboard-Initial-Heads"), t: s.t, blocks: make(chan string, 256), unreads: make(chan string, 256), done: make(chan struct{}), cancel: cancel}
 	go st.read(ctx, resp.Body)
 	s.t.Cleanup(func() {
 		cancel()
@@ -185,6 +186,9 @@ func TestStreamStartsWithTheHeadOfEveryBoardTheHumanIsOn(t *testing.T) {
 	mustStatus(t, b, err, 201)
 
 	st := s.openStream(s.owner)
+	if st.initialHeads != "2" {
+		t.Fatalf("initial heads = %q, want two visible boards", st.initialHeads)
+	}
 	for _, want := range []head{s.boardHead(s.owner, paired), s.boardHead(s.owner, "zeta")} {
 		if got := st.head(); got != want {
 			t.Fatalf("head %+v, want %+v", got, want)

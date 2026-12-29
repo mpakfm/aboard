@@ -604,6 +604,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
 
   const index = boardIndex({
     progress, rows: (boards) => set({ boards }),
+    mismatch: reset,
     error: (e) => { if (e && !denied(e)) set({ error: e }); },
     snapshot: (boards) => {
       const here = boards.find((b) => b.name === name);
@@ -618,6 +619,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
   index.refresh();
   start(false);
   const stop = follow({
+    initial: index.initial,
     open: (reconnected) => {
       if (!reconnected) return;
       heads.clear();

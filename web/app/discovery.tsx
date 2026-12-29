@@ -43,7 +43,7 @@ export function ResultLink({ hit }: { hit: SearchHit }) {
 }
 
 export function DiscoveryError({ error }: { error: unknown }) {
-  return error instanceof ApiError && error.status === 501
+  return error instanceof ApiError && (error.status === 501 || (error.status === 404 && error.code === "not_found"))
     ? <p role="alert">This server does not support this feature yet.</p>
     : <Problem error={error} />;
 }

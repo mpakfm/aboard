@@ -128,6 +128,7 @@ func (s headStream) VisitStreamResponse(w http.ResponseWriter) error {
 		return err
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("X-Aboard-Initial-Heads", fmt.Sprint(len(first.Heads)))
 	w.Header().Set("Cache-Control", "no-cache")
 	if !s.send(rc, func() error {
 		w.WriteHeader(http.StatusOK)

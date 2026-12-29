@@ -4465,6 +4465,14 @@ paths:
       responses:
         "200":
           description: The event stream
+          headers:
+            X-Aboard-Initial-Heads:
+              description: |
+                Number of head events in the initial membership snapshot, including
+                zero for a person on no boards. Compare their board IDs with a list
+                fetched concurrently to detect membership lost before the first stream.
+                Older servers omit this header.
+              schema: {type: integer, minimum: 0}
           content:
             text/event-stream:
               schema:

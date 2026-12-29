@@ -691,6 +691,8 @@ export type StreamHandlers = {
   unavailable?: (boardId: string, memberId?: string) => void;
   /** open runs each time the stream connects, so a reader can reread what it may have missed. */
   open?: (reconnected: boolean) => void;
+  /** Membership at the start of this stream, if the server advertises its size. */
+  initial?: (ids: ReadonlySet<string>) => void;
   /** error gets a refused session; following then ends. */
   error: (e: ApiError) => void;
 };
@@ -701,7 +703,7 @@ export type StreamHandlers = {
  * again, so nothing is missed. It returns a function that stops.
  */
 export function follow(on: StreamHandlers): () => void {
-  let opened = false;
+  let retrying = false;
   const stopped = new AbortController();
   (async () => {
     for (let wait = 1000; !stopped.signal.aborted; wait = Math.min(wait * 2, 30_000)) {
@@ -720,8 +722,11 @@ export function follow(on: StreamHandlers): () => void {
         }
         if (resp.ok && resp.body) {
           wait = 500; // connected: the next retry starts short again
-          on.open?.(opened);
-          opened = true;
+          on.open?.(retrying);
+          const count = resp.headers.get("X-Aboard-Initial-Heads");
+          let remaining = count && /^\d+$/.test(count) ? Number(count) : -1;
+          const ids = new Set<string>();
+          if (remaining === 0) on.initial?.(ids);
           await readEvents(resp.body, () => {
             clearTimeout(silence);
             silence = setTimeout(stop, silentLimit);
@@ -730,6 +735,10 @@ export function follow(on: StreamHandlers): () => void {
             if (event === "head") {
               const head = JSON.parse(data) as { board: string; board_id?: string; seq: number };
               on.head(head.board, head.seq, head.board_id);
+              if (remaining > 0 && head.board_id) {
+                ids.add(head.board_id);
+                if (--remaining === 0) on.initial?.(ids);
+              }
             } else if (event === "presence") {
               on.presence?.(JSON.parse(data) as PresenceEvent);
             } else if (event === "unread") {
@@ -750,6 +759,7 @@ export function follow(on: StreamHandlers): () => void {
         stopped.signal.removeEventListener("abort", stop);
       }
       if (stopped.signal.aborted) return;
+      retrying = true;
       await reconnectWait(stopped.signal, reconnectDelay(wait));
     }
   })();

@@ -39,7 +39,7 @@ export default function BoardList({ onSignOut }: { onSignOut: () => void }) {
     <div className="flex min-h-dvh flex-col">
       <Header account={<Account onSignOut={onSignOut} />} />
       <main className="mx-auto w-full max-w-[960px] px-4 py-8 sm:px-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h1 className="text-headline font-bold">Your boards</h1><MessageSearch boards={boards} /></div>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h1 className="text-headline font-bold">Your boards</h1>{!!boards?.length && <MessageSearch boards={boards} />}</div>
         <a href="/?inbox" className="mb-5 inline-flex min-h-11 items-center gap-2 font-bold">Inbox{inboxCount > 0 && <span className="rounded-[6px] bg-attention px-2 text-meta text-on-accent tabular-nums">{inboxCount}</span>}</a>
         {error !== null && <Problem error={error} />}
         {boards === null && error === null && (
