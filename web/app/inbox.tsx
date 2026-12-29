@@ -1,18 +1,17 @@
 "use client";
 
 import { useTabAttention } from "./tab-attention";
-import { boardIndex } from "./board-index";
-import { ReadProgress } from "./read-progress";
+import { watchInbox } from "./inbox-feed";
 
 import { ArrowLeft, Clock, CornerDownLeft, Menu } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { type AskList, type Board, type Me, type Member, type Message, type RepliesWaiting, ackBoard, follow, get, listTasks, repliesWaiting } from "./api";
+import { type Board, type Message, type RepliesWaiting, ackBoard } from "./api";
 import { Account } from "./account";
 import { AskAnswers, askChanged } from "./ask-ui";
 import { Attachments } from "./attachments";
-import { type BoardFacts, attentionCount, orderedAsks, worthALook } from "./asks";
+import { type BoardFacts, attentionCount, worthALook } from "./asks";
 import { Markdown, messagePreview } from "./markdown";
 import { Sheet, useBackEntry, useWide } from "./sheet";
 import { StatusWord, agentStatus, blocksOf } from "./status";
@@ -73,135 +72,21 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
   const [error, setError] = useState<unknown>(null);
   const [now, setNow] = useState(Date.now());
   const refresh = useRef<() => void>(() => {});
+  const access = useRef(0);
   useEffect(() => {
-    let live = true;
-    // A stream burst must not invalidate a read already in flight or launch another
-    // copy of it. Each section publishes as soon as its own request answers.
-    const failures = new Map<string, unknown>();
-    const problem = (section: string, e?: unknown) => {
-      if (!live) return;
-      if (e === undefined) failures.delete(section); else failures.set(section, e);
-      setError(failures.values().next().value ?? null);
-    };
-    const coalesce = (read: (current: () => boolean) => Promise<void>) => {
-      let running = false;
-      let pending = false;
-      return () => {
-        pending = true;
-        if (running) return;
-        running = true;
-        void (async () => {
-          try {
-            while (live && pending) { pending = false; await read(() => live && !pending); }
-          } finally { running = false; }
-        })();
-      };
-    };
-    let generation = 0;
-    let currentBoards = new Map<string, Board>();
-    const detailsPending = new Set<string>();
-    const detailsRunning = new Set<string>();
-    const detailsFailed = new Set<string>();
-    const detailsLoaded = new Map<string, string>();
-    const readDetails = () => {
-      if (!live) return;
-      for (const name of detailsPending) {
-        if (detailsRunning.size >= 3) break;
-        if (detailsRunning.has(name)) continue;
-        detailsPending.delete(name);
-        const board = currentBoards.get(name);
-        if (!board?.on_board || board.lifecycle === "archived") continue;
-        detailsRunning.add(name);
-        const epoch = generation;
-        void Promise.all([get<{ members: Member[] }>(`/v1/boards/${encodeURIComponent(name)}/members`), listTasks(name)]).then(([members, tasks]) => {
-          if (!live || generation !== epoch || currentBoards.get(name)?.id !== board.id) return;
-          detailsFailed.delete(name);
-          detailsLoaded.set(name, board.id);
-          setFacts((previous) => {
-            const facts = new Map(previous.map((f) => [f.board.id, f]));
-            facts.set(board.id, { board, members: members.members, tasks: tasks.tasks });
-            return [...currentBoards.values()].flatMap((b) => facts.get(b.id) ?? []);
-          });
-        }, () => {
-          if (!live || generation !== epoch || currentBoards.get(name)?.id !== board.id) return;
-          detailsFailed.add(name);
-          setFacts((previous) => previous.filter((f) => f.board.id !== board.id));
-        }).finally(() => {
-          detailsRunning.delete(name);
-          if (!live) return;
-          setUnavailable(detailsFailed.size);
-          readDetails();
-        });
-      }
-    };
-    const refreshDetails = (name: string) => { detailsPending.add(name); readDetails(); };
-    const loadAsks = coalesce(async (current) => {
-      try {
-        const questions = await get<AskList>("/v1/asks", { to_me: true, state: "open", limit: 200 });
-        if (!current()) return;
-        setAsks(orderedAsks(questions.asks));
-        setMore(questions.more);
-        problem("asks");
-      } catch (e) { problem("asks", e); }
-    });
-    const loadReplies = coalesce(async (current) => {
-      try {
-        const waitingReplies = await repliesWaiting(50);
-        if (!current()) return;
-        setReplies(waitingReplies); setReplied([]); setRepliesFailed(false);
-      } catch { if (current()) setRepliesFailed(true); }
-    });
-    const loadPerson = coalesce(async () => {
-      try {
-        const person = await get<Me>("/v1/me");
-        if (live) setMe(person.name);
-        problem("person");
-      } catch (e) { problem("person", e); }
-    });
-    const index = boardIndex({
-      progress: new ReadProgress(),
-      rows: setBoards,
-      error: (e) => problem("boards", e ?? undefined),
-      replies: loadReplies,
-      snapshot: (rows) => {
-        currentBoards = new Map(rows.filter((b) => b.on_board && b.lifecycle !== "archived").map((b) => [b.name, b]));
-        setFacts((previous) => previous.filter((f) => currentBoards.get(f.board.name)?.id === f.board.id));
-        for (const name of detailsFailed) if (!currentBoards.has(name)) detailsFailed.delete(name);
-        setUnavailable(detailsFailed.size);
-        for (const [name, board] of currentBoards) if (detailsLoaded.get(name) !== board.id) detailsPending.add(name);
-        readDetails();
+    const inbox = watchInbox({
+      setBoards, setAsks, setMore, setReplies, setReplied, setRepliesFailed,
+      setFacts, setUnavailable, setMe, setError,
+      clearMessages() {
+        access.current++;
+        setAsks(null); setMore(false); setReplies(null); setRepliesFailed(false); setReplied([]); setSent(null);
       },
+      refreshOnboarding() { obRefresh.current(); },
     });
-    const load = () => { loadAsks(); loadReplies(); index.refresh(); loadPerson(); };
-    const reset = (id?: string) => {
-      generation++;
-      detailsLoaded.clear();
-      currentBoards.clear();
-      setFacts([]);
-      if (id) { setAsks(null); setReplies(null); setSent(null); }
-      index.invalidate(id);
-      loadAsks(); loadReplies(); loadPerson(); obRefresh.current();
-    };
-    refresh.current = load;
-    load();
-    const stop = follow({
-      unread: index.unread,
-      open: (reconnected) => { problem("stream"); if (reconnected) reset(); },
-      head: (name, seq, id) => {
-        const board = index.find(name);
-        if (board && id && board.id !== id) { reset(board.id); return; }
-        index.head(name, seq, id);
-        if (board && id && board.head_seq >= seq) return;
-        loadAsks(); loadReplies(); refreshDetails(name); obRefresh.current();
-      },
-      presence: (p) => refreshDetails(p.board),
-      unavailable: reset,
-      error: (e) => problem("stream", e),
-    });
-    const changed = () => load();
-    window.addEventListener(askChanged, changed);
+    refresh.current = inbox.refresh;
+    window.addEventListener(askChanged, inbox.refresh);
     const tick = setInterval(() => setNow(Date.now()), 30_000);
-    return () => { live = false; stop(); index.stop(); clearInterval(tick); window.removeEventListener(askChanged, changed); };
+    return () => { inbox.stop(); clearInterval(tick); window.removeEventListener(askChanged, inbox.refresh); };
   }, []);
   // Snoozing is kept by this browser only: the API has no per-person snooze yet.
   const waiting = asks?.filter((a) => !(snoozed[a.id] > now)) ?? null;
@@ -292,15 +177,23 @@ export default function Inbox({ onSignOut }: { onSignOut: () => void }) {
   const busiest = working.reduce<(typeof working)[number] | null>((a, b) => (a && a.agents >= b.agents ? a : b), null);
   const workingCount = working.reduce((n, f) => n + f.agents, 0);
   const markRead = (b: Board) => { void ackBoard(b.name, b.head_seq).then(() => refresh.current(), setError); };
-  const answered = (reply: Message) => { if (current) setSent({ to: `@${current.from.name}`, body: reply.body, at: Date.now() }); setPicked(null); setReading(false); refresh.current(); };
+  // A send may finish after a reconnect discarded its original recipient.
+  const epoch = access.current;
+  const answered = (reply: Message) => {
+    if (epoch !== access.current) return;
+    if (current) setSent({ to: `@${current.from.name}`, body: reply.body, at: Date.now() });
+    setPicked(null); setReading(false); refresh.current();
+  };
   // The sent line names whom the server sent the reply to.
   const closeReply = () => {
+    if (epoch !== access.current) return;
     if (current) setReplied((ids) => [...ids, current.id]);
     setPicked(null);
     setReading(false);
     refresh.current();
   };
   const sentReply = (reply: Message) => {
+    if (epoch !== access.current) return;
     if (current) setSent({ to: andList(reply.to.length > 0 ? reply.to : [`@${current.from.name}`]), body: reply.body, at: Date.now() });
     closeReply();
   };
