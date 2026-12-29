@@ -81,6 +81,36 @@ func sameAllocation(a, b []HandoffPart) bool {
 	return true
 }
 
+// BundleHash identifies the exact rendered input without retaining its text.
+func BundleHash(text string) string {
+	hash := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(hash[:])
+}
+
+// The previous input can still be first when the next one arrives, even
+// before the session has reported its first turn.
+func (s *session) wakeHashes(bundle string) map[string]bool {
+	hashes := map[string]bool{BundleHash(bundle): true}
+	for _, dl := range s.awaitingTurn {
+		h := s.handoffs[dl.HandoffID]
+		if h == nil || h.manifest.Session != s.key || h.manifest.Boot != s.boot {
+			continue
+		}
+		current := true
+		for _, part := range h.manifest.Parts {
+			a := s.agents[part.Agent.Key()]
+			if a == nil || a.adopting || a.problem != "" || a.generation != part.Generation {
+				current = false
+				break
+			}
+		}
+		if current {
+			hashes[h.manifest.PayloadHash] = true
+		}
+	}
+	return hashes
+}
+
 // prepare saves every admitted part before any of its text reaches the harness.
 func (s *session) prepare(ctx context.Context, c composed, prefix, text string) (*sessionHandoff, []*Delivery, error) {
 	for _, p := range c.parts {
@@ -131,8 +161,7 @@ func (s *session) prepare(ctx context.Context, c composed, prefix, text string) 
 			}
 		}
 	}
-	hash := sha256.Sum256([]byte(text))
-	manifest.PayloadHash = hex.EncodeToString(hash[:])
+	manifest.PayloadHash = BundleHash(text)
 	for _, p := range c.parts {
 		a := s.agents[p.agent.Key()]
 		if a == nil || a.problem != "" || a.adopting {

@@ -210,7 +210,7 @@ func queue(args []string) int {
 		fmt.Fprintln(os.Stderr, "Error: direct app-server input is not allowed for spawned sub-agents")
 		return 1
 	}
-	if strict && info.Unloaded {
+	if strict && info.Unloaded && os.Getenv("FAKE_CODEX_RELEASE") == "" {
 		fmt.Fprintln(os.Stderr, "Error: No active session found matching the supplied ID.")
 		return 1
 	}
@@ -243,6 +243,7 @@ func appServer() int {
 	in := bufio.NewScanner(os.Stdin)
 	out := json.NewEncoder(os.Stdout)
 	initialized := false
+	var resumed string
 	strict := os.Getenv("FAKE_CODEX_STRICT") == "1"
 	home := codexHome()
 	reply := func(id, result any) { _ = out.Encode(map[string]any{"id": id, "result": result}) }
@@ -291,6 +292,29 @@ func appServer() int {
 				"platformFamily": family, "platformOs": platform,
 			})
 			_ = out.Encode(map[string]any{"method": "remoteControl/status/changed", "params": map[string]any{"status": "disabled"}})
+		case "thread/queue/list", "thread/resume":
+			var p struct{ ThreadID string }
+			known, err := threads(strict)
+			if json.Unmarshal(req.Params, &p) != nil || err != nil || os.Getenv("FAKE_CODEX_RELEASE") == "" ||
+				!known[p.ThreadID].visibleIn(home) || !known[p.ThreadID].Unloaded {
+				fail(req.ID, -32600, "invalid wake target")
+				continue
+			}
+			if req.Method == "thread/queue/list" {
+				raw, err := readInRoot(os.Getenv("FAKE_CODEX_LOG"))
+				var entry struct{ Thread, Message string }
+				if err != nil || json.Unmarshal(raw, &entry) != nil || entry.Thread != p.ThreadID {
+					fail(req.ID, -32600, "expected one accepted message")
+					continue
+				}
+				input := []map[string]string{{"type": "text", "text": entry.Message}}
+				reply(req.ID, map[string]any{"data": []any{map[string]any{"input": input}}})
+				continue
+			}
+			resumed = p.ThreadID
+			_ = out.Encode(map[string]any{"method": "turn/started", "params": map[string]string{"threadId": resumed}})
+			reply(req.ID, map[string]any{"thread": map[string]string{"id": resumed}})
+			_ = out.Encode(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": resumed, "turn": map[string]string{"status": "completed"}}})
 		case "thread/read":
 			var p struct {
 				ThreadID string `json:"threadId"`
@@ -386,6 +410,11 @@ func appServer() int {
 			reply(req.ID, map[string]any{"data": data})
 		default:
 			fail(req.ID, -32601, "method not found: "+req.Method)
+		}
+	}
+	if resumed != "" {
+		if err := appendRecord(os.Getenv("FAKE_CODEX_RELEASE"), map[string]string{"thread": resumed}); err != nil {
+			return 1
 		}
 	}
 	return 0

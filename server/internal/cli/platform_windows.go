@@ -27,6 +27,7 @@ func prepareProfile(p paths) error {
 	}
 	for _, path := range []string{
 		p.ownerToken(), p.credentials(), p.servers(), p.heads(), p.pidFile(), p.serverLog(),
+		filepath.Join(p.config, "codex-resume.json"),
 		p.daemonLock(), p.daemonPID(), p.daemonLog(), upgradeLock(p), localLock(p),
 		filepath.Join(p.state, "daemon.stop"), filepath.Join(p.state, "server.stop"),
 		p.deliveryDB(), p.deliveryDB() + "-wal", p.deliveryDB() + "-shm", p.deliveryDB() + "-journal",

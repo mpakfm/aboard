@@ -52,6 +52,27 @@ func TestNativeCodex(t *testing.T) {
 		a, b := pairCodex(t, p)
 		testCodexThreads(t, p, a, b)
 	})
+	t.Run("resume selected thread", func(t *testing.T) {
+		p := codexProfile(t, dir)
+		released := filepath.Join(p.dir, "released.jsonl")
+		p.env = append(p.env, "FAKE_CODEX_RELEASE="+released)
+		p.run("daemon", "status", "--json")
+		config := filepath.Join(p.state, "config", "codex-resume.json")
+		if err := os.WriteFile(config, []byte(`["`+codexA+`"]`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		a, b := pairCodex(t, p)
+		a.codexHook("end", "SessionEnd", "")
+		p.writeThreads(true)
+		const marker = "resume-unloaded-thread"
+		b.run("say", "--to", "@writer", marker)
+		eventually(t, "closed A to receive its message", func() bool { return !p.unreadBy("writer", marker) })
+		eventually(t, "private app-server to exit after A's turn", func() bool {
+			raw, err := os.ReadFile(released)
+			return err == nil && strings.TrimSpace(string(raw)) == `{"thread":"`+codexA+`"}`
+		})
+		checkCodexQueue(t, p, []string{codexA}, []string{marker})
+	})
 	t.Run("queue rejection", func(t *testing.T) {
 		p := codexProfile(t, dir)
 		p.env = append(p.env, "FAKE_CODEX_QUEUE_ECHO=1")

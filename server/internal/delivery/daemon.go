@@ -33,6 +33,8 @@ type Config struct {
 	// adapters whose agent references are already trusted, such as contract fixtures.
 	ResolveAgent func(context.Context, AgentRef) (AgentRef, error)
 	Adapters     []Adapter
+	// CodexResume lists the exact thread IDs the owner permits us to wake after unload.
+	CodexResume []string
 	// Connect returns the connection to one server. It is called once per server URL,
 	// when the first agent on that server is bound.
 	Connect func(serverURL string) Server
@@ -212,6 +214,9 @@ func (d *Daemon) restore(ctx context.Context) error {
 		s.deliveryWarning = r.DeliveryWarning
 		s.boot, s.open, s.proc, s.lost, s.started, s.turned = r.Boot, r.Open, r.Process, r.Lost, true, r.Turned
 		s.inTurn, s.seenTurns = r.InTurn, r.SeenTurns
+		if !r.Open && d.resumeCodex(r.Key) {
+			s.inTurn = false
+		}
 		s.peerTurnActive, s.peerTurn, s.busyAt = r.PeerTurnActive, r.PeerTurn, r.BusyAt
 		d.open[r.Key] = r.Open
 		d.turned[r.Key] = r.Turned
@@ -235,8 +240,8 @@ func (d *Daemon) restore(ctx context.Context) error {
 			if deliveries[i].Agent.Key() == b.Agent.Key() {
 				dl := deliveries[i]
 				a.deliveries[dl.ID] = &dl
-				if s.seenTurns && !dl.AcceptedAt.IsZero() && dl.TurnStartedAt.IsZero() && dl.Session == s.key && dl.Boot == s.boot {
-					s.awaitingTurn = append(s.awaitingTurn, &dl)
+				if !dl.AcceptedAt.IsZero() && dl.TurnStartedAt.IsZero() && dl.Session == s.key && dl.Boot == s.boot {
+					s.awaitTurn(&dl)
 				}
 			}
 		}
@@ -478,6 +483,9 @@ func (d *Daemon) setOwner(agent AgentRef, s *session) *session {
 	defer d.mu.Unlock()
 	d.rememberLocked(agent)
 	prev := d.owners[agent.Key()]
+	if prev != nil && prev != s {
+		prev.cancelResumeLocked()
+	}
 	d.owners[agent.Key()] = s
 	d.watchLocked(agent)
 	if prev == s {
@@ -492,6 +500,7 @@ func (d *Daemon) dropOwner(agent AgentRef, s *session) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.owners[agent.Key()] == s {
+		s.cancelResumeLocked()
 		delete(d.owners, agent.Key())
 	}
 }
@@ -734,7 +743,23 @@ func (d *Daemon) setMode(ctx context.Context, req Request) Response {
 	return Response{V: ProtocolVersion, Mode: now, Changed: now == req.Mode}
 }
 
-// idleLoop stops the daemon once no session has been open for IdleExit.
+func (d *Daemon) resumeCodex(key SessionKey) bool {
+	return key.Harness == "codex" && key.ID != "" && slices.Contains(d.cfg.CodexResume, key.ID)
+}
+
+// Keep listening while an opted-in thread still owns a seat, even if all chats unload.
+func (d *Daemon) hasWakeTarget() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, s := range d.owners {
+		if d.resumeCodex(s.key) {
+			return true
+		}
+	}
+	return false
+}
+
+// idleLoop stops the daemon once no session has been open or wakeable for IdleExit.
 func (d *Daemon) idleLoop(ctx context.Context) error {
 	for {
 		if d.openCount() > 0 {
@@ -750,7 +775,7 @@ func (d *Daemon) idleLoop(ctx context.Context) error {
 			return nil
 		case <-d.openChanged:
 		case <-d.cfg.Clock.After(d.cfg.IdleExit):
-			if d.openCount() == 0 {
+			if d.openCount() == 0 && !d.hasWakeTarget() {
 				d.log.Info("stopping: no open session", "for", d.cfg.IdleExit)
 				return errIdle
 			}

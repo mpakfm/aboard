@@ -12,6 +12,239 @@ import (
 	"github.com/leonidas1712/aboard/server/internal/delivery"
 )
 
+type wakeProbe struct {
+	delivery.Adapter
+	attempts chan map[string]bool
+}
+
+func (p wakeProbe) ResumeQueued(_ context.Context, _, _ string, hashes map[string]bool) error {
+	p.attempts <- hashes
+	return nil
+}
+
+func TestCodexResumeKeepsAcceptedHead(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		seen, end, restart bool
+	}{
+		{"unloaded after acceptance", true, true, false},
+		{"before first turn", false, false, false},
+		{"unloaded before first turn and restarted", false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.status()
+			probe := wakeProbe{Adapter: r.codex, attempts: make(chan map[string]bool, 2)}
+			r.configure = func(cfg *delivery.Config) {
+				cfg.CodexResume = []string{"t1"}
+				cfg.Adapters = []delivery.Adapter{probe}
+			}
+			r.restart()
+			req := delivery.Request{Op: delivery.OpRegister, Harness: "codex", Session: "t1", Boot: "b1"}
+			r.ok(req)
+			r.bind("codex", "t1", reviewer)
+			if tc.seen {
+				req.Op = delivery.OpPrompt
+				r.ok(req)
+				req.Op = delivery.OpTurnEnd
+				r.ok(req)
+			}
+			first := r.post(reviewer, "first wake", false)
+			r.eventually("first accepted", delivery.QueueGather, func() bool { return len(probe.attempts) == 1 })
+			r.eventually("first acknowledged", 0, func() bool { return r.server.Cursor(reviewer) == first })
+			if tc.end {
+				req.Op = delivery.OpEnd
+				r.ok(req)
+			}
+			if tc.restart {
+				r.restart()
+				r.status()
+			}
+			r.clock.Advance(2 * delivery.StallAfter)
+			r.post(reviewer, "second wake", false)
+			r.eventually("second accepted", delivery.QueueGather, func() bool { return len(probe.attempts) == 2 })
+			got := r.codex.Handed("t1")
+			if len(got) != 2 || strings.Contains(got[1], "first wake") || !strings.Contains(got[1], "second wake") {
+				t.Fatalf("unexpected replay: %q", got)
+			}
+			<-probe.attempts
+			hashes := <-probe.attempts
+			if !hashes[delivery.BundleHash(got[0])] || !hashes[delivery.BundleHash(got[1])] {
+				t.Fatal("the first accepted input can still be at the head of the queue")
+			}
+			if !tc.seen && len(r.stalledSeqs()) != 0 {
+				t.Fatal("reported a stall before observing any turns")
+			}
+			req.Op = delivery.OpPrompt
+			r.ok(req)
+			if len(r.stalledSeqs()) != 0 {
+				t.Fatal("still stalled after the turn started")
+			}
+		})
+	}
+}
+
+func TestCodexResumeRestoresStallDeadline(t *testing.T) {
+	proc := &delivery.Process{PID: 7123, Start: 1}
+	for _, tc := range []struct {
+		name     string
+		downtime time.Duration
+		process  *delivery.Process
+		busy     bool
+	}{
+		{"expired", 2 * delivery.StallAfter, nil, false},
+		{"remaining", delivery.StallAfter / 2, nil, false},
+		{"process exited", 2 * delivery.StallAfter, proc, false},
+		{"process exited before deadline", delivery.StallAfter / 2, proc, false},
+		{"busy after process exit", 2 * delivery.StallAfter, proc, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testResumeAfterRestart(t, tc.downtime, tc.process, tc.busy) })
+	}
+}
+
+func testResumeAfterRestart(t *testing.T, downtime time.Duration, proc *delivery.Process, busy bool) {
+	r := newRig(t)
+	r.status()
+	probe := wakeProbe{Adapter: r.codex, attempts: make(chan map[string]bool, 2)}
+	r.configure = func(cfg *delivery.Config) {
+		cfg.CodexResume = []string{"t1"}
+		cfg.Adapters = []delivery.Adapter{probe}
+	}
+	r.restart()
+	req := delivery.Request{Op: delivery.OpRegister, Harness: "codex", Session: "t1", Boot: "b1", Process: proc}
+	r.ok(req)
+	r.bind("codex", "t1", reviewer)
+	req.Op = delivery.OpPrompt
+	r.ok(req)
+	req.Op = delivery.OpTurnEnd
+	r.ok(req)
+	first := r.post(reviewer, "first wake", false)
+	r.eventually("first accepted", delivery.QueueGather, func() bool { return len(probe.attempts) == 1 })
+	r.eventually("first acknowledged", 0, func() bool { return r.server.Cursor(reviewer) == first })
+	if len(r.stalledSeqs()) != 0 {
+		t.Fatal("first delivery already stalled before restart")
+	}
+	r.stop()
+	if proc != nil {
+		r.procs.Kill(*proc) // No SessionEnd while the daemon is down.
+	}
+	r.clock.Advance(downtime)
+	r.start()
+	r.status()
+	if proc != nil {
+		r.eventually("dead process closed", 0, func() bool { return r.status().OpenSessions == 0 })
+	}
+	if downtime < delivery.StallAfter {
+		if len(r.stalledSeqs()) != 0 {
+			t.Fatal("delivery stalled too early on restart")
+		}
+		r.clock.Advance(delivery.StallAfter - downtime)
+		r.eventually("original stall deadline", 0, func() bool { return len(r.stalledSeqs()) == 1 })
+	}
+	r.codex.SetBusy(busy)
+	r.post(reviewer, "second wake", false)
+	if busy {
+		r.eventually("busy handoff", delivery.QueueGather, func() bool { return r.codex.Attempts() >= 2 })
+		r.codex.SetBusy(false)
+	}
+	r.eventually("wake after restart", delivery.QueueGather, func() bool { return len(probe.attempts) == 2 })
+	got := r.codex.Handed("t1")
+	if len(got) != 2 || !strings.Contains(got[0], "first wake") || strings.Contains(got[1], "first wake") || !strings.Contains(got[1], "second wake") {
+		t.Fatalf("unexpected replay: %q", got)
+	}
+	<-probe.attempts
+	hashes := <-probe.attempts
+	if !hashes[delivery.BundleHash(got[0])] || !hashes[delivery.BundleHash(got[1])] {
+		t.Fatal("lost the accepted queue head across restart")
+	}
+}
+
+type delayedWake struct {
+	delivery.Adapter
+	started chan context.Context
+}
+
+func (p delayedWake) ResumeQueued(ctx context.Context, _, _ string, _ map[string]bool) error {
+	p.started <- ctx
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestCodexResumeCancelsObsoleteWriter(t *testing.T) {
+	for _, change := range []string{"move", "boot", "replace"} {
+		t.Run(change, func(t *testing.T) {
+			r := newRig(t)
+			r.status()
+			probe := delayedWake{Adapter: r.codex, started: make(chan context.Context, 1)}
+			r.configure = func(cfg *delivery.Config) {
+				cfg.CodexResume = []string{"t1"}
+				cfg.Adapters = []delivery.Adapter{probe}
+			}
+			r.restart()
+			req := delivery.Request{Op: delivery.OpRegister, Harness: "codex", Session: "t1", Boot: "b1"}
+			r.ok(req)
+			r.bind("codex", "t1", reviewer)
+			r.post(reviewer, "wait to resume", false)
+			r.eventually("private writer waiting", delivery.QueueGather, func() bool { return len(probe.started) > 0 })
+			wake := <-probe.started
+			switch change {
+			case "move":
+				r.bind("codex", "t2", reviewer)
+				req.Op = delivery.OpBoundary
+				r.ok(req) // Barrier after the old session handles release.
+			case "boot":
+				req.Boot = "b2"
+				r.ok(req)
+			case "replace":
+				next := reviewer
+				next.Name, next.MemberID = "new", "mem_new"
+				r.bind("codex", "t1", next)
+			}
+			if wake.Err() == nil {
+				t.Fatal("old resume still allowed")
+			}
+		})
+	}
+}
+
+func TestCodexResumeAfterCrashAndStall(t *testing.T) {
+	r := newRig(t)
+	proc := delivery.Process{PID: 7123, Start: 1}
+	req := delivery.Request{Op: delivery.OpRegister, Harness: "codex", Session: "t1", Boot: "b1", Process: &proc}
+	r.ok(req)
+	r.bind("codex", "t1", reviewer)
+	req.Op = delivery.OpPrompt
+	r.ok(req)
+	r.procs.Kill(proc)
+	r.eventually("closed during turn", delivery.LivenessCheck, func() bool { return r.status().OpenSessions == 0 })
+	probe := wakeProbe{Adapter: r.codex, attempts: make(chan map[string]bool, 2)}
+	r.configure = func(cfg *delivery.Config) {
+		cfg.CodexResume = []string{"t1"}
+		cfg.Adapters = []delivery.Adapter{probe}
+	}
+	r.restart()
+	r.status()
+	r.clock.Advance(2 * delivery.IdleExit)
+	r.post(reviewer, "first wake", false)
+	r.eventually("accepted but stalled", time.Second, func() bool { return len(r.stalledSeqs()) == 1 })
+	r.post(reviewer, "second wake", false)
+	r.eventually("another wake", delivery.QueueGather, func() bool { return len(r.codex.Handed("t1")) >= 2 })
+	got := r.codex.Handed("t1")
+	if len(got) != 2 || !strings.Contains(got[0], "first wake") || strings.Contains(got[1], "first wake") || !strings.Contains(got[1], "second wake") {
+		t.Fatalf("unexpected wake bundles: %q", got)
+	}
+	r.eventually("both resume attempts", 0, func() bool { return len(probe.attempts) == 2 })
+	first, second := <-probe.attempts, <-probe.attempts
+	if len(first) != 1 || len(second) != 2 {
+		t.Fatal("the stalled bundle must still be eligible at the queue head")
+	}
+	for hash := range first {
+		if !second[hash] {
+			t.Fatal("the second wake forgot the first bundle")
+		}
+	}
+}
+
 func TestBusyQueueWaitsAndCoalescesOnlyUnreadMessagesAtTurnEnd(t *testing.T) {
 	r := newRig(t)
 	req := func(op string) delivery.Request {

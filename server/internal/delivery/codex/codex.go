@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/leonidas1712/aboard/server/internal/delivery"
 )
@@ -163,6 +164,7 @@ type rpcRequest struct {
 type rpcMessage struct {
 	ID     *json.RawMessage `json:"id"`
 	Method string           `json:"method"`
+	Params json.RawMessage  `json:"params"`
 	Result json.RawMessage  `json:"result"`
 	Error  *rpcError        `json:"error"`
 }
@@ -201,6 +203,12 @@ func (a *Adapter) readThread(ctx context.Context, threadID, home string) (*threa
 // The app server writes one JSON message per line, with notifications in between and
 // without a "jsonrpc" field.
 func (a *Adapter) callAppServer(ctx context.Context, home, dir, method string, params any) (*rpcMessage, error) {
+	return a.runAppServer(ctx, home, dir, method, params, nil)
+}
+
+type rpcCall func(int, string, any) (*rpcMessage, error)
+
+func (a *Adapter) runAppServer(ctx context.Context, home, dir, method string, params any, wake *queuedTurn) (*rpcMessage, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd, err := codexCommand(ctx, "app-server")
@@ -217,13 +225,20 @@ func (a *Adapter) callAppServer(ctx context.Context, home, dir, method string, p
 	if err != nil {
 		return nil, fmt.Errorf("codex app-server: %w", err)
 	}
-	cmd.Stderr = io.Discard
+	// Leave stderr on the null device. A descendant can keep a copy pipe open
+	// after the private app-server has released the thread and exited.
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start codex app-server: %w", err)
 	}
 	defer func() {
 		_ = stdin.Close()
-		cancel()
+		if wake != nil {
+			// EOF lets Codex flush the rollout and release its writer lock.
+			timer := time.AfterFunc(5*time.Second, cancel)
+			defer timer.Stop()
+		} else {
+			cancel()
+		}
 		_ = cmd.Wait()
 	}()
 
@@ -231,14 +246,26 @@ func (a *Adapter) callAppServer(ctx context.Context, home, dir, method string, p
 	lines := bufio.NewScanner(stdout)
 	lines.Buffer(make([]byte, 64<<10), 16<<20)
 	call := func(id int, method string, params any) (*rpcMessage, error) {
+		// In particular, a binding or boot can change during thread/queue/list.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if err := enc.Encode(rpcRequest{ID: &id, Method: method, Params: params}); err != nil {
 			return nil, fmt.Errorf("codex app-server %s: %w", method, err)
 		}
 		want := fmt.Sprint(id)
 		for lines.Scan() {
 			var m rpcMessage
-			if json.Unmarshal(lines.Bytes(), &m) != nil || m.ID == nil || m.Method != "" {
-				continue // notifications and requests from the server
+			if json.Unmarshal(lines.Bytes(), &m) != nil {
+				continue
+			}
+			if m.ID == nil || m.Method != "" {
+				if wake != nil {
+					if err := wake.observe(m); err != nil {
+						return nil, err
+					}
+				}
+				continue
 			}
 			if strings.Trim(string(*m.ID), `"`) == want {
 				return &m, nil
@@ -254,9 +281,13 @@ func (a *Adapter) callAppServer(ctx context.Context, home, dir, method string, p
 	if version == "" {
 		version = "0"
 	}
-	init, err := call(1, "initialize", map[string]any{
+	client := map[string]any{
 		"clientInfo": map[string]string{"name": "aboard", "title": "Aboard", "version": version},
-	})
+	}
+	if wake != nil {
+		client["capabilities"] = map[string]bool{"experimentalApi": true}
+	}
+	init, err := call(1, "initialize", client)
 	if err != nil {
 		return nil, err
 	}
@@ -265,6 +296,9 @@ func (a *Adapter) callAppServer(ctx context.Context, home, dir, method string, p
 	}
 	if err := enc.Encode(rpcRequest{Method: "initialized"}); err != nil {
 		return nil, fmt.Errorf("codex app-server initialized: %w", err)
+	}
+	if wake != nil {
+		return nil, wake.run(call, lines)
 	}
 	return call(2, method, params)
 }

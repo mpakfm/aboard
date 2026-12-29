@@ -137,7 +137,14 @@ func runDaemon(ctx context.Context, a *app, args []string) error {
 	}
 	var pairingMu sync.Mutex
 	pairings := map[string]delivery.PairingRuntime{}
+	var resume []string
+	if runtime.GOOS == "windows" {
+		if err := readJSONFile(filepath.Join(p.config, "codex-resume.json"), &resume); err != nil {
+			return fmt.Errorf("read Codex resume list: %w", err)
+		}
+	}
 	err = delivery.Run(ctx, delivery.Config{
+		CodexResume: resume,
 		ApprovalFor: func(server string) delivery.ApprovalRuntime {
 			return apiserver.NewApprovals(server, daemonTokens{a: a})
 		},

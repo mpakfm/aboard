@@ -373,7 +373,7 @@ func (s *session) onExtensionGone(ctx context.Context, c *extConn) {
 	s.inTurn, s.working = false, false
 	if s.open {
 		s.d.log.Info("closing session: its extension connection closed", "session", s.key.String())
-		s.setOpen(ctx, false)
+		s.closeSession(ctx)
 	}
 }
 
