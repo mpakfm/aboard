@@ -236,3 +236,44 @@ func TestMessageSearchValidationAndCookie(t *testing.T) {
 	}
 	s.checkHits(s.owner, "needle")
 }
+
+func TestMessageSearchContinuesAcrossBoards(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	names := []string{s.openBoard(s.owner), s.openBoard(s.owner)}
+	for i := range 7 {
+		s.searchPost(s.owner, names[i%2], map[string]any{"body": fmt.Sprintf("page-%d KKK ςΣσ", i)})
+	}
+	req := api.MessageSearchRequest{Query: "kkk Σςσ"}
+	all := s.search(s.owner, req)
+	if len(all.Items) != 7 {
+		t.Fatalf("unicode search returned %d/7", len(all.Items))
+	}
+	req.Limit = ptr(2)
+	first := s.search(s.owner, req)
+	if first.NextCursor == nil {
+		t.Fatal("missing continuation")
+	}
+	bad := req
+	bad.Cursor = ptr(*first.NextCursor + "X")
+	s.want(s.call("POST", searchPath, s.owner, bad, ""), 400, "invalid_search_cursor")
+	s.clock.Advance(time.Second)
+	s.searchPost(s.owner, names[0], map[string]any{"body": "newer KKK ΣΣΣ"})
+	// The last shown message need not still exist to use its position.
+	s.want(s.call("DELETE", "/v1/messages/"+first.Items[1].MessageId, s.owner, nil, ""), 200, "")
+	s.want(s.call("DELETE", "/v1/messages/"+all.Items[2].MessageId, s.owner, nil, ""), 200, "")
+	s.restart()
+	got := first.Items
+	for cursor := first.NextCursor; cursor != nil; {
+		req.Cursor = cursor
+		part := s.search(s.owner, req)
+		if len(part.Items) == 0 || len(got) >= len(all.Items) {
+			t.Fatal("cursor made no progress")
+		}
+		got = append(got, part.Items...)
+		cursor = part.NextCursor
+	}
+	if !slices.Equal(got, slices.Delete(all.Items, 2, 3)) {
+		t.Fatal("lost, duplicated or stale result on continuation")
+	}
+}

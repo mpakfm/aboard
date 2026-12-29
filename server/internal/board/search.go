@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/hmac"
 	"encoding/base64"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/leonidas1712/aboard/server/internal/apierr"
@@ -52,7 +52,7 @@ func (s *Service) SearchMessages(ctx context.Context, p Principal, req MessageSe
 	if req.Query == "" || !utf8.ValidString(req.Query) || utf8.RuneCountInString(req.Query) > 256 || req.Limit < 1 || req.Limit > 50 {
 		return SearchPage{}, apierr.New(400, "invalid_search", "The query or page size is invalid.", "Use 1 to 256 characters and a limit from 1 to 50.")
 	}
-	number, pattern, err := searchPattern(req.Query)
+	pattern, err := newSearchPattern(req.Query)
 	if err != nil {
 		return SearchPage{}, err
 	}
@@ -72,7 +72,7 @@ func (s *Service) SearchMessages(ctx context.Context, p Principal, req MessageSe
 		for id := range scope {
 			boardIDs = append(boardIDs, id)
 		}
-		return tx.SearchCandidates(boardIDs, number, before, func(c SearchCandidate) bool {
+		return tx.SearchCandidates(boardIDs, pattern.number, before, func(c SearchCandidate) bool {
 			r := scope[c.BoardID]
 			if r == nil {
 				return true
@@ -81,13 +81,9 @@ func (s *Service) SearchMessages(ctx context.Context, p Principal, req MessageSe
 			if !ok {
 				return true
 			}
-			var start, end int
-			if pattern != nil {
-				match := pattern.FindStringIndex(text)
-				if match == nil {
-					return true
-				}
-				start, end = match[0], match[1]
+			pos := pattern.position(text)
+			if pos < 0 {
+				return true
 			}
 			if len(page.Items) == req.Limit {
 				last := page.Items[len(page.Items)-1]
@@ -96,7 +92,7 @@ func (s *Service) SearchMessages(ctx context.Context, p Principal, req MessageSe
 			}
 			page.Items = append(page.Items, SearchHit{
 				SearchPosition: SearchPosition{At: c.At, BoardID: c.BoardID, Seq: c.Seq},
-				Board:          r.Board.Name, BoardTitle: deref(r.Board.Title), MessageID: c.ID, Snippet: searchSnippet(text, start, end),
+				Board:          r.Board.Name, BoardTitle: deref(r.Board.Title), MessageID: c.ID, Snippet: searchSnippet(text, pos, pattern.length),
 			})
 			return true
 		})
@@ -165,7 +161,14 @@ func (c SearchCandidate) searchText(b Board, me Member) (string, bool) {
 	return c.Body, true
 }
 
-func searchPattern(query string) (int64, *regexp.Regexp, error) {
+type searchPattern struct {
+	number int64
+	fold   func(rune) rune
+	text   string
+	length int
+}
+
+func newSearchPattern(query string) (searchPattern, error) {
 	digits, number := strings.CutPrefix(query, "#")
 	if !number {
 		digits, number = strings.CutPrefix(query, "№")
@@ -173,24 +176,51 @@ func searchPattern(query string) (int64, *regexp.Regexp, error) {
 	if number && digits != "" && strings.Trim(digits, "0123456789") == "" {
 		n, err := strconv.ParseInt(digits, 10, 64)
 		if err != nil || n < 1 {
-			return 0, nil, apierr.New(400, "invalid_search", "The message number is out of range.", "Use a positive message number such as #12.")
+			return searchPattern{}, apierr.New(400, "invalid_search", "The message number is out of range.", "Use a positive message number such as #12.")
 		}
-		return n, nil, nil
+		return searchPattern{number: n}, nil
 	}
-	// Quoting keeps punctuation literal. The match offsets refer to the original
-	// text even when the Unicode case variants have different byte lengths.
-	pattern, err := regexp.Compile("(?i)" + regexp.QuoteMeta(query))
-	return 0, pattern, err
+	// Only case variants of characters in the query can contribute to a
+	// match. Map each class to its first spelling in the query, so a literal
+	// substring search also handles Unicode classes with more than two forms.
+	classes := make(map[rune]rune)
+	for _, r := range query {
+		if _, ok := classes[r]; ok {
+			continue
+		}
+		classes[r] = r
+		for other := unicode.SimpleFold(r); other != r; other = unicode.SimpleFold(other) {
+			classes[other] = r
+		}
+	}
+	fold := func(r rune) rune {
+		if repl, ok := classes[r]; ok {
+			return repl
+		}
+		return r
+	}
+	return searchPattern{fold: fold, text: strings.Map(fold, query), length: utf8.RuneCountInString(query)}, nil
 }
 
-func searchSnippet(text string, start, end int) string {
+// Return a rune offset. Folding may change the byte width of a letter.
+func (p searchPattern) position(text string) int {
+	if p.number != 0 {
+		return 0
+	}
+	body := strings.Map(p.fold, text)
+	i := strings.Index(body, p.text)
+	if i < 0 {
+		return -1
+	}
+	return utf8.RuneCountInString(body[:i])
+}
+
+func searchSnippet(text string, pos, length int) string {
 	const width = 160
 	chars := []rune(text)
 	if len(chars) <= width {
 		return text
 	}
-	pos := utf8.RuneCountInString(text[:start])
-	length := utf8.RuneCountInString(text[start:end])
 	first := min(len(chars)-width, max(0, pos-max(0, width-length)/2))
 	return string(chars[first : first+width])
 }
