@@ -209,7 +209,13 @@ func TestDismissReplyExcludesStructuredDecisions(t *testing.T) {
 			Answer: &api.AnswerRequest{Option: ptr(1)}, ExpectsReply: ptrTrue(),
 		})
 		mustStatus(t, r, err, 201)
-		m := s.timeline(s.owner, name)[body]
+		list, err := s.client(s.owner).ListMessagesWithResponse(ctx, name, nil)
+		mustStatus(t, list, err, 200)
+		messages := list.JSON200.Messages
+		if len(messages) == 0 {
+			t.Fatal("the recorded decision was missing")
+		}
+		m := messages[len(messages)-1]
 		if m.Id != r.JSON201.Id || m.Answer == nil || !m.ExpectsReply {
 			t.Fatal("the recorded decision or its original flag was lost")
 		}
