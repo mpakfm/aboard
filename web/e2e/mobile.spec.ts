@@ -97,7 +97,7 @@ test("a phone shows the board in one column, its panel as a sheet, and each agen
   await expect(sheet).toBeVisible();
   await noSideScroll(page);
   const writer = sheet.locator('[data-agent="writer"]');
-  await expect(writer.locator(".presence")).toHaveText("disconnected");
+  await expect(writer.locator(".presence")).toHaveText("session status unknown");
   await expect(writer).toHaveAttribute("data-status", "off");
 
   // A reported presence changes the word and the colour's tone, live.
@@ -176,7 +176,7 @@ test("an ask is answered on a phone in two taps", async ({ page }) => {
   // Tap one: read it, with its answers and the asker's status.
   await list.getByRole("button", { name: /Ship the release notes today/ }).tap();
   await expect(page.getByRole("heading", { name: "Ship the release notes today?" })).toBeVisible();
-  await expect(page.locator(".asker-status")).toContainText("disconnected");
+  await expect(page.locator(".asker-status")).toContainText("session status unknown");
   await expect(page.locator("kbd:visible")).toHaveCount(0);
   await noSideScroll(page);
   await shot(page, "phone-inbox-ask-light");
@@ -367,7 +367,7 @@ test("on a phone, nothing draws over a task row's words, a message's header or t
   // The task row's owner, with its status, and its conversation count each keep their own place.
   await page.getByRole("tab", { name: /^Tasks/ }).click();
   const row = page.locator(`[data-task="${task.ref}"]`);
-  await expect(row.locator('[data-on-task="writer"]')).toContainText("disconnected");
+  await expect(row.locator('[data-on-task="writer"]')).toContainText("session status unknown");
   await expect(row.locator(".task-threads")).toContainText(/\d+ in conversation/);
   expect(apart(await box(row.locator('[data-on-task="writer"] .status')), await box(row.locator(".task-threads")))).toBe(true);
   expect(apart(await box(row.locator('[data-on-task="writer"]')), await box(row.locator(".task-threads")))).toBe(true);
@@ -445,7 +445,7 @@ test.describe("on a wide screen", () => {
       ["scout", "needs", "waiting"],
       ["reviewer", "needs", "waiting on you"],
       ["helper", "hold", "blocked on codex"],
-      ["codex", "off", "disconnected"],
+      ["codex", "off", "session status unknown"],
       ["docs", "idle", "idle"],
     ];
     for (const [name, tone, word] of expected) {
