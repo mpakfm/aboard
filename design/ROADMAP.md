@@ -4,7 +4,10 @@
 
 **In development.** Dismiss an individual reply reminder, configure a channel,
 distinguish replies from receipts and session reports, and help an owner
-reconnect a current agent (D231–D234).
+reconnect a current agent (D231–D234). Deliver messages during verification,
+show exact message numbers and local time, record a direct reply's parent as
+read, search across memberships and share pins (D235–D238).
+See the [integration plan](team-8-plan.md).
 
 ### Restore your agent (team fork)
 

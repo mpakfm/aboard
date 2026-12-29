@@ -1,6 +1,6 @@
 # Team fork .8 · integration plan
 
-**Planning status.** Start from the Windows maintenance release `0.1.7+mpakfm.7.1`. Keep its no-console launch behaviour. The [roadmap](ROADMAP.md) covers the four changes already in progress. This proposal includes five more. It records intended behaviour, not a released contract. See [D231–D234](DECISIONS.md) and the [contract checklist](../spec/README.md#the-contract-change-checklist).
+**In development.** Based on the Windows maintenance release `0.1.7+mpakfm.7.1`. Keep its no-console launch behaviour. The [roadmap](ROADMAP.md) covers the nine changes. See [D231–D238](DECISIONS.md) and the [contract checklist](../spec/README.md#the-contract-change-checklist).
 
 ## Slices and evidence
 
@@ -21,7 +21,7 @@
 1. Preserve the existing work on a reproducible integration commit. Reproduce the channel fixture and browser type errors before fixing them. Review API, CLI and event contracts first. Record a repeatable opening baseline and measure search costs early.
 2. Build the dashboard and timeline with independent cursors for delivery, refreshing visible rows and checking the record. Merge with per-message read state, receipts and personal dismissal. Verify channel permissions and explicit reconnect separately.
 3. Reuse one path to open a message by board, id and sequence number for search and pins. Deliver search across all authorized boards in this release. Include replies and distinguish equal numbers on different boards. Keep the query out of URLs, logs and saved write responses. Apply visibility to the searchable text before matching or paginating.
-4. Proposed pin policy gives active human owners the write actions. Other readers see only references to ordinary posts they can still read. Exclude private threads. Store identifiers and event order, derive previews from current data. Restore pins from pin, unpin and deletion events. Invalidate stale browser results on membership changes.
+4. The pin policy gives active human owners the write actions. Other readers see only references to ordinary posts they can still read. Exclude private threads. Store identifiers and event order, derive previews from current data. Restore pins from pin, unpin and deletion events. Invalidate stale browser results on membership changes.
 5. Give one integrator ownership of shared contracts, generated output and versioned assets. Use separate worktrees and hand off shared source files between slices. A separate reviewer checks permissions, event filtering, replay and upgrade safety. QA runs both languages on the same revision.
 
 ## Upgrade and stop conditions

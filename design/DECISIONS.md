@@ -1194,3 +1194,42 @@ The owner can consult guidance in the web client. Moving a session belongs
 on the device with its local credentials. A delegated join explicitly naming
 a different seat must fail before it replaces any token. Keep recovery of a
 removed agent separate. A third-party panel controls its own reconnection.
+
+**D235. Separate delivery, projection updates and verification (team fork).**
+
+Merge initial stream heads into the board snapshot by board ID. Fetch member
+lists only for changed boards. Track the latest loaded message, the event
+position through which displayed rows are current, and the verified chain head
+independently. A historical page must never gate the first screen or delivery.
+Serialize each cursor, recheck access on reconnect and invalidate earlier reads
+when membership changes. Only verified history may update a trusted checkpoint.
+Use each post's own sequence and local timestamp on every row, including replies.
+
+**D236. Read the parent of an explicit human reply (team fork).**
+
+Opt in with `read_reply_to` only when responding to an ordinary visible message
+from someone else. The server stores that one read in the reply transaction.
+An earlier gap still blocks the contiguous read position. Structured asks have
+their own workflow. Old callers that omit this flag keep their existing behavior.
+Personal reminder counts and their revision share a snapshot. Compare the first
+stream revision too, since another tab can dismiss during the initial request.
+
+**D237. Search the current readable projection (team fork).**
+
+Use a bounded POST read to keep search phrases out of URLs and replay storage.
+Check membership and derive the caller's visible text before matching, choosing
+a snippet or counting a page. An asker's restricted decision never exposes the
+question or private note. Use literal Unicode case folding for text and exact
+board-local sequence numbers for #N and №N. A cursor resumes after the last
+visible item in descending UTC time, board ID and sequence order. Recheck access
+on every page. Bound concurrent searches so delivery still has reader capacity.
+
+**D238. Keep shared pins as references (team fork).**
+
+Only active human board owners may change pins. The publishing-agent exception
+in a channel gives no such authority. A pin points to an ordinary visible post
+or reply. Exclude deleted messages, private threads, asks and decisions. Readers
+see the current text only while they can read its source. Withhold event data on
+the same boundary. Apply pin, unpin and deletion to the projection in the event
+transaction. Return a minimal receipt, check current authorization on replay and
+reread the list after an uncertain result before deciding on a fresh action.
