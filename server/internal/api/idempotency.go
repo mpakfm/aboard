@@ -396,6 +396,9 @@ func checkBoardReplay(ctx context.Context, svc *board.Service, method, path stri
 		}
 	case len(parts) >= 3 && parts[0] == "v1" && parts[1] == "boards":
 		in.Name = parts[2]
+		if len(parts) == 5 && parts[3] == "pins" && (method == http.MethodPut || method == http.MethodDelete) {
+			return svc.CheckPinReplay(ctx, principal(ctx), in.Name, parts[4])
+		}
 		if len(parts) == 4 && parts[3] == "channel" && method == http.MethodPut {
 			return svc.CheckChannelReplay(ctx, principal(ctx), in.Name)
 		}

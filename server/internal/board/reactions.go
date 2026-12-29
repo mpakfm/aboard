@@ -190,7 +190,7 @@ func countReactions(rs []Reaction, me Member) []ReactionCount {
 	return out
 }
 
-// messageTarget identifies the message changed by a reaction or deletion.
+// messageTarget identifies the message changed by a reaction, pin change or deletion.
 func messageTarget(e events.Event) (string, error) {
 	var d struct {
 		MessageID string `json:"message_id"`

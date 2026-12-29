@@ -60,6 +60,8 @@ type wireMember struct {
 }
 
 type wireBoard struct {
+	SupportsPins    bool                  `json:"supports_pins,omitempty"`
+	CanManagePins   *bool                 `json:"can_manage_pins,omitempty"`
 	Channel         *board.Channel        `json:"channel,omitempty"`
 	ChannelReadOnly bool                  `json:"channel_read_only,omitempty"`
 	CanSetChannel   bool                  `json:"can_set_channel,omitempty"`
@@ -217,6 +219,10 @@ func boardOf(v board.View, p board.Principal) wireBoard {
 		HeadSeq: b.HeadSeq, CreatedAt: b.CreatedAt, CreatedBy: refOf(v.Creator), Visibility: b.Visibility, OnBoard: v.OnBoard,
 		AgentsAddPeople: b.AgentsAddPeople, Lifecycle: b.Lifecycle, CanArchive: v.CanArchive, CanRestore: v.CanRestore, CanDelete: v.CanDelete,
 		CanSetChannel: v.CanSetChannel,
+	}
+	if v.OnBoard && p.Delegation == nil {
+		w.SupportsPins = true
+		w.CanManagePins = &v.CanSetChannel
 	}
 	if b.Channel != nil {
 		w.Channel = &board.Channel{}

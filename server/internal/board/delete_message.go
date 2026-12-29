@@ -40,7 +40,11 @@ func (s *Service) DeleteMessage(ctx context.Context, p Principal, id string) (Re
 			return apierr.New(http.StatusConflict, "message_has_replies", "Someone has already replied to this message.", "Post a correction instead.")
 		}
 		if !m.Deleted {
-			if _, err = s.append(tx, &b, events.MessageDeleted, actorOf(me), s.clk.Now(), map[string]any{"message_id": id}); err != nil {
+			e, err := s.append(tx, &b, events.MessageDeleted, actorOf(me), s.clk.Now(), map[string]any{"message_id": id})
+			if err != nil {
+				return err
+			}
+			if err := ProjectPin(tx, e); err != nil {
 				return err
 			}
 			if err := tx.DeleteMessageText(id, "Сообщение удалено"); err != nil {

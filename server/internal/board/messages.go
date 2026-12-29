@@ -516,7 +516,8 @@ func (s *Service) Events(ctx context.Context, p Principal, boardName string, aft
 		for i := range evs {
 			m, ok := msgs[evs[i].Seq]
 			// Changes are visible to readers of the affected message.
-			if evs[i].Type == events.ReactionAdded || evs[i].Type == events.ReactionRemoved || evs[i].Type == events.MessageDeleted {
+			pin := evs[i].Type == events.MessagePinned || evs[i].Type == events.MessageUnpinned
+			if pin || evs[i].Type == events.ReactionAdded || evs[i].Type == events.ReactionRemoved || evs[i].Type == events.MessageDeleted {
 				id, err := messageTarget(evs[i])
 				if err != nil {
 					return err
@@ -526,7 +527,8 @@ func (s *Service) Events(ctx context.Context, p Principal, boardName string, aft
 				}
 				ok = true
 			}
-			if (evs[i].Type == events.MessagePosted && (!ok || m.Deleted)) || (ok && !m.canReadPayload(b, me)) {
+			if (evs[i].Type == events.MessagePosted && (!ok || m.Deleted)) ||
+				(pin && !m.pinnable()) || (ok && (m.BoardID != b.ID || !m.canReadPayload(b, me))) {
 				evs[i].Data, evs[i].DataWithheld = nil, true
 			}
 		}

@@ -37,6 +37,8 @@ const (
 	MessagePosted               = "message.posted"
 	ReactionAdded               = "reaction.added"
 	MessageDeleted              = "message.deleted"
+	MessagePinned               = "message.pinned"
+	MessageUnpinned             = "message.unpinned"
 	ReactionRemoved             = "reaction.removed"
 	// People coming onto a board, leaving it and becoming its owners, and the board
 	// turning open or private.

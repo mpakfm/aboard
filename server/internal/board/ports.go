@@ -189,6 +189,10 @@ type ReadTx interface {
 	MessageByID(id string) (Message, error)
 	// MessagesBySeq returns the board's messages among seqs, keyed by seq.
 	MessagesBySeq(boardID string, seqs []int64) (map[int64]Message, error)
+	// IsPinned reports whether the message already has a pin on this board.
+	IsPinned(boardID, messageID string) (bool, error)
+	// PinRefs reads a batch of message references in descending pin event order.
+	PinRefs(boardID string, reader Member, readAll bool, before int64, limit int) ([]PinRef, error)
 	// DirectReplySeqs returns the first visible, undeleted direct reply from each
 	// original recipient, keyed by the recipient's membership ID.
 	DirectReplySeqs(messageID string, reader Member, readAll bool) (map[string]int64, error)
@@ -375,6 +379,10 @@ type Tx interface {
 	InsertMessage(m Message) error
 	// DeleteMessageText keeps the row at its original sequence.
 	DeleteMessageText(id, marker string) error
+	// InsertPin records the owner and event of a new pin without copying text.
+	InsertPin(boardID, messageID, actorID string, seq int64, at string) error
+	// DeletePin removes the pin if present, including on message deletion.
+	DeletePin(boardID, messageID string) error
 	// InsertReaction adds a member's reaction to a message, which it hasn't made yet.
 	InsertReaction(r Reaction) error
 	// DeleteReaction removes a member's reaction to a message, if there is one.
