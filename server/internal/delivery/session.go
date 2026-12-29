@@ -152,6 +152,8 @@ type session struct {
 	// inTurn is true while a queueing harness runs a turn, as its prompt and stop hooks
 	// report. The owner's messages then wait for a tool hook instead of the queue.
 	inTurn bool
+	// Serialize private writers across a turn ending and the next bundle arriving.
+	resumeDone <-chan struct{}
 	// working is true from a turn's start (a prompt, a tool call, a wake) until its end
 	// (the stop hook waiting, or a queueing harness's stop hook), for presence.
 	working           bool
@@ -256,26 +258,24 @@ func (s *session) run(ctx context.Context) error {
 		if next := s.nextTimer(); !next.IsZero() {
 			timer = s.d.cfg.Clock.After(next.Sub(s.now()))
 		}
+		renew := false
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-s.resumeDone:
+			s.resumeDone = nil
 		case <-s.mail.ready():
-			renew := false
 			for _, m := range s.mail.take() {
 				renew = renew || m.renewPresence
 				s.handle(ctx, m)
 			}
-			s.tryDeliver(ctx)
-			s.tryNotice(ctx)
-			s.reportPresence(renew)
-			s.publishQueues(ctx)
 		case <-timer:
 			s.checkStalls(ctx)
-			s.tryDeliver(ctx)
-			s.tryNotice(ctx)
-			s.reportPresence(false)
-			s.publishQueues(ctx)
 		}
+		s.tryDeliver(ctx)
+		s.tryNotice(ctx)
+		s.reportPresence(renew)
+		s.publishQueues(ctx)
 	}
 }
 
@@ -714,6 +714,9 @@ func (s *session) unhand(ctx context.Context) {
 
 func (s *session) setOpen(ctx context.Context, open bool) {
 	if !open {
+		if s.d.resumeCodex(s.key) {
+			s.inTurn = false
+		}
 		s.runtimeHookBoot, s.runtimeExtensionBoot = "", ""
 		s.locationEpoch.Add(1)
 		// A session that closed starts no turn; what it was handed isn't stalled.
@@ -1534,7 +1537,7 @@ func (s *session) earliestRetry() time.Time {
 
 // tryDeliver hands the next bundle over if the session can take one now.
 func (s *session) tryDeliver(ctx context.Context) {
-	if !s.open || len(s.refreshing) > 0 || !s.canTake() {
+	if !s.canQueue() {
 		return
 	}
 	if s.gatherUntil.IsZero() || s.now().Before(s.gatherUntil) {
@@ -1588,8 +1591,18 @@ func (s *session) tryDeliver(ctx context.Context) {
 	}
 	prefix = withNotes(noticeText, notes)
 	c.text = withNotes(prefix, c.text)
+	// Reopen only for a deliverable bundle. The journal requires the same open
+	// session, boot and binding generation at both preparation and confirmation.
+	waking := !s.open
+	if waking {
+		s.proc = nil // The next hook identifies the process that actually resumed the thread.
+		s.setOpen(ctx, true)
+	}
 	handoff, handed, prepareErr := s.prepare(ctx, c, prefix, c.text)
 	if prepareErr != nil {
+		if waking {
+			s.setOpen(ctx, false)
+		}
 		s.gatherUntil = s.now().Add(s.prepareFailed("prepare handoff", prepareErr))
 		return
 	}
@@ -1641,6 +1654,9 @@ func (s *session) tryDeliver(ctx context.Context) {
 		}
 	default:
 		s.failed(ctx, handed, err)
+	}
+	if waking && err != nil {
+		s.setOpen(ctx, false)
 	}
 	for _, a := range s.agents {
 		s.maybeAck(a)
@@ -1759,10 +1775,16 @@ func (s *session) forgetAwaiting() {
 // canTake keeps a tracked busy turn's backlog in the daemon, where reads can remove
 // it and turn end can coalesce it. An accepted idle wake waits for its turn to start.
 func (s *session) canTake() bool {
-	if s.adapter.WaitsForIdle() {
+	if s.adapter.WaitsForIdle() || s.resumeDone != nil {
 		return s.waiter != nil
 	}
-	return s.waiter != nil || (!s.inTurn && len(s.awaitingTurn) == 0)
+	// A stalled resume can try again with the next bundle, never replay the first.
+	retryWake := s.stallAt.IsZero() && s.d.resumeCodex(s.key)
+	return s.waiter != nil || (!s.inTurn && (len(s.awaitingTurn) == 0 || retryWake))
+}
+
+func (s *session) canQueue() bool {
+	return (s.open || s.d.resumeCodex(s.key)) && len(s.refreshing) == 0 && s.canTake()
 }
 
 // nextTimer is when the session next has something to do on its own: hand a bundle once
@@ -1771,7 +1793,7 @@ func (s *session) nextTimer() time.Time {
 	// Keep the deadline for reopen or refresh completion. While tryDeliver
 	// would return without consuming it, an expired timer would spin.
 	next := s.gatherUntil
-	if !s.open || len(s.refreshing) > 0 || !s.canTake() {
+	if !s.canQueue() {
 		next = time.Time{}
 	}
 	if !s.stallAt.IsZero() && (next.IsZero() || s.stallAt.Before(next)) {
@@ -1851,7 +1873,26 @@ func (s *session) hand(ctx context.Context, h Handover) (bool, error) {
 		}
 		return false, s.waiter.Deliver(hctx, h.ID, h.Bundle)
 	}
-	return s.adapter.Hand(hctx, h)
+	confirmed, err := s.adapter.Hand(hctx, h)
+	// A missed SessionEnd can leave an unloaded Codex thread marked open.
+	if confirmed && err == nil && s.d.resumeCodex(s.key) {
+		if r, ok := s.adapter.(QueueResumer); ok {
+			s.resumeQueued(ctx, r, h.Bundle)
+		}
+	}
+	return confirmed, err
+}
+
+// Hooks run through this same session while the background turn is running.
+func (s *session) resumeQueued(ctx context.Context, r QueueResumer, bundle string) {
+	done, home := make(chan struct{}), s.codexHome
+	s.resumeDone = done
+	go func() {
+		defer close(done)
+		if err := r.ResumeQueued(ctx, s.key.ID, home, bundle); err != nil && ctx.Err() == nil {
+			s.d.log.Warn("Codex resume failed after queue acceptance", "session", s.key.String(), "error", err)
+		}
+	}()
 }
 
 func errText(err error) string {

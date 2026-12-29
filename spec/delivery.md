@@ -176,7 +176,8 @@ runs the commands its rules allow outside its sandbox; or the person approves th
 command to run outside it. `aboard status` and `aboard doctor` say the same rather than
 "not running".
 
-**Stops when idle.** With no open session for 10 minutes, the daemon exits. Messages for
+**Stops when idle.** With no open session for 10 minutes, the daemon exits unless a
+Windows Codex thread selected for background delivery still owns a seat. Messages for
 agents whose sessions are closed simply wait on their server; the next session start
 brings the daemon back, and it picks up where the read positions are.
 
@@ -572,6 +573,20 @@ must leave that destination unchanged.
 
 **Confirmation.** Exit status 0 means Codex took the bundle into its queue; that confirms
 it. Codex then owns starting the turn.
+
+**Background delivery on Windows (opt-in).** At startup the daemon reads
+`config/codex-resume.json` in its private profile. Its contents are a JSON array
+of exact Codex thread IDs. Without this file the existing behavior applies.
+An entry permits delivery after unload only while the thread owns the binding.
+It does not transfer a seat, change the destination profile or override delivery mode.
+
+For a selected thread with a deliverable bundle, the daemon reopens the session
+for handoff and uses the existing queue confirmation rule. After acceptance it
+checks the queue in a private stdio app server. It requests a resume only if the
+first input matches the bundle. An existing writer keeps control. A failed
+resume does not resend the bundle. After a stall, a new bundle can request
+another wake. The worker does not approve interactive requests and closes
+after the turn ends and the thread is no longer active.
 
 On Windows the adapter uses a native executable. Shell wrappers cannot carry
 the bundle. Failure to start the process, including a command line that is

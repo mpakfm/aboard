@@ -1,0 +1,53 @@
+package codex
+
+import (
+	"bufio"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestResumeOnlyOwnQueueHead(t *testing.T) {
+	for _, tt := range []struct {
+		head   string
+		resume bool
+	}{{"unrelated", false}, {"ours", true}} {
+		w := queuedTurn{id: chatA, bundle: "ours", startup: time.NewTimer(time.Minute)}
+		defer w.startup.Stop()
+		calls, reads := 0, 0
+		call := func(_ int, method string, _ any) (*rpcMessage, error) {
+			switch method {
+			case "thread/queue/list":
+				return &rpcMessage{Result: json.RawMessage(`{"data":[{"input":[{"type":"text","text":"` + tt.head + `"}]}]}`)}, nil
+			case "thread/resume":
+				calls++
+				return &rpcMessage{Result: json.RawMessage(`{"thread":{"id":"` + chatA + `"}}`)}, nil
+			case "thread/read":
+				reads++
+				if reads == 1 {
+					return &rpcMessage{Result: json.RawMessage(`{"thread":{"id":"` + chatA + `","status":{"type":"active"}}}`)}, nil
+				}
+				return &rpcMessage{Result: json.RawMessage(`{"thread":{"id":"` + chatA + `","status":{"type":"idle"}}}`)}, nil
+			default:
+				t.Fatalf("unexpected method %s", method)
+				return nil, nil
+			}
+		}
+		lines := bufio.NewScanner(strings.NewReader(`{"method":"turn/completed","params":{"threadId":"other","turn":{"status":"failed"}}}
+{"method":"turn/completed","params":{"threadId":"` + chatA + `","turn":{"status":"completed"}}}
+{"method":"turn/started","params":{"threadId":"` + chatA + `"}}
+{"method":"turn/completed","params":{"threadId":"` + chatA + `","turn":{"status":"completed"}}}`))
+		if err := w.run(call, lines); err != nil || w.completed != tt.resume || (calls == 1) != tt.resume || reads != 2*calls {
+			t.Fatalf("head=%s resumes=%d completed=%v err=%v", tt.head, calls, w.completed, err)
+		}
+	}
+}
+
+func TestResumeNeverApproves(t *testing.T) {
+	id := json.RawMessage("7")
+	w := queuedTurn{id: chatA}
+	if err := w.observe(rpcMessage{ID: &id, Method: "item/commandExecution/requestApproval"}); err == nil {
+		t.Fatal("interactive request left the writer waiting")
+	}
+}

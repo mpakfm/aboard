@@ -12,6 +12,30 @@ import (
 	"github.com/leonidas1712/aboard/server/internal/delivery"
 )
 
+func TestCodexResumeAfterCrashAndStall(t *testing.T) {
+	r := newRig(t)
+	proc := delivery.Process{PID: 7123, Start: 1}
+	req := delivery.Request{Op: delivery.OpRegister, Harness: "codex", Session: "t1", Boot: "b1", Process: &proc}
+	r.ok(req)
+	r.bind("codex", "t1", reviewer)
+	req.Op = delivery.OpPrompt
+	r.ok(req)
+	r.procs.Kill(proc)
+	r.eventually("closed during turn", delivery.LivenessCheck, func() bool { return r.status().OpenSessions == 0 })
+	r.configure = func(cfg *delivery.Config) { cfg.CodexResume = []string{"t1"} }
+	r.restart()
+	r.status()
+	r.clock.Advance(2 * delivery.IdleExit)
+	r.post(reviewer, "first wake", false)
+	r.eventually("accepted but stalled", time.Second, func() bool { return len(r.stalledSeqs()) == 1 })
+	r.post(reviewer, "second wake", false)
+	r.eventually("another wake", delivery.QueueGather, func() bool { return len(r.codex.Handed("t1")) >= 2 })
+	got := r.codex.Handed("t1")
+	if len(got) != 2 || !strings.Contains(got[0], "first wake") || strings.Contains(got[1], "first wake") || !strings.Contains(got[1], "second wake") {
+		t.Fatalf("unexpected wake bundles: %q", got)
+	}
+}
+
 func TestBusyQueueWaitsAndCoalescesOnlyUnreadMessagesAtTurnEnd(t *testing.T) {
 	r := newRig(t)
 	req := func(op string) delivery.Request {
