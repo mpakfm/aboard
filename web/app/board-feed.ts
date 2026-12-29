@@ -150,6 +150,9 @@ export function openBoard(name: string, publish: (state: State) => void) {
   let member: string | undefined;
   let target = 0;
   let projected = 0;
+  // Advance before refreshing affected rows. A page already in flight
+  // must not introduce another copy of a row those events changed.
+  let rowVersion = 0;
   let acked = 0;
   let audit: ReturnType<typeof boardAudit> | undefined;
   let replies = new ReplyProgress();
@@ -192,9 +195,13 @@ export function openBoard(name: string, publish: (state: State) => void) {
   // An old thread, jump or history page cannot replace a row refreshed by
   // a newer event. Newly discovered rows need rereading if a change raced
   // their request. A deleted row stays deleted.
-  function replace(m: Message, updated: Message | null = m) {
+  function applyRows(changes: Map<string, Message | null>) {
     function swap(rows: Message[]) {
-      return updated ? rows.map((r) => r.id === m.id && !r.deleted ? updated : r) : rows.filter((r) => r.id !== m.id);
+      return rows.flatMap((m) => {
+        const updated = changes.get(m.id);
+        if (updated === null) return [];
+        return updated && updated.seq === m.seq && !m.deleted ? updated : m;
+      });
     }
     if (base) base.messages = swap(base.messages);
     if (filtered) filtered.messages = swap(filtered.messages);
@@ -205,7 +212,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
     try {
       const afterRows: Message[] = [];
       let after = 0;
-      const at = projected;
+      const at = rowVersion;
       do {
         const page = await get<ReplyPage>(`/v1/messages/${encodeURIComponent(root)}/replies`, { after, limit: 200 }, signal);
         if (signal.aborted) return;
@@ -213,7 +220,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
         afterRows.push(...page.replies);
         after = page.next_after ?? 0;
       } while (after);
-      if (at !== projected) { void readThread(root, signal); return; }
+      if (at !== rowVersion) { void readThread(root, signal); return; }
       extra = merge(extra, afterRows);
       if (!afterRows.some((m) => m.id === root)) set({ rootless: new Set([...state.rootless, root]) });
     } catch (e) {
@@ -304,7 +311,10 @@ export function openBoard(name: string, publish: (state: State) => void) {
     const stale = replies.stale(board.reply_revision);
     set({ board: replies.board(progress.board(board, gen)), error: null });
     index.apply();
-    if (stale && ready) mine();
+    if (stale) {
+      olderDismissals = true;
+      if (ready) mine();
+    }
   }
 
   /** Refresh rights and membership independently of both messages and the log. */
@@ -359,10 +369,10 @@ export function openBoard(name: string, publish: (state: State) => void) {
   async function readAfter(page: Page, signal: AbortSignal, f: Filter | null) {
     for (;;) {
       const after = page.newest;
-      const at = projected;
+      const at = rowVersion;
       const result = await get<MessagePage>(`${path}/messages`, { ...(f && filterQuery(f)), after, limit: PAGE }, signal);
       if (signal.aborted || (f && f !== filter)) return;
-      if (at !== projected && result.messages.some((m) => m.seq <= projected)) continue;
+      if (at !== rowVersion && result.messages.length > 0) continue;
       const last = result.messages.at(-1);
       if (!last || last.seq <= after) return;
       page.newest = last.seq;
@@ -376,10 +386,10 @@ export function openBoard(name: string, publish: (state: State) => void) {
     const f = filter;
     if (!f) return;
     if (filtered) { await readAfter(filtered, signal, f); return; }
-    const at = projected;
+    const at = rowVersion;
     const page = await get<MessagePage>(`${path}/messages`, { ...filterQuery(f), newest: true, limit: PAGE }, signal);
     if (signal.aborted || filter !== f) return;
-    if (at !== projected) { matches(); return; }
+    if (at !== rowVersion) { matches(); return; }
     filtered = pageOf(page);
     display();
   }
@@ -392,12 +402,12 @@ export function openBoard(name: string, publish: (state: State) => void) {
     paging.add(page);
     try {
       for (;;) {
-        const at = projected;
+        const at = rowVersion;
         const older = await get<MessagePage>(`${path}/messages`, {
           ...(f && filterQuery(f)), before: page.prevBefore, newest: true, limit: PAGE,
         }, signal);
         if (signal.aborted || f !== filter) return;
-        if (at !== projected) continue;
+        if (at !== rowVersion) continue;
         page.messages = merge(page.messages, older.messages);
         page.prevBefore = older.prev_before;
         display();
@@ -411,13 +421,13 @@ export function openBoard(name: string, publish: (state: State) => void) {
     if (!ready || !id || !Number.isSafeInteger(seq) || seq < 1 || (boardId !== undefined && boardId !== state.board?.id)) throw unavailable();
     const signal = active.signal;
     for (;;) {
-      const at = projected;
+      const at = rowVersion;
       let page: MessagePage;
       try {
         page = await get<MessagePage>(`${path}/messages`, { after: seq - 1, before: seq + 1, limit: 1 }, signal);
       } catch (e) { if (!signal.aborted) denied(e); throw e; }
       signal.throwIfAborted();
-      if (at !== projected) continue;
+      if (at !== rowVersion) continue;
       const m = page.messages.find((x) => x.id === id && x.seq === seq);
       if (!m || !base || m.deleted || (m.board && m.board !== name)) throw unavailable();
       base.messages = merge(base.messages, [m]);
@@ -457,6 +467,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
           if (data?.answer?.ask_id) ids.add(data.answer.ask_id);
         }
       }
+      if (ids.size || rename || hidden) rowVersion++;
       const rows = state.known.filter((m) =>
         ids.has(m.id) || rename || (hidden && (m.private_ask || m.can_delete)) ||
         (m.private_ask && !m.thread_root && (!m.ask || m.ask.state === "open")));
@@ -470,16 +481,19 @@ export function openBoard(name: string, publish: (state: State) => void) {
   async function refreshRows(rows: Message[], signal: AbortSignal) {
     // A rename can touch every loaded author. Read at most one page per
     // stretch, never the history between two isolated links.
+    const at = rowVersion;
     for (let i = 0; i < rows.length; ) {
       const first = rows[i].seq;
       const start = i;
       while (i < rows.length && rows[i].seq < first + PAGE) i++;
       const page = await get<MessagePage>(`${path}/messages`, { after: first - 1, before: rows[i - 1].seq + 1, limit: PAGE }, signal);
-      if (signal.aborted) return;
+      if (signal.aborted || at !== rowVersion) return;
+      const batch = new Map<string, Message | null>();
       for (const m of rows.slice(start, i)) {
         const updated = page.messages.find((x) => x.id === m.id && x.seq === m.seq);
-        replace(m, updated ?? null);
+        batch.set(m.id, updated ?? null);
       }
+      applyRows(batch);
     }
   }
 
@@ -612,7 +626,10 @@ export function openBoard(name: string, publish: (state: State) => void) {
     const id = state.board?.id;
     if (!ready || !id) return;
     const gen = progress.next();
-    const r = await markMessageRead(message);
+    const r = await markMessageRead(message).catch((e) => {
+      if (!signal.aborted) denied(e);
+      throw e;
+    });
     if (signal.aborted || r.board !== name) return;
     applyPosition(id, gen, r);
     activity();
@@ -637,7 +654,10 @@ export function openBoard(name: string, publish: (state: State) => void) {
     const upTo = Math.max(b.head_seq, heads.get(b.id) ?? 0, here ? base?.newest ?? 0 : 0);
     if (!ready || upTo <= (b.read_up_to ?? 0)) return;
     const gen = progress.next();
-    const r = await ackBoard(b.name, upTo);
+    const r = await ackBoard(b.name, upTo).catch((e) => {
+      if (!signal.aborted && here) denied(e);
+      throw e;
+    });
     if (signal.aborted || (!here && index.find(b.name)?.id !== b.id)) return;
     applyPosition(b.id, gen, r);
     if (!here) return;
@@ -647,7 +667,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
   }
   return {
     ack, ackOne, markAllRead, loadMessage, loadEarlier, refresh,
-    replace: (m: Message, epoch: number) => { if (state.accessEpoch === epoch && ready) replace(m); },
+    replace: (m: Message, epoch: number) => { if (state.accessEpoch === epoch && ready) applyRows(new Map([[m.id, m]])); },
     dismiss: (id: string) => { dismissed.add(id); display(); index.refresh(); },
     filter: (f: Filter) => {
       filter = filterActive(f) ? f : null;

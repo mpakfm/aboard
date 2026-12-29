@@ -231,3 +231,66 @@ test("a second page of new messages and a later head during audit are not skippe
     expect(wire.state.known.map((m) => m.seq)).toEqual(Array.from({ length: 102 }, (_, i) => 152 + i));
   } finally { wire.stop(); }
 });
+
+test("the historical reader retries only the interrupted page and checks the remembered head", async () => {
+  const wire = fixture();
+  const original = globalThis.fetch;
+  let attempts = 0;
+  let remembered = JSON.stringify({ seq: 201, hash: "different from the server" });
+  const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: () => remembered, setItem: (_key: string, value: string) => { remembered = value; },
+  } });
+  globalThis.fetch = async (input, init) => {
+    if (String(input).includes("/events?after=200&") && ++attempts === 1) throw new TypeError("disconnected");
+    return original(input, init);
+  };
+  try {
+    for (let i = 0; i < 201; ++i) wire.post();
+    await flush();
+    wire.releaseAudit();
+    await expect.poll(() => wire.state.record.state).toBe("failed");
+    expect(attempts).toBe(2);
+    expect(wire.requests.filter((p) => p.includes("/events?after=0&"))).toHaveLength(1);
+    expect(wire.state.record).toEqual({ state: "failed", problem: { reason: "head_changed", seq: 201 } });
+    expect(JSON.parse(remembered).hash).toBe("different from the server");
+  } finally {
+    wire.stop();
+    if (storage) Object.defineProperty(globalThis, "localStorage", storage);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
+
+test("a stale jump cannot reveal a row deleted while another projected row is loading", async () => {
+  const wire = fixture();
+  try {
+    for (let i = 0; i < 55; i++) wire.post();
+    await flush();
+    const original = globalThis.fetch;
+    let resumeJump!: () => void;
+    let resumeRefresh!: () => void;
+    globalThis.fetch = async (input, init) => {
+      const current = await original(input, init);
+      if (String(input).includes("/messages?after=0&before=2&") && !resumeJump) {
+        return new Promise((resolve) => { resumeJump = () => resolve(current); });
+      }
+      if (String(input).includes("/messages?after=54&before=56&")) {
+        return new Promise((resolve) => { resumeRefresh = () => resolve(current); });
+      }
+      return current;
+    };
+    const jump = wire.reader.loadMessage("m0", 1);
+    await flush();
+    wire.rows[0].deleted = true;
+    wire.rows[0].body = "";
+    wire.append("message.deleted", { message_id: "m0" });
+    wire.append("reaction.added", { message_id: "m54" });
+    wire.head();
+    await flush();
+    resumeJump();
+    await expect(jump).rejects.toMatchObject({ status: 404 });
+    resumeRefresh();
+    await flush();
+    expect(wire.state.known.some((m) => m.id === "m0")).toBe(false);
+  } finally { wire.stop(); }
+});
