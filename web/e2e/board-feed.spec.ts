@@ -86,7 +86,7 @@ function fixture() {
   function head() { send("head", { board: board.name, board_id: board.id, seq: board.head_seq }); }
   const reader = openBoard(board.name, (s) => { state = s; });
   return {
-    reader, board, rows, requests, append, post, send, head, get state() { return state; },
+    reader, board, rows, events, requests, append, post, send, head, get state() { return state; },
     releaseList: () => releaseList(), releaseAudit: (bad = false) => releaseAudit(bad),
     disconnect: () => stream.close(), get streams() { return streams; },
     stop: () => { reader.stop(); stream.close(); globalThis.fetch = original; },
@@ -294,3 +294,34 @@ test("a stale jump cannot reveal a row deleted while another projected row is lo
     expect(wire.state.known.some((m) => m.id === "m0")).toBe(false);
   } finally { wire.stop(); }
 });
+
+for (const held of [140, 160]) {
+  test(`an audit held at ${held} checks the checkpoint another tab recorded at 150`, async () => {
+    const wire = fixture();
+    const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    let remembered = "";
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+      getItem: () => remembered, setItem: (_key: string, value: string) => { remembered = value; },
+    } });
+    try {
+      for (let i = 0; i < held; i++) wire.post();
+      remembered = JSON.stringify({ seq: 100, hash: wire.events[99].hash });
+      await flush();
+      while (wire.events.length < 150) wire.post();
+      const checkpoint = remembered = JSON.stringify({ seq: 150, hash: held < 150 ? wire.events[149].hash : "other branch" });
+      wire.releaseAudit();
+      await expect.poll(() => wire.state.record.state).not.toBe("checking");
+      if (held < 150) {
+        expect(wire.state.record).toEqual({ state: "verified", count: 150 });
+        expect(wire.requests.some((url) => url.includes("/events?after=140&"))).toBe(true);
+      } else {
+        expect(wire.state.record).toEqual({ state: "failed", problem: { reason: "head_changed", seq: 150 } });
+      }
+      expect(remembered).toBe(checkpoint);
+    } finally {
+      wire.stop();
+      if (storage) Object.defineProperty(globalThis, "localStorage", storage);
+      else Reflect.deleteProperty(globalThis, "localStorage");
+    }
+  });
+}
