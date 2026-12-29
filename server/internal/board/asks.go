@@ -425,5 +425,10 @@ func (s *Service) attentionOf(tx ReadTx, b Board, me Member, v *View) error {
 	n += counts.Blocking + counts.GoingWith
 	v.NeedsReply = &n
 	v.AsksToMe = &counts
+	revision, e := tx.ReplyRevision(me.ID)
+	if e != nil {
+		return e
+	}
+	v.ReplyRevision = &revision
 	return nil
 }

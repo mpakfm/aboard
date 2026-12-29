@@ -92,6 +92,9 @@ type wireBoard struct {
 	ReadUpTo   *int64 `json:"read_up_to,omitempty"`
 	Unread     *int64 `json:"unread,omitempty"`
 	NeedsReply *int64 `json:"needs_reply"`
+	// ReplyRevision is present only with a person's reminder counts.
+	ReplyRevision       *int64 `json:"reply_revision,omitempty"`
+	SupportsReadReplyTo bool   `json:"supports_read_reply_to,omitempty"`
 	// PeopleCount and AgentCount are given to a machine's delegation only.
 	PeopleCount *int `json:"people_count,omitempty"`
 	AgentCount  *int `json:"agent_count,omitempty"`
@@ -227,6 +230,10 @@ func boardOf(v board.View, p board.Principal) wireBoard {
 	if v.OnBoard {
 		w.Brief = briefOf(v.Brief)
 		w.TasksOpen = &b.TasksOpen
+	}
+	if v.ReplyRevision != nil {
+		w.SupportsReadReplyTo = true
+		w.ReplyRevision = v.ReplyRevision
 	}
 	if v.ShowsCounts(p) {
 		w.MessageCount, w.LastMessageAt = &b.MessageCount, b.LastMessageAt

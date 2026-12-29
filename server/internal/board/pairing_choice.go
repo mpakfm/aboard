@@ -54,7 +54,7 @@ func (s *Service) ChoosePairingAgent(ctx context.Context, p Principal, id, agent
 			return err
 		}
 		command := fmt.Sprintf("aboard pairing accept %s --here --server '%s'", r.ID, s.cfg.IssuerURL)
-		notice, err = s.postMessageTx(tx, p, b.Name, NewMessage{To: []string{"@" + agent.Name}, Body: "Please accept this pairing request in this session: " + command + "\nProposed work: " + r.Work, ExpectsReply: true})
+		notice, _, err = s.postMessageTx(tx, p, b.Name, NewMessage{To: []string{"@" + agent.Name}, Body: "Please accept this pairing request in this session: " + command + "\nProposed work: " + r.Work, ExpectsReply: true})
 		if err != nil {
 			return err
 		}

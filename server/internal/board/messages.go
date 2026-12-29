@@ -22,6 +22,7 @@ type NewMessage struct {
 	To           []string
 	Body         string
 	ReplyTo      *string
+	ReadReplyTo  bool
 	Urgent       bool
 	ExpectsReply bool
 }
@@ -30,25 +31,30 @@ type NewMessage struct {
 // as soon as the message is stored.
 func (s *Service) PostMessage(ctx context.Context, p Principal, boardName string, in NewMessage) (Message, error) {
 	var msg Message
+	var changed string
 	err := s.writeAs(ctx, p, func(tx Tx) error {
 		var err error
-		msg, err = s.postMessageTx(tx, p, boardName, in)
+		msg, changed, err = s.postMessageTx(tx, p, boardName, in)
 		return err
 	})
 	if err != nil {
 		return Message{}, err
 	}
 	s.notify.Changed(msg.BoardID)
+	if changed != "" {
+		s.notify.Changed(changed)
+	}
 	return msg, nil
 }
 
 // postMessageTx shares the ordinary message write path with atomic onboarding notices.
-func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMessage) (Message, error) {
+func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMessage) (Message, string, error) {
 	to := in.To
 	if len(to) == 0 && in.ReplyTo == nil && in.Ask == nil {
 		to = []string{rules.TargetAll}
 	}
 	var msg Message
+	var changed string
 	err := func() error {
 		b, me, err := s.access(tx, p, boardName)
 		if err != nil {
@@ -56,6 +62,14 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 		}
 		if err := requireContentWrite(b, me); err != nil {
 			return err
+		}
+		if in.ReadReplyTo {
+			if err := requireHuman(p); err != nil {
+				return err
+			}
+			if in.ReplyTo == nil || in.Ask != nil || in.Answer != nil {
+				return invalidReadReplyTo()
+			}
 		}
 		if in.Ask != nil {
 			to, err = askRecipient(tx, b, me, in)
@@ -65,11 +79,15 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 			in.ExpectsReply = true
 		}
 		private := false
+		var readParent *Message
 		var replyToSeq *int64
 		var threadRoot *string
 		if in.ReplyTo != nil {
 			orig, err := tx.MessageByID(*in.ReplyTo)
 			if errors.Is(err, ErrNotFound) || (err == nil && orig.BoardID != b.ID) {
+				if in.ReadReplyTo {
+					return messageNotFound()
+				}
 				return apierr.New(http.StatusNotFound, "message_not_found", "The message you are replying to isn't on this board.",
 					"Check the message id or sequence number with aboard read.")
 			}
@@ -81,6 +99,15 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 					return messageNotFound()
 				}
 				return deletedMessage()
+			}
+			if in.ReadReplyTo {
+				if !orig.canReadPayload(b, me) {
+					return messageNotFound()
+				}
+				if orig.SenderID == me.ID || orig.Private != nil || orig.Ask != nil || orig.Answer != nil {
+					return invalidReadReplyTo()
+				}
+				readParent = &orig
 			}
 			replyToSeq, threadRoot = ptr(orig.Seq), threadRootOf(orig)
 			if orig.Private != nil {
@@ -177,6 +204,12 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 		if err := tx.InsertMessage(msg); err != nil {
 			return err
 		}
+		if readParent != nil {
+			changed, err = markMessageRead(tx, &me, *readParent)
+			if err != nil {
+				return err
+			}
+		}
 		// Read it back for what the store adds, such as how many people have agents here.
 		if msg, err = tx.MessageByID(id); err != nil {
 			return err
@@ -191,9 +224,14 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 		return nil
 	}()
 	if err != nil {
-		return Message{}, err
+		return Message{}, "", err
 	}
-	return msg, nil
+	return msg, changed, nil
+}
+
+func invalidReadReplyTo() error {
+	return invalid("Only an ordinary reply to someone else's message can mark it read.",
+		"Omit read_reply_to or reply to an ordinary message from another member.")
 }
 
 // checkTargets validates a `to` list and removes duplicates.

@@ -32,6 +32,8 @@ type View struct {
 	Position *Position
 	// NeedsReply is the person's unanswered question count; nil for other callers.
 	NeedsReply *int64
+	// ReplyRevision belongs to the same personal snapshot as NeedsReply.
+	ReplyRevision *int64
 	// PeopleCount and AgentCount are given to a machine's delegation: how many people
 	// are on the board, and, where its person is on it, how many working agents.
 	PeopleCount *int

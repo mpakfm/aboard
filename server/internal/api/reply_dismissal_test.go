@@ -136,3 +136,59 @@ func TestDismissReplyReplayRechecksDeletedRequest(t *testing.T) {
 	s.want(s.call("DELETE", path, maya, nil, ""), 200, "")
 	s.want(dismiss(), 404, "message_not_found")
 }
+
+func TestReplyRevisionIsPersonalOnListBoardAndFirstStreamEvent(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	ctx := t.Context()
+	name, writer, _ := s.pair("starter")
+	maya := s.addHuman("maya")
+	added, err := s.client(s.owner).AddPersonWithResponse(ctx, name, nil, api.AddPersonRequest{Handle: "maya"})
+	mustStatus(t, added, err, 201)
+	q, err := s.client(writer).PostMessageWithResponse(ctx, name, nil, api.PostMessageRequest{
+		Body: "Review?", To: &[]api.Target{"@alex", "@maya"}, ExpectsReply: ptrTrue(),
+	})
+	mustStatus(t, q, err, 201)
+	check := func(token string, revision int64, count int) {
+		t.Helper()
+		detail, err := s.client(token).GetBoardWithResponse(ctx, name)
+		mustStatus(t, detail, err, 200)
+		list, err := s.client(token).ListBoardsWithResponse(ctx, nil)
+		mustStatus(t, list, err, 200)
+		if len(list.JSON200.Boards) != 1 {
+			t.Fatal("missing board")
+		}
+		for _, b := range []api.Board{*detail.JSON200, list.JSON200.Boards[0]} {
+			if b.ReplyRevision == nil || *b.ReplyRevision != revision || b.NeedsReply == nil || *b.NeedsReply != count || b.SupportsReadReplyTo == nil || !*b.SupportsReadReplyTo {
+				t.Fatalf("want revision %d with %d reminders and reply support, got %+v", revision, count, b)
+			}
+		}
+	}
+	check(s.owner, 0, 1)
+	tab := s.openStream(s.owner)
+	initial := tab.unread()
+	s.want(s.call("PUT", "/v1/messages/"+q.JSON201.Id+"/reply-dismissal", s.owner, nil, ""), 200, "")
+	updated := tab.unread()
+	if initial.ReplyRevision != 0 || updated.ReplyRevision != 1 || initial.Unread != updated.Unread || initial.ReadUpTo != updated.ReadUpTo || s.openStream(s.owner).unread() != updated {
+		t.Fatalf("stream revisions before and after dismissal: %+v / %+v", initial, updated)
+	}
+	check(s.owner, 1, 0)
+	check(maya, 0, 1)
+	if got := s.openStream(maya).unread().ReplyRevision; got != 0 {
+		t.Fatalf("another person's revision in stream: %d", got)
+	}
+	for _, token := range []string{writer, s.delegate(s.owner)} {
+		list, err := s.client(token).ListBoardsWithResponse(ctx, nil)
+		mustStatus(t, list, err, 200)
+		if len(list.JSON200.Boards) != 1 || list.JSON200.Boards[0].ReplyRevision != nil || list.JSON200.Boards[0].SupportsReadReplyTo != nil {
+			t.Fatal("an agent or delegation received a person's fields")
+		}
+	}
+	removed, err := s.client(s.owner).RemovePersonWithResponse(ctx, name, "maya", nil)
+	mustStatus(t, removed, err, 200)
+	outside, err := s.client(maya).GetBoardWithResponse(ctx, name)
+	mustStatus(t, outside, err, 200)
+	if outside.JSON200.OnBoard || outside.JSON200.ReplyRevision != nil || outside.JSON200.SupportsReadReplyTo != nil {
+		t.Fatal("an open board card retained personal fields after removal")
+	}
+}

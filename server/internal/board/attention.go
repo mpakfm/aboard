@@ -112,18 +112,9 @@ func (s *Service) MarkMessageRead(ctx context.Context, p Principal, id string) (
 		if m.Deleted || !m.canReadPayload(b, me) {
 			return messageNotFound()
 		}
-		if m.Seq > me.Cursor && m.SenderID != me.ID {
-			added, err := tx.MarkMessageRead(me.ID, m.Seq)
-			if err != nil {
-				return err
-			}
-			if added {
-				changed = positionKey(b.ID, me.HumanID)
-				me.Cursor, err = tx.MergeMessageReads(me)
-				if err != nil {
-					return err
-				}
-			}
+		changed, err = markMessageRead(tx, &me, m)
+		if err != nil {
+			return err
 		}
 		out.Board = b.Name
 		out.Position, err = positionOf(tx, me, readsAll(b, me))
@@ -133,6 +124,23 @@ func (s *Service) MarkMessageRead(ctx context.Context, p Principal, id string) (
 		s.notify.Changed(changed)
 	}
 	return out, err
+}
+
+// markMessageRead handles a visible message for a person. Notify the returned
+// key only once the surrounding transaction has committed.
+func markMessageRead(tx Tx, me *Member, m Message) (string, error) {
+	if m.Seq <= me.Cursor || m.SenderID == me.ID {
+		return "", nil
+	}
+	added, err := tx.MarkMessageRead(me.ID, m.Seq)
+	if err != nil || !added {
+		return "", err
+	}
+	me.Cursor, err = tx.MergeMessageReads(*me)
+	if err != nil {
+		return "", err
+	}
+	return positionKey(m.BoardID, me.HumanID), nil
 }
 
 func positionKey(boardID, humanID string) string { return "position/" + boardID + "/" + humanID }
