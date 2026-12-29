@@ -40,7 +40,8 @@ delivery daemons, harness adapters) and whether it is additive. See the
 - Additive for web and API clients. `Board.supports_read_reply_to` advertises
   `PostMessageRequest.read_reply_to`. Omit it for unchanged read behavior.
   `Board.reply_revision` is personal. A recipient's optional `reply_seq` in
-  the API and CLI receipt is independent of its existing state.
+  the API and CLI receipt is independent of its existing state. The API now
+  documents HTTP 500 for a failed message post or deletion transaction.
 - `PUT /v1/boards/{board}/channel` and the optional board settings `channel`,
   `can_set_channel`, `channel_read_only` describe the new publication rule.
   Agents on a restricted channel can get 403 `channel_read_only` on writes
