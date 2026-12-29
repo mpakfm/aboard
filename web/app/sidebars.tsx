@@ -542,7 +542,10 @@ function AgentItem({
       if (item.current?.contains(target) || layer(target)) return;
       // Collapsing a card moves the next row. Let that row receive its
       // click at the original position before closing this card.
-      if (e.type === "pointerdown" && target.closest(".agent-row")) return;
+      // Menus can redirect the following click to the document body.
+      // Only another agent row should defer its outside press to click.
+      const row = target.closest(".agent-row");
+      if (e.type === "pointerdown" ? row : !row) return;
       setOpen(false);
     };
     // A menu that closed on this Escape has already handled it (and marked it), so one
