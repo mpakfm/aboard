@@ -449,6 +449,14 @@ func TestNamedJoinCannotTakeADifferentActiveSeat(t *testing.T) {
 			}
 		}
 	}
+	// Reuse requires the exact current address. Neither a free address
+	// nor this seat's own retired address authorizes a token rotation.
+	for _, tc := range []struct{ session, name string }{{"target", "free-new-name"}, {"alias", "old-address"}} {
+		got := join(tc.session, tc.name)
+		if got.status != 409 || got.code() != "name_taken" || got.str("token") != "" {
+			t.Errorf("%s reused a seat with a different name, status %d", tc.session, got.status)
+		}
+	}
 	for _, a := range []answer{source, target, peer, alias} {
 		s.works(a.str("token"), true)
 	}

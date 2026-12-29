@@ -47,6 +47,7 @@ func TestJoinRejectsCurrentAndRetiredNamesWithoutChangingTheBoundSeat(t *testing
 			{"reviewer", "name_taken", true},
 			{"previous-reviewer", "name_taken", false},
 			{"Reviewer", "invalid_request", false},
+			{"free-new-name", "name_taken", false},
 		} {
 			args := append([]string{"join"}, variant...)
 			args = append(args, "--name", tc.name, "--json")

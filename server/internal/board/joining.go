@@ -398,18 +398,21 @@ func (s *Service) Join(ctx context.Context, p Principal, in JoinInput) (Joined, 
 	return out, nil
 }
 
-// checkJoinName accepts a free address or the seat a delegated join would reuse.
-// A retired address reserves the name without selecting another seat.
+// A new seat can claim a free name. For session reuse this function is
+// called only on a mismatch. Neither a free name nor a retired address of
+// the same seat authorizes replacing its credential.
 func checkJoinName(tx ReadTx, b *Board, owner Member, name, reuseID string) error {
 	m, err := tx.MemberByAddress(b.ID, name)
-	if errors.Is(err, ErrNotFound) {
-		return nil
-	}
-	if err != nil {
+	missing := errors.Is(err, ErrNotFound)
+	if err != nil && !missing {
 		return err
 	}
-	if m.ID == reuseID {
+	if missing && reuseID == "" {
 		return nil
+	}
+	if reuseID != "" && (missing || m.ID == reuseID) {
+		return apierr.New(http.StatusConflict, "name_taken", "This session already has another name on the board.",
+			"Run aboard status to check the current name. Use a session without a seat on this board to add an agent.")
 	}
 	if m.Kind == "agent" && m.Name == name && m.Status == StatusActive && m.HumanID == owner.HumanID {
 		return apierr.New(http.StatusConflict, "name_taken", fmt.Sprintf("%q is already one of your agents on this board.", name),
