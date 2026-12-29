@@ -30,6 +30,5 @@ replace(' with unknown session status', ' · статус сессии неиз�
 replace('No current session state has been confirmed for ', 'Статус сессии не подтверждён для ')
 replace(' replied in #', ' ответ №')
 replace('awaiting receipt, ', 'ожидает получения, ')
-replace('`Message ${', '`Сообщение для ${')
-replace('Сообщение для всем', 'Сообщение всем')
+replace('`Message ${', '`Написать ${')
 Path('ru.js').write_text(s)
