@@ -44,11 +44,11 @@ func (s *Service) RenamePerson(ctx context.Context, p Principal, handle, name st
 			return err
 		}
 		if p.Agent != nil {
-			b, _, err := seatOf(tx, *p.Agent)
+			b, agent, err := seatOf(tx, *p.Agent)
 			if err != nil {
 				return err
 			}
-			if err := requireActive(b); err != nil {
+			if err := requireContentWrite(b, agent); err != nil {
 				return err
 			}
 		}
@@ -124,11 +124,11 @@ func (s *Service) CheckRenameReplay(ctx context.Context, p Principal, id string)
 	}
 	return s.st.Read(ctx, func(tx ReadTx) error {
 		if p.Agent != nil {
-			b, _, err := seatOf(tx, *p.Agent)
+			b, agent, err := seatOf(tx, *p.Agent)
 			if err != nil {
 				return err
 			}
-			if err := requireActive(b); err != nil {
+			if err := requireContentWrite(b, agent); err != nil {
 				return err
 			}
 		}

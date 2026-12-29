@@ -1,5 +1,11 @@
 # Roadmap
 
+### Team fork .8
+
+**In development.** Dismiss an individual reply reminder, configure a channel,
+distinguish replies from receipts and session reports, and help an owner
+reconnect a current agent (D231–D234).
+
 ### Restore your agent (team fork)
 
 **Team release 0.1.7+mpakfm.7.** Authorize one named reconnect from Show removed, preserving

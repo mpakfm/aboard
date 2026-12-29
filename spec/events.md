@@ -67,6 +67,7 @@ server later serves a different hash at that `seq`.
 | `board.restored` | `POST /boards/{board}/restore`, only when archived. The actor is the authenticated person or their agent. | `person_id`, `before: "archived"`, `after: "active"` |
 | `board.deleted` | `POST /boards/{board}/delete`, only when archived. The actor is the authenticated person. | `person_id`, `before: "archived"`, `after: "deleted"` |
 | `board.policy_changed` | `PATCH /boards/{board}` with `policy`. Admins only. | `before`, `after` (full policies), `preset_applied` (or null) |
+| `board.channel_changed` | `PUT /boards/{board}/channel` changes the channel setting. A human board owner is the actor. When the publisher's seat ends, the publisher is cleared and the actor is `system`. | `before`, `after` (null when off, otherwise an object with optional `publisher_id` naming the publishing seat) |
 | `board.agents_add_people_changed` | `PATCH /boards/{board}` changes `agents_add_people`. Only a person who owns the board; that person is the actor. | `agents_add_people` (the new boolean gate) |
 | `board.titled` | `PATCH /boards/{board}` with a `title` different from the current one. Admins, or an agent whose owner is an admin (the actor is then the agent, with its owner). | `before`, `after` (the titles; null for no title) |
 | `reaction.added` | `PUT /messages/{message}/reactions/{reaction}`, when the member hadn't already reacted with that emoji. The actor is who reacted. | `message_id`, `name` (`thumbsup`, `check`, `eyes`, `heart`, `tada` or `question`), `emoji` (👍 ✅ 👀 ❤️ 🎉 ❓) |

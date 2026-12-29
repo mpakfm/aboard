@@ -31,6 +31,9 @@ func (n *adminNotes) flush() {
 }
 
 func (s *Service) executeAdminTx(ctx context.Context, tx Tx, owner Principal, agent Member, a AdminAction, auth AdminAuthorization, notes *adminNotes) (*NewServerInvite, error) {
+	if err := requireAdminChannelWrite(tx, agent, a); err != nil {
+		return nil, err
+	}
 	execution := *s
 	execution.st = adminTxStore{tx: tx}
 	execution.notify = notes
@@ -106,6 +109,29 @@ func (s *Service) executeAdminTx(ctx context.Context, tx Tx, owner Principal, ag
 		return nil, err
 	}
 	return nil, adminInvalid("Unknown administrative action.", "Use a supported action.")
+}
+
+// requireAdminChannelWrite runs after normal authorization has verified access to
+// the affected boards. An agent's administrative request never gains its person's
+// channel rights, including on another board the person belongs to.
+func requireAdminChannelWrite(tx ReadTx, agent Member, a AdminAction) error {
+	ids := []string{agent.BoardID}
+	if a.BoardID != "" && a.BoardID != agent.BoardID {
+		ids = append(ids, a.BoardID)
+	}
+	if a.Invite != nil {
+		ids = append(ids, a.Invite.Boards...)
+	}
+	for _, id := range ids {
+		b, err := tx.BoardByID(id)
+		if err != nil {
+			return err
+		}
+		if err := requireChannelWrite(b, agent); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RequestAddPersonTx admits or holds one immutable admission inside the caller's

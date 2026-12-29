@@ -40,6 +40,7 @@ type wireReceipt struct {
 	Member      wireMemberRef  `json:"member"`
 	State       string         `json:"state"`
 	Presence    *string        `json:"presence"`
+	ReplySeq    *int64         `json:"reply_seq,omitempty"`
 }
 
 func (h *handlers) GetReceipts(ctx context.Context, req GetReceiptsRequestObject) (GetReceiptsResponseObject, error) {
@@ -49,7 +50,7 @@ func (h *handlers) GetReceipts(ctx context.Context, req GetReceiptsRequestObject
 	}
 	recipients := make([]wireReceipt, 0, len(r.Recipients))
 	for _, rc := range r.Recipients {
-		w := wireReceipt{Member: refOf(rc.Member), State: rc.State, MidturnHint: rc.MidturnHint}
+		w := wireReceipt{Member: refOf(rc.Member), State: rc.State, MidturnHint: rc.MidturnHint, ReplySeq: rc.ReplySeq}
 		if at, err := time.Parse(time.RFC3339Nano, rc.QueuedUntil); err == nil {
 			w.Queued = &QueuedReceipt{Boundary: QueuedReceiptBoundary("turn_end"), ExpiresAt: at}
 		}

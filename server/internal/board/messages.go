@@ -54,7 +54,7 @@ func (s *Service) postMessageTx(tx Tx, p Principal, boardName string, in NewMess
 		if err != nil {
 			return err
 		}
-		if err := requireActive(b); err != nil {
+		if err := requireContentWrite(b, me); err != nil {
 			return err
 		}
 		if in.Ask != nil {

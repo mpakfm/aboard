@@ -181,6 +181,9 @@ type ReadTx interface {
 	MessageByID(id string) (Message, error)
 	// MessagesBySeq returns the board's messages among seqs, keyed by seq.
 	MessagesBySeq(boardID string, seqs []int64) (map[int64]Message, error)
+	// DirectReplySeqs returns the first visible, undeleted direct reply from each
+	// original recipient, keyed by the recipient's membership ID.
+	DirectReplySeqs(messageID string, reader Member, readAll bool) (map[string]int64, error)
 	// Thread returns up to limit replies after seq in the thread rootID starts that
 	// reader may see, oldest first. readAll means as for Timeline.
 	Thread(rootID string, reader Member, readAll bool, after int64, limit int) ([]Message, error)
@@ -300,6 +303,8 @@ type Tx interface {
 	InsertBoard(b Board) error
 	// SetBoardPolicy replaces a board's policy.
 	SetBoardPolicy(boardID string, p rules.Policy) error
+	// SetBoardChannel updates the channel setting; nil restores ordinary room behavior.
+	SetBoardChannel(boardID string, channel *Channel) error
 	// SetBoardAgentsAddPeople changes the board gate without altering its message policy.
 	SetBoardAgentsAddPeople(boardID string, allowed bool) error
 	// SetAgentsAddPeople changes the server-wide gate.

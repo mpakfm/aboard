@@ -76,7 +76,7 @@ func (s *Service) CreateJoinCode(ctx context.Context, p Principal, boardName str
 		if err != nil {
 			return err
 		}
-		if err := requireActive(b); err != nil {
+		if err := requireContentWrite(b, me); err != nil {
 			return err
 		}
 		if me.PersonRole == ServerGuest {
@@ -174,6 +174,9 @@ func (s *Service) RevokeJoinCode(ctx context.Context, p Principal, boardName, id
 	err := s.writeAs(ctx, p, func(tx Tx) error {
 		b, me, err := s.access(tx, p, boardName)
 		if err != nil {
+			return err
+		}
+		if err := requireChannelWrite(b, me); err != nil {
 			return err
 		}
 		if me.PersonRole == ServerGuest {
@@ -395,15 +398,39 @@ func (s *Service) Join(ctx context.Context, p Principal, in JoinInput) (Joined, 
 	return out, nil
 }
 
+// checkJoinName accepts a free address or the seat a delegated join would reuse.
+// A retired address reserves the name without selecting another seat.
+func checkJoinName(tx ReadTx, b *Board, owner Member, name, reuseID string) error {
+	m, err := tx.MemberByAddress(b.ID, name)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if m.ID == reuseID {
+		return nil
+	}
+	if m.Kind == "agent" && m.Name == name && m.Status == StatusActive && m.HumanID == owner.HumanID {
+		return apierr.New(http.StatusConflict, "name_taken", fmt.Sprintf("%q is already one of your agents on this board.", name),
+			"Open the agent's original session, or use Reconnect agent in its details to see how to reconnect.")
+	}
+	hint := "Choose another name, or leave the name out to get a free one."
+	if reuseID != "" {
+		hint = "Run aboard status to see this session's agent. Open a free session if you want to add another agent."
+	}
+	return apierr.New(http.StatusConflict, "name_taken", fmt.Sprintf("The name %q is taken or reserved on this board.", name), hint)
+}
+
 // seat makes a new agent of owner's person on b, in role, and records it.
 func (s *Service) seat(tx Tx, b *Board, owner Member, ownerName string, in JoinInput, role string, keyID, codeID *string, now time.Time, extra map[string]any) (Joined, error) {
 	taken := func(n string) bool { _, err := tx.MemberByAddress(b.ID, n); return err == nil }
 	name := in.Name
 	switch {
-	case name != "" && taken(name):
-		return Joined{}, apierr.New(http.StatusConflict, "name_taken", fmt.Sprintf("Someone on this board is already called %q.", name),
-			"Choose another name, or leave the name out to get a free one.")
 	case name != "":
+		if err := checkJoinName(tx, b, owner, name, ""); err != nil {
+			return Joined{}, err
+		}
 	case !b.Policy.ShowHarness:
 		name = rules.AllocateNumberedName("agent", taken)
 	default:

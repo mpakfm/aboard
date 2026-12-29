@@ -172,7 +172,7 @@ func TestAMentionGrantsNoAccess(t *testing.T) {
 
 	r := e.run("say", "--as", "writer", "--to", "@reviewer", "Ask @critic if unsure.")
 	expectLines(t, r, "Sent #8 to @reviewer on writer-reviewer",
-		"@reviewer is disconnected: it sees it in its inbox or when its session reconnects. "+
+		"@reviewer has unknown session status. The message is in its inbox. "+
 			"@critic can't read it: on this board an agent reads only messages addressed to it, and a mention doesn't change that.")
 	if got := mentionsOf(t, e, "writer", 8); got["critic"] != "agent @critic false cannot_read" {
 		t.Fatalf("the mention of an agent that may not read the message: %v", got)

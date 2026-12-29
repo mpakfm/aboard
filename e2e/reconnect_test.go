@@ -30,12 +30,12 @@ func TestResumedSessionReconnectsByItself(t *testing.T) {
 		p, _ := field(t, e.run("status", "--as", "reviewer", "--json").json(t), "presence").(string)
 		return p == "no_session"
 	})
-	if r := e.run("status", "--as", "reviewer"); !strings.Contains(r.stdout, "; delivery focused; disconnected\n") {
-		t.Fatalf("the Agent line doesn't say disconnected:\n%s", r)
+	if r := e.run("status", "--as", "reviewer"); !strings.Contains(r.stdout, "; delivery mode focused; session status unknown\n") {
+		t.Fatalf("the Agent line doesn't report an unknown session status:\n%s", r)
 	}
 	expectLines(t, writer.run("say", "--to", "@reviewer", "sent while closed"),
 		"Sent #7 to @reviewer on writer-reviewer",
-		"@reviewer is disconnected: it sees it in its inbox or when its session reconnects.")
+		"@reviewer has unknown session status. The message is in its inbox.")
 
 	back := e.claudeSessionFrom(reviewer.id, "resume")
 	if !strings.Contains(back.started.stdout, "Aboard: this session is reviewer on writer-reviewer again") {
@@ -92,6 +92,35 @@ func TestOnlyTheSameSessionReconnects(t *testing.T) {
 	writer.run("say", "--to", "@reviewer", "for the session that resumed it")
 	if got := stop.wait(5 * time.Second); got.code != 2 || !strings.Contains(got.stderr, "for the session that resumed it") {
 		t.Fatalf("the session that resumed reviewer should keep getting its messages\n%s", got)
+	}
+}
+
+func TestQualifiedResumeMovesAnActiveSeatWithHistoryAndUnread(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	writer, reviewer := pairedClaudeSessions(t, e)
+	const board = "writer-reviewer"
+	issuer := credentialsOf(t, e)[0]["server"].(string)
+	reviewer.run("say", "review is underway")
+	reviewer.hook("prompt", `"prompt":"continue the review"`)
+	writer.run("say", "--to", "@reviewer", "still unread when delivery moves")
+	if got := reviewer.unread(); got != 1 {
+		t.Fatalf("unread before transfer = %d, want 1", got)
+	}
+
+	target := e.claudeSession("s-transfer-target")
+	target.run("resume", "reviewer", "--server", issuer, "--board", board)
+	if got := reviewer.run("status", "--json").json(t)["agent"]; got != nil {
+		t.Fatalf("old session kept agent %v", got)
+	}
+	if got := target.unread(); got != 1 {
+		t.Fatalf("unread after transfer = %d, want 1", got)
+	}
+	if got := target.startHook("stop").wait(5 * time.Second); got.code != 2 || !strings.Contains(got.stderr, "still unread when delivery moves") {
+		t.Fatalf("incoming message did not reach the new session\n%s", got)
+	}
+	if got := writer.run("read", "--from", "@reviewer"); !strings.Contains(got.stdout, "review is underway") {
+		t.Fatalf("the same reviewer no longer has its earlier message\n%s", got)
 	}
 }
 

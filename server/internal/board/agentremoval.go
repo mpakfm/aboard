@@ -79,6 +79,9 @@ func endedSeat(tx ReadTx, agent Member) error {
 		return err
 	}
 	if m.Status == StatusActive {
+		if agent.TokenDigest != nil && deref(m.TokenDigest) != *agent.TokenDigest {
+			return apierr.Unauthorized()
+		}
 		return nil
 	}
 	b, err := tx.BoardByID(m.BoardID)
@@ -239,6 +242,9 @@ func (s *Service) endSeat(tx Tx, b *Board, agent Member, by string, actor events
 		data[k] = v
 	}
 	if _, err := s.append(tx, b, typ, actor, now, data); err != nil {
+		return RemovedAgent{}, err
+	}
+	if err := s.clearChannelPublisher(tx, b, agent.ID, now); err != nil {
 		return RemovedAgent{}, err
 	}
 	codes, err := tx.WorkingJoinCodes(b.ID, stamp(now))

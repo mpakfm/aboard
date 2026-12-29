@@ -15,7 +15,7 @@ import (
 // supplies identifiers, never authority; the read transaction checks the caller again.
 type Replay struct {
 	FileWrite      bool
-	Tasks          bool
+	ContentWrite   bool
 	AddPeople      bool
 	Handle         string
 	Name           string
@@ -116,7 +116,7 @@ func (s *Service) BoardReplay(ctx context.Context, p Principal, in Replay) (*Rea
 			if err != nil {
 				return err
 			}
-			if err := requireActive(b); err != nil {
+			if err := requireContentWrite(b, me); err != nil {
 				return err
 			}
 			if me.Kind == "agent" && (me.Role == nil || !b.Roles[*me.Role].Has(rules.UploadFiles)) {
@@ -124,9 +124,14 @@ func (s *Service) BoardReplay(ctx context.Context, p Principal, in Replay) (*Rea
 			}
 			return nil
 		}
-		if in.Tasks {
-			_, _, err := s.access(tx, p, name)
-			return err
+		if in.ContentWrite && name != "" {
+			b, me, err := s.access(tx, p, name)
+			if err != nil {
+				return err
+			}
+			if err := requireChannelWrite(b, me); err != nil {
+				return err
+			}
 		}
 		if in.JoinCode != "" {
 			normal, _ := ids.NormalizeJoinCode(in.JoinCode)
@@ -167,11 +172,19 @@ func (s *Service) BoardReplay(ctx context.Context, p Principal, in Replay) (*Rea
 		}
 		if strings.HasPrefix(in.MessageID, "msg_") {
 			m, b, me, err := s.visibleMessage(tx, p, in.MessageID)
-			if err == nil && in.ReplyDismissal && !m.hasReplyReminder(me) {
+			if err != nil {
+				return err
+			}
+			if in.ContentWrite {
+				if err := requireChannelWrite(b, me); err != nil {
+					return err
+				}
+			}
+			if in.ReplyDismissal && !m.hasReplyReminder(me) {
 				return messageNotFound()
 			}
-			if err != nil || (m.Private == nil && !m.Deleted) {
-				return err
+			if m.Private == nil && !m.Deleted {
+				return nil
 			}
 			msgs := []Message{m}
 			if err := s.annotate(tx, b, me, msgs); err != nil {

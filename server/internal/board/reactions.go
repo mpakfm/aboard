@@ -53,7 +53,7 @@ func (s *Service) React(ctx context.Context, p Principal, messageID, name string
 		if err != nil {
 			return err
 		}
-		if err := requireActive(b); err != nil {
+		if err := requireContentWrite(b, me); err != nil {
 			return err
 		}
 		if add && m.Deleted {

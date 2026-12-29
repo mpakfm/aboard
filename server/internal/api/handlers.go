@@ -274,6 +274,7 @@ func joinedOf(j board.Joined, p board.Principal) any {
 		Board  wireBoard  `json:"board"`
 		Reused *bool      `json:"reused,omitempty"`
 	}{Agent: memberOf(j.Agent, j.View.Board.Name), Token: j.Token, Board: boardOf(j.View, p)}
+	out.Board.ChannelReadOnly = j.View.Board.ChannelReadOnly(j.Agent)
 	if j.Reused {
 		out.Reused = &j.Reused
 	}

@@ -58,7 +58,7 @@ func TestTakingASeatNamesTheDeliveryModeAndItsRule(t *testing.T) {
 	}
 
 	status := other.run("status")
-	if !strings.Contains(status.stdout, "; delivery all;") || !strings.Contains(status.stdout, "\n        "+allRule+"\n") {
+	if !strings.Contains(status.stdout, "; delivery mode all;") || !strings.Contains(status.stdout, "\n        "+allRule+"\n") {
 		t.Fatalf("status doesn't show the rule under the Agent line:\n%s", status.stdout)
 	}
 	out = other.run("status", "--json").json(t)

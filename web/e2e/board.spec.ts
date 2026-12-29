@@ -196,7 +196,7 @@ test("the board view shows the room live, posts as the person and verifies the r
   await expect(nav).not.toContainText("Rules Aboard enforces");
 
   // The right panel is this board, headed by its title, in sections: agents, charter,
-  // rules and details. An agent with no session reads "disconnected", here and in the
+  // rules and details. Without a current session report, the status is unknown here and in the
   // "Now:" line.
   const crew = page.getByRole("complementary", { name: "Docs review" });
   for (const section of ["Agents", "Charter", "Rules Aboard enforces", "Details"]) {
@@ -204,8 +204,8 @@ test("the board view shows the room live, posts as the person and verifies the r
   }
   await expect(crew.getByRole("button", { name: "Add an agent" })).toBeVisible();
   await expect(crew.locator('[data-agent="writer"]')).toBeVisible();
-  await expect(crew.locator('[data-agent="reviewer"]')).toContainText("disconnected");
-  await expect(page.locator(".now")).toContainText("2 agents disconnected");
+  await expect(crew.locator('[data-agent="reviewer"]')).toContainText("session status unknown");
+  await expect(page.locator(".now")).toContainText("2 agents with unknown session status");
   await expect(crew.locator(".board-facts")).toContainText("writer-reviewer");
   await expect(crew.locator(".board-facts")).toContainText("Starter policy");
 
@@ -1583,10 +1583,10 @@ test("each agent shows its delivery mode and its mid-turn setting, and its perso
   await page.reload();
   const mark = page.locator(".message", { hasText: "Urgent: check the intro." }).locator(".receipt-mark");
   await expect(mark).toHaveText(`@${kimAgent} · Queued`);
-  await expect(mark).toHaveAttribute("aria-label", new RegExp(`${kimAgent}: queued, arrives at the end of its turn`));
+  await expect(mark).toHaveAttribute("aria-label", new RegExp(`${kimAgent}: queued for turn end`));
 });
 
-test("an own agent shows where it ran and copies the commands to resume it; other people's agents show nothing", async ({ page, context }) => {
+test("an own agent shows where it ran and copies the command to reopen it; other people's agents show nothing", async ({ page, context }) => {
   const sharedEnv = env;
   const locationHome = mkdtempSync(join(tmpdir(), "aboard-web-location-"));
   env = { ...sharedEnv, HOME: locationHome, XDG_CONFIG_HOME: join(locationHome, ".config"), XDG_DATA_HOME: join(locationHome, ".local", "share"), XDG_STATE_HOME: join(locationHome, ".local", "state"), ABOARD_LOCAL_ADDR: `127.0.0.1:${await freePort()}` };
@@ -1634,8 +1634,6 @@ test("an own agent shows where it ran and copies the commands to resume it; othe
 
     await where.getByRole("button", { name: "Reopen that conversation" }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("cd '/work/it'\\''s a project' && claude --resume 5f1c2d3e-aaaa-bbbb-cccc-1234567890ab");
-    await where.getByRole("button", { name: "Pick it up on laptop" }).click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`aboard resume writer --board ${board} --server http://${env.ABOARD_LOCAL_ADDR}`);
 
     // An agent with no reported location says so, and offers no commands.
     reported = false;
@@ -1643,7 +1641,6 @@ test("an own agent shows where it ran and copies the commands to resume it; othe
     const unreported = await details("writer");
     await expect(unreported.locator(".agent-location")).toContainText("No session reported yet.");
     await expect(unreported.getByRole("button", { name: "Reopen that conversation" })).toHaveCount(0);
-    await expect(unreported.getByRole("button", { name: /^Pick it up/ })).toHaveCount(0);
 
     // Another person's agent never shows the section.
     await unreported.locator(".agent-row").click();
@@ -2296,6 +2293,33 @@ test("a not-on-board read that started before a rejoin read never clears the rej
   expect(p.apply(fakeBoard(id, null))).toMatchObject({ read_up_to: undefined, unread: undefined });
 });
 
+test("direct replies appear separately from each recipient's delivery receipt", async ({ page }) => {
+  const pair = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Reply receipts", "--json"));
+  const board: string = pair.board.name;
+  aboard("join", pair.join.line);
+  const reviewer = agentToken("reviewer", board);
+  const messages = `/v1/boards/${board}/messages`;
+  const root = await api(ownerKey(), "POST", messages, { to: ["@writer", "@reviewer"], body: "Can you both check the dates?" });
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  const mark = page.locator(".message", { hasText: "Can you both check the dates?" }).locator(".receipt-mark");
+  await expect(mark).toHaveText("Pending");
+  const row = page.locator('[data-agent="reviewer"] .agent-row');
+  await expect(row).toContainText("session status unknown");
+  await row.click();
+  await expect(page.getByText("Automatic delivery unconfirmed.")).toBeVisible();
+
+  const answer = await api(reviewer, "POST", messages, { body: "The second date is correct.", reply_to: root.id, to: ["@alex"] });
+  await expect(mark).toHaveText("Pending · 1 of 2 replied");
+  await expect(mark).toHaveAttribute("aria-label", new RegExp(`reviewer: awaiting receipt, session status unknown · replied in #${answer.seq}`));
+  await hoverUntil(page, mark, async () => {
+    await expect(page.locator(".receipt-list")).toContainText(`reviewer: awaiting receipt, session status unknown · replied in #${answer.seq}`);
+    await expect(page.locator(".receipt-list")).toContainText("writer: awaiting receipt, session status unknown");
+  });
+  aboard("inbox", "--as", "reviewer", "--board", board);
+  await expect(mark).toHaveText("1 of 2 · 1 of 2 replied");
+  await expect(mark).toHaveAttribute("aria-label", new RegExp(`reviewer: received · replied in #${answer.seq}`));
+});
+
 test("an agent's reply to the person opens its thread, so the person reads it and its receipt says so", async ({ page }) => {
   const pair = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Replies to me", "--json"));
   const board: string = pair.board.name;
@@ -2346,7 +2370,7 @@ test("a message to a person is never pending, and a mixed one is pending for its
   await expect(mark("Mixed note for you both.")).toHaveText("@reviewer · Pending");
   await hoverUntil(page, mark("Mixed note for you both."), async () => {
     await expect(page.locator(".receipt-list")).toContainText(/alex: (unread|read)/, { timeout: 2000 });
-    await expect(page.locator(".receipt-list")).toContainText("reviewer: pending", { timeout: 2000 });
+    await expect(page.locator(".receipt-list")).toContainText("reviewer: awaiting receipt, session status unknown", { timeout: 2000 });
   });
   await page.mouse.move(0, 0);
   aboard("inbox", "--as", "reviewer", "--board", board);
@@ -2653,7 +2677,7 @@ test("task cards and the task panel show who is on each task, and Tell the team 
   const onIt = detail.locator(".on-it");
   await expect(onIt.locator('[data-on-task="claude"] [data-harness="claude-code"]')).toBeVisible();
   await expect(onIt.locator('[data-on-task="claude"]')).toContainText("Claude Code");
-  await expect(onIt.locator('[data-on-task="codex"]')).toContainText(/working|idle|disconnected/);
+  await expect(onIt.locator('[data-on-task="codex"]')).toContainText(/working|idle|session status unknown/);
   await capture("task-panel");
 
   // Hold fills in an ordinary message to the agents on the task, which can be edited;
@@ -3000,6 +3024,62 @@ async function useOverlay(page: Page) {
   }
   return locale;
 }
+
+test("agent reconnect guidance stays with the owner and never changes the seat", async ({ page, context }) => {
+  const { name: board } = await newBoard("Reconnect guidance");
+  const owner = ownerKey();
+  const peer = await person("reconnect-peer");
+  await api(owner, "POST", `/v1/boards/${board}/people`, { handle: "reconnect-peer" });
+  for (const [key, name, harness] of [
+    [owner, "own-codex", "codex"],
+    [owner, "own-dsh", "dsh"],
+    [peer, "peer-codex", "codex"],
+  ]) {
+    const joined = await api(key, "POST", "/v1/join", { board, role: "member", name, harness });
+    if (harness === "dsh") {
+      await api(joined.token as string, "PUT", "/v1/me/location", { harness, session_id: "dsh:original", folder: "/synthetic/profile" });
+    }
+  }
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base() });
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  const ru = await useOverlay(page) === "ru";
+  const label = ru ? "Переподключение агента" : "Reconnect agent";
+  const dialog = page.getByRole("alertdialog", { name: label });
+  const panels = page.getByRole("complementary", { name: "Reconnect guidance" });
+  const mutations: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/v1/") && request.method() !== "GET") {
+      mutations.push(request.method() + " " + new URL(request.url()).pathname);
+    }
+  });
+  const show = async (agent: string) => {
+    const row = panels.locator(`[data-agent="${agent}"]`);
+    await row.locator(".agent-row").click();
+    return row.getByRole("button", { name: label, exact: true });
+  };
+
+  await (await show("own-codex")).click();
+  await expect(dialog).toContainText(ru ? "на том же устройстве" : "on the same device");
+  await expect(dialog).toContainText(ru ? "доставка перейдёт в выбранную сессию" : "Delivery moves to the chosen session");
+  const command = `aboard resume own-codex --server "${base()}" --board ${board}`;
+  await expect(dialog.locator("code")).toHaveText(command);
+  await dialog.getByRole("button", { name: ru ? "Скопировать команду" : "Copy command", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  const dsh = panels.locator('[data-agent="own-dsh"]');
+  const dshReconnect = await show("own-dsh");
+  await expect(dsh.locator(".loc-harness")).toHaveText("dsh");
+  await expect(dsh.getByRole("button", { name: /^Pick it up/ })).toHaveCount(0);
+  await dshReconnect.click();
+  await expect(dialog).toContainText(ru ? "в исходной панели DSH" : "in the original DSH panel");
+  await expect(dialog.locator("code")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await expect(await show("peer-codex")).toHaveCount(0);
+  expect(mutations).toEqual([]);
+});
 
 test("an owner renames a live agent on one board and the session stays usable", async ({ page }) => {
   const pair = JSON.parse(aboard("pair", "writer-reviewer", "--new", "--title", "Rename check", "--json"));
@@ -3429,4 +3509,38 @@ test("dismissing an older request inside a folded thread refreshes a second tab"
     await expect(p.locator(".now")).not.toContainText("asked you a question");
     await expect(p.locator(".needs-reply-count")).toHaveCount(0);
   }
+});
+
+test("channel publisher is selected by seat and the owner can disable the channel", async ({ page }) => {
+  const { name: board } = await newBoard("Publisher selection");
+  const owner = ownerKey();
+  const path = `/v1/boards/${board}`;
+  const joined = await api(owner, "POST", "/v1/join", { board, role: "member", name: "editor" });
+  await openLink(page, JSON.parse(aboard("open", "--board", board, "--json")).url);
+  const ru = await useOverlay(page) === "ru";
+  const config = page.getByRole("button", { name: ru ? "Настроить канал" : "Channel settings", exact: true });
+  const modal = page.getByRole("alertdialog");
+  const save = modal.getByRole("button", { name: ru ? "Применить" : "Apply", exact: true });
+  await config.click();
+  await modal.getByRole("checkbox").check();
+  await modal.getByRole("combobox").selectOption({ label: "@editor" });
+  await modal.getByRole("button", { name: ru ? "Отмена" : "Cancel", exact: true }).click();
+  expect((await api(owner, "GET", path)).channel).toBeUndefined();
+  await config.click();
+  await modal.getByRole("checkbox").check();
+  await modal.getByRole("combobox").selectOption({ label: "@editor" });
+  await save.click();
+  await expect(page.getByTestId("channel-publisher")).toContainText("@editor");
+  expect(joined.agent).toMatchObject({ id: expect.any(String) });
+  expect((await api(owner, "GET", path)).channel).toEqual({ publisher_id: (joined.agent as { id: string }).id });
+  await config.click();
+  await modal.getByRole("combobox").selectOption("");
+  await save.click();
+  await expect(page.getByTestId("channel-publisher")).toContainText(ru ? "только чтение" : "read-only");
+  expect((await api(owner, "GET", path)).channel).toEqual({});
+  await config.click();
+  await modal.getByRole("checkbox").uncheck();
+  await save.click();
+  await expect(page.getByTestId("channel-publisher")).toHaveCount(0);
+  expect((await api(owner, "GET", path)).channel).toBeUndefined();
 });

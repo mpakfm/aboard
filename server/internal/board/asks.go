@@ -226,7 +226,8 @@ func projectAsk(tx ReadTx, me Member, m *Message, now time.Time) error {
 	if me.Role != nil {
 		role = b.Roles[*me.Role]
 	}
-	writable := lifecycleOf(b) == LifecycleActive && rules.CheckPost(b.Policy, role, me.Rules(), []string{"@" + m.SenderName}, false) == ""
+	writable := lifecycleOf(b) == LifecycleActive && !b.ChannelReadOnly(me) &&
+		rules.CheckPost(b.Policy, role, me.Rules(), []string{"@" + m.SenderName}, false) == ""
 	a.CanAnswer = writable && mayAnswer(me, *m)
 	a.CanWithdraw = writable && me.ID == m.SenderID
 	if a.TaskID != nil {

@@ -49,13 +49,15 @@ func runStatus(ctx context.Context, a *app, args []string) (result error) {
 		DeliveryApplied *string `json:"delivery_applied"`
 		// DeliveryUnconfirmed is true when the server couldn't be read, so the mode is the
 		// one this machine kept.
-		DeliveryUnconfirmed bool        `json:"delivery_unconfirmed"`
-		Presence            *string     `json:"presence"`
-		DeliveryWarning     *string     `json:"delivery_warning,omitempty"`
-		Agents              []string    `json:"agents"`
-		Policy              *api.Policy `json:"policy"`
-		People              []person    `json:"people"`
-		Subagent            *subagentOf `json:"subagent"`
+		DeliveryUnconfirmed bool              `json:"delivery_unconfirmed"`
+		Presence            *string           `json:"presence"`
+		DeliveryWarning     *string           `json:"delivery_warning,omitempty"`
+		Agents              []string          `json:"agents"`
+		Channel             *api.BoardChannel `json:"channel,omitempty"`
+		ChannelReadOnly     *bool             `json:"channel_read_only,omitempty"`
+		Policy              *api.Policy       `json:"policy"`
+		People              []person          `json:"people"`
+		Subagent            *subagentOf       `json:"subagent"`
 		// Seats and SeatsUsage are set only in a session with several seats, with
 		// neither --board nor --as; one seat or none leaves them out.
 		Work       *api.AgentWork       `json:"work,omitempty"`
@@ -259,6 +261,17 @@ func runStatus(ctx context.Context, a *app, args []string) (result error) {
 		defer cancel()
 		if b, err := c.board(ctx, t.board); err == nil {
 			out.Policy = &b.Policy
+			if b.Channel != nil {
+				out.Channel, out.ChannelReadOnly = b.Channel, b.ChannelReadOnly
+				switch {
+				case b.ChannelReadOnly != nil && *b.ChannelReadOnly:
+					boardLines.WriteString("Channel: this agent is read-only.\n")
+				case b.Channel.PublisherId == nil:
+					boardLines.WriteString("Channel: all agents are read-only.\n")
+				default:
+					boardLines.WriteString("Channel: only the selected agent keeps its publishing permissions.\n")
+				}
+			}
 			line := string(b.Policy.Preset)
 			if b.Policy.Preset == "starter" {
 				line += " (a starting point; tighten with aboard board policy recommended)"
@@ -324,20 +337,25 @@ func runStatus(ctx context.Context, a *app, args []string) (result error) {
 			out.DeliveryUnconfirmed = members == nil
 		}
 		out.Delivery, out.DeliveryApplied = &m, applied
-		line := fmt.Sprintf("Agent:  %s (from %s); delivery %s", name, label, m)
+		line := fmt.Sprintf("Agent:  %s (from %s); delivery mode %s", name, label, m)
 		if out.DeliveryUnconfirmed {
 			line += keptHereText
 		}
-		if applied != nil && *applied != m && out.Presence != nil && *out.Presence != "no_session" {
-			// A daemon from an older aboard keeps its own mode; say what it does.
-			line += fmt.Sprintf(" (its delivery daemon applies %s)", *applied)
+		if applied != nil && *applied != m {
+			line += fmt.Sprintf(" (last reported mode: %s)", *applied)
 		}
 		if out.Presence != nil {
 			line += "; " + presenceText(*out.Presence)
+		} else {
+			line += "; " + presenceText(string(api.MemberPresenceNoSession))
 		}
 		rule := deliverytext.ModeRule(m)
 		out.DeliveryRule = &rule
-		text.WriteString(line + "\n        " + rule + "\n")
+		text.WriteString(line + "\n")
+		if m != "off" && (out.Presence == nil || *out.Presence == "no_session" || applied == nil || out.DeliveryWarning != nil) {
+			text.WriteString("        Automatic delivery unconfirmed. Mode rule when delivery is available:\n")
+		}
+		text.WriteString("        " + rule + "\n")
 	}
 	text.WriteString(subLine)
 	text.WriteString(boardLines.String())
@@ -394,11 +412,10 @@ func (a *app) subagentStatus(ctx context.Context, creds credentials) (so *subage
 	return so, line
 }
 
-// presenceText is a presence in words. An agent with no session is "disconnected": its
-// session comes back by itself when the harness resumes it (D157).
+// presenceText is a presence in words. The no_session state gives no proof of a disconnect.
 func presenceText(p string) string {
 	if p == string(api.MemberPresenceNoSession) {
-		return "disconnected"
+		return "session status unknown"
 	}
 	return strings.ReplaceAll(p, "_", " ")
 }

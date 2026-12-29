@@ -357,9 +357,9 @@ func TestSwarmUpRunsHeadlessTurns(t *testing.T) {
 		}
 		return false
 	})
-	// The CLI calls an agent with no session disconnected, as everywhere else.
-	if ps := s.run("swarm", "ps").stdout; !strings.Contains(ps, "disconnected") || strings.Contains(ps, "no_session") {
-		t.Fatalf("swarm ps should show the worker disconnected:\n%s", ps)
+	// The CLI describes the missing session report as an unknown status.
+	if ps := s.run("swarm", "ps").stdout; !strings.Contains(ps, "session status unknown") || strings.Contains(ps, "no_session") {
+		t.Fatalf("swarm ps should report the worker's session status as unknown:\n%s", ps)
 	}
 }
 

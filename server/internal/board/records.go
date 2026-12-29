@@ -147,6 +147,7 @@ type BrowserLogin struct {
 
 // Board is a board's current state.
 type Board struct {
+	Channel    *Channel
 	TaskPrefix *string
 	TasksOpen  int64
 	ID         string

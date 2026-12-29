@@ -1170,3 +1170,27 @@ independent of read receipts, and does not change the thread or its history.
 It affects the board count and the Inbox without bringing back an older
 request that a newer one replaced. A later question gets its own reminder.
 Structured decisions, broadcasts and agent delivery are outside this action.
+
+**D232. Owners can limit publication by agents (team fork).**
+
+Channel mode is a separate board setting. It leaves human rights, audience,
+visibility and read positions alone. The server checks every content write
+in the writing transaction. At most one active agent keeps its normal rights
+by member ID. Renaming does not change it. Losing that seat clears the
+exception, even if the agent later returns. Only an active human board owner
+can set the mode and choose the agent. Record changes in the board log.
+
+**D233. Separate delivery, replies and session reports (team fork).**
+
+A receipt describes what the recipient acknowledged. Independently, the sender
+may see the first direct, visible, undeleted reply from that recipient. Match
+the stable identity. Never infer a reply from reading or a missing session
+from a missing report. A saved delivery preference cannot confirm an active
+integration.
+
+**D234. Reconnect a live identity deliberately (team fork).**
+
+The owner can consult guidance in the web client. Moving a session belongs
+on the device with its local credentials. A delegated join explicitly naming
+a different seat must fail before it replaces any token. Keep recovery of a
+removed agent separate. A third-party panel controls its own reconnection.

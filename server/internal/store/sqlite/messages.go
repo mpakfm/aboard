@@ -271,6 +271,30 @@ func (t *tx) RepliesWaiting(reader board.Member, limit int) ([]board.Message, in
 	return msgs, count, err
 }
 
+func (t *tx) DirectReplySeqs(messageID string, reader board.Member, readAll bool) (map[string]int64, error) {
+	visible, args := visibleAs("r", reader, readAll)
+	rows, err := t.tx.QueryContext(t.ctx, `SELECT r.sender_id, MIN(r.seq)
+		FROM messages original JOIN json_each(original.recipients_json) recipient
+		JOIN messages r ON r.reply_to = original.id AND r.sender_id = recipient.value
+		WHERE original.id = ? AND r.board_id = original.board_id
+		AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = r.id)
+		AND `+visible+" GROUP BY r.sender_id", append([]any{messageID}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	replies := make(map[string]int64)
+	for rows.Next() {
+		var id string
+		var seq int64
+		if err := rows.Scan(&id, &seq); err != nil {
+			return nil, err
+		}
+		replies[id] = seq
+	}
+	return replies, rows.Err()
+}
+
 // visibleTo returns the condition and arguments that keep the messages reader may see.
 func visibleTo(reader board.Member, readAll bool) (cond string, args []any) {
 	return visibleAs("m", reader, readAll)

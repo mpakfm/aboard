@@ -179,8 +179,15 @@ func receiptsText(r *api.Receipts) string {
 	}
 	for _, rc := range r.Recipients {
 		line := fmt.Sprintf("  %-*s  %s", width, rc.Member.Name, rc.State)
-		if rc.State == api.ReceiptStatePending && rc.Presence != nil {
-			line += " · " + presenceNow(*rc.Presence)
+		if rc.State == api.ReceiptStatePending && rc.Member.Kind == api.MemberRefKindAgent {
+			presence := api.PresenceNoSession
+			if rc.Presence != nil {
+				presence = *rc.Presence
+			}
+			line += " · " + presenceNow(presence)
+		}
+		if rc.ReplySeq != nil {
+			line += fmt.Sprintf(" · replied in #%d", *rc.ReplySeq)
 		}
 		b.WriteString(line + "\n")
 	}
@@ -191,7 +198,7 @@ func receiptsText(r *api.Receipts) string {
 func presenceNow(p api.Presence) string {
 	switch p {
 	case api.PresenceNoSession:
-		return "no session now"
+		return presenceText(string(p))
 	case api.PresenceWaiting:
 		return "waiting for its person now"
 	case api.PresenceWorking, api.PresenceIdle:

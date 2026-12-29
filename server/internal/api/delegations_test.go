@@ -412,6 +412,58 @@ func TestADelegatedJoinMakesASeatAndReusesIt(t *testing.T) {
 	s.works(again.str("token"), false)
 }
 
+func TestNamedJoinCannotTakeADifferentActiveSeat(t *testing.T) {
+	t.Parallel()
+	s := newJoinServer(t)
+	maya := s.addHuman("maya")
+	sam := s.addHuman("sam")
+	board := s.openBoard(maya)
+	delegate := s.delegate(maya)
+	join := func(session, name string) answer {
+		return s.joinSession(delegate, board, "claude-code:"+session, map[string]any{"name": name})
+	}
+	source := join("source", "blue")
+	target := join("target", "green")
+	peer := s.joinSession(s.delegate(sam), board, "claude-code:other-person", map[string]any{"name": "peer"})
+	alias := join("alias", "old-address")
+	for _, a := range []answer{source, target, peer, alias} {
+		s.want(a, 201, "")
+	}
+	s.want(s.renameAgent(maya, board, alias.str("agent", "id"), "old-address", "current-address", ""), 200, "")
+	head := s.head(maya, board)
+
+	for _, session := range []string{"fresh", "target"} {
+		for _, tc := range []struct {
+			name string
+			own  bool
+		}{
+			{"blue", true}, {"peer", false}, {"old-address", false}, {"maya", false},
+		} {
+			a := join(session, tc.name)
+			s.want(a, 409, "name_taken")
+			if got := strings.Contains(a.str("error", "hint"), "Reconnect agent"); got != tc.own {
+				t.Errorf("%q in %q: reconnect hint = %t, want %t", tc.name, session, got, tc.own)
+			}
+			if a.str("token") != "" {
+				t.Fatalf("refusal disclosed a token")
+			}
+		}
+	}
+	for _, a := range []answer{source, target, peer, alias} {
+		s.works(a.str("token"), true)
+	}
+	if s.head(maya, board) != head {
+		t.Fatal("an occupied name changed the board record")
+	}
+	again := join("source", "blue")
+	s.want(again, 200, "")
+	if again.str("agent", "id") != source.str("agent", "id") {
+		t.Fatal("joining the original named session changed its seat")
+	}
+	s.works(source.str("token"), false)
+	s.works(again.str("token"), true)
+}
+
 // The seat lookup is keyed by the person: two people whose harnesses give the same
 // session string each get their own seat.
 func TestTwoPeopleWithTheSameSessionStringNeverShareASeat(t *testing.T) {

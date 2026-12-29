@@ -118,7 +118,7 @@ func TestPruneRemovesAgentsDisconnectedForAWhile(t *testing.T) {
 	e.run("join", line, "--name", "reviewer", "--json")
 	e.run("join", line, "--name", "editor", "--json")
 
-	if text := e.run("agent", "prune").stdout; text != "None of your agents has been disconnected for at least 7 days.\n" {
+	if text := e.run("agent", "prune").stdout; text != "None of your agents has had unknown session status for at least 7 days.\n" {
 		t.Fatalf("prune with nothing to do:\n%s", text)
 	}
 	ageDisconnection(t, e, "writer", 9)
@@ -127,7 +127,7 @@ func TestPruneRemovesAgentsDisconnectedForAWhile(t *testing.T) {
 	since := func(days int) string { return time.Now().UTC().AddDate(0, 0, -days).Format("2006-01-02") }
 
 	list := e.run("agent", "prune", "--disconnected-for", "7d", "--dry-run").stdout
-	want := "These agents of yours have been disconnected for at least 7 days:\n" +
+	want := "These agents of yours have had unknown session status for at least 7 days:\n" +
 		"  writer     on " + board + "   since " + since(9) + "\n" +
 		"  reviewer   on " + board + "   since " + since(8) + "\n"
 	if list != want {

@@ -4,7 +4,8 @@
 // under it saying whether it has reached its recipients, and on hover or focus each
 // recipient with their state. An agent has received a message once its read position
 // passes it; a person has read it once theirs does. They are read when the message comes
-// into view and again as the board moves, never kept by the page.
+// into view and again as the board moves, never kept by the page. A direct reply is
+// shown separately, since it can arrive before the acknowledgment.
 
 import { Check, Circle, Clock3 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -20,16 +21,16 @@ const presenceNow: Record<Presence, string> = {
   working: "busy now",
   idle: "idle now",
   waiting: "waiting for its person now",
-  no_session: "no session now",
+  no_session: "session status unknown",
 };
 
-/** stateOf says one recipient's state in words: "received", "read", "pending, busy now". */
+/** stateOf says one recipient's state in words: "received", "read", "awaiting receipt, busy now". */
 function stateOf(r: Receipt): string {
   if (r.state !== "pending") return r.state;
   // A person is not delivered to: their message waits to be read, it is not pending.
   if (r.member.kind === "human") return "unread";
-  if (r.queued) return "queued, arrives at the end of its turn";
-  return r.presence ? `pending, ${presenceNow[r.presence]}` : "pending";
+  if (r.queued) return "queued for turn end";
+  return `awaiting receipt, ${presenceNow[r.presence ?? "no_session"]}`;
 }
 
 type Summary = { text: string; done: boolean; icon: "clock" | "circle" | "check" };
@@ -87,7 +88,12 @@ export function ReceiptMark({ board, seq, activity }: { board: string; seq: numb
   // mark describes even on a touch screen, where there is no hover.
   const agents = rs.filter((r) => r.member.kind === "agent");
   const recipient = agents.length === 1 ? agents[0] : rs.length === 1 ? rs[0] : null;
-  const details = rs.map((r) => `${r.member.name}: ${stateOf(r)}`);
+  const replied = rs.filter((r) => r.reply_seq !== undefined).length;
+  const replySummary = replied === 0 ? "" : rs.length === 1 ? "Replied" : `${replied} of ${rs.length} replied`;
+  const details = rs.map((r) => {
+    const state = `${r.member.name}: ${stateOf(r)}`;
+    return r.reply_seq === undefined ? state : `${state} · replied in #${r.reply_seq}`;
+  });
   return (
     <div ref={ref} className="receipts mt-1 flex">
       <Tooltip onOpenChange={(open) => open && load()}>
@@ -96,7 +102,7 @@ export function ReceiptMark({ board, seq, activity }: { board: string; seq: numb
             type="button"
             className="receipt-mark -ml-1 inline-flex min-h-6 min-w-0 items-center gap-1 rounded-[6px] px-1 text-meta text-muted transition-colors duration-[140ms] ease-out hover:bg-hover"
             data-done={summary.done || undefined}
-            aria-label={`${summary.text}. ${details.join("; ")}`}
+            aria-label={`${summary.text}${replySummary ? ` · ${replySummary}` : ""}. ${details.join("; ")}`}
           >
             {summary.icon === "clock" ? (
               <Clock3 className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
@@ -106,7 +112,7 @@ export function ReceiptMark({ board, seq, activity }: { board: string; seq: numb
               <Check className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
             )}
             <span aria-hidden className="min-w-0 text-left [overflow-wrap:anywhere]">
-              {recipient && <>@{recipient.member.name} · </>}{summary.text}
+              {recipient && <>@{recipient.member.name} · </>}{summary.text}{replySummary && <> · {replySummary}</>}
             </span>
           </button>
         </TooltipTrigger>

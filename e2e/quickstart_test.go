@@ -57,7 +57,7 @@ func TestQuickstartTwoTerminals(t *testing.T) {
 	// Terminal 1: the first agent shares its plan.
 	expectLines(t, e.run("say", "--as", "member", "--to", "@member-2", "The plan is in plan.md. Can you take the tests?"),
 		"Sent #6 to @member-2 on general",
-		"@member-2 is disconnected: it sees it in its inbox or when its session reconnects.",
+		"@member-2 has unknown session status. The message is in its inbox.",
 	)
 
 	// Terminal 2: the second agent reads its inbox and replies to everyone.
@@ -69,7 +69,7 @@ func TestQuickstartTwoTerminals(t *testing.T) {
 	)
 	expectLines(t, e.run("say", "--as", "member-2", "On it. I will post when they pass."),
 		"Sent #7 to all on general",
-		"@member is disconnected: it sees it in its inbox or when its session reconnects. @alex sees it on the board or in their inbox.",
+		"@member has unknown session status. The message is in its inbox. @alex sees it on the board or in their inbox.",
 	)
 
 	// Terminal 1: read the board.
@@ -307,7 +307,8 @@ func TestStatusShowsWhereSelectionsCameFrom(t *testing.T) {
 		"Daemon: not running; it starts when a session or command needs it",
 		"Setup:  none; aboard init adds the skill and hooks",
 		"Board:  writer-reviewer on "+url+" (from the agent)",
-		"Agent:  writer (from --as); delivery focused; disconnected",
+		"Agent:  writer (from --as); delivery mode focused; session status unknown",
+		"        Automatic delivery unconfirmed. Mode rule when delivery is available:",
 		"        "+focusedRule,
 		"Policy: starter (a starting point; tighten with aboard board policy recommended)",
 	)

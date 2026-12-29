@@ -369,6 +369,11 @@ func (s *Service) takeOff(tx Tx, b *Board, m Member, status, typ string, actor e
 	if _, err := s.append(tx, b, typ, actor, now, data); err != nil {
 		return nil, err
 	}
+	if publisherID := b.channelPublisher(); theirs[publisherID] {
+		if err := s.clearChannelPublisher(tx, b, publisherID, now); err != nil {
+			return nil, err
+		}
+	}
 	codes, err := tx.WorkingJoinCodes(b.ID, stamp(now))
 	if err != nil {
 		return nil, err

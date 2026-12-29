@@ -28,7 +28,7 @@ export function worthALook(facts: BoardFacts[], me: string, now: number): Notice
       if (owner?.presence !== "no_session" || !owner.presence_since) continue;
       const minutes = Math.floor((now - Date.parse(owner.presence_since)) / 60_000);
       if (minutes < 30) continue;
-      notices.push({ id: `${board.id}:${task.id}:disconnected`, board: board.name, title: board.title ?? board.name, who: owner.name, task: task.ref, text: `${task.ref}'s owner ${owner.name} has been disconnected for ${minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`}`, detail: task.title });
+      notices.push({ id: `${board.id}:${task.id}:disconnected`, board: board.name, title: board.title ?? board.name, who: owner.name, task: task.ref, text: `${task.ref}'s owner ${owner.name} has had unknown session status for ${minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`}`, detail: task.title });
     }
   }
   return notices;

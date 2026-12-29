@@ -28,6 +28,7 @@ const (
 	BoardRestored               = "board.restored"
 	BoardDeleted                = "board.deleted"
 	BoardPolicyChanged          = "board.policy_changed"
+	BoardChannelChanged         = "board.channel_changed"
 	BoardTitled                 = "board.titled"
 	BoardAgentsAddPeopleChanged = "board.agents_add_people_changed"
 	MemberJoined                = "member.joined"

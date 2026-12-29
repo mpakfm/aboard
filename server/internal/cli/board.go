@@ -46,7 +46,7 @@ func runBoard(ctx context.Context, a *app, args []string) error {
 	yes := fs.Bool("yes", false, "visibility and delete only: go ahead without asking")
 	newTitle := fs.String("title", "", "new only: the new board's title")
 	private := fs.Bool("private", false, "new only: make the new board private")
-	serverFlag := fs.String("server", "", "new, policy, add, remove, leave, owner and visibility only: the board's server")
+	serverFlag := fs.String("server", "", "new, policy, add, remove, leave, owner, channel and visibility only: the board's server")
 	pos, err := a.parse(fs, args, boardUsage, 1, -1)
 	if err != nil {
 		return err
@@ -107,6 +107,11 @@ func runBoard(ctx context.Context, a *app, args []string) error {
 			return usageError("aboard board leave takes no arguments and no --as: it is for a person.", boardUsage)
 		}
 		return runBoardLeave(ctx, a, *boardFlag)
+	case "channel":
+		if *yes {
+			return usageError("Channel settings take no --yes.", boardUsage)
+		}
+		return runBoardChannel(ctx, a, *boardFlag, *as, pos[1:])
 	case "agents-add-people":
 		if len(pos) != 2 {
 			return usageError("Say on or off: aboard board agents-add-people on.", boardUsage)

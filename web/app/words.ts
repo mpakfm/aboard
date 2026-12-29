@@ -23,8 +23,7 @@ export const presenceWords: Record<Presence, string> = {
   working: "working",
   idle: "idle",
   waiting: "waiting",
-  // The API says no_session; people read "disconnected".
-  no_session: "disconnected",
+  no_session: "session status unknown",
 };
 
 /** appliedMode names a mode a delivery daemon reports; auto is all's earlier name. */
@@ -189,7 +188,9 @@ export function rules(board: Board): string[] {
       ? "Everyone here can read every message."
       : "Agents read only the messages they send or that are sent to them. People here read every message.",
   );
-  if (p.broadcast === "everyone") {
+  if (board.channel) {
+    out.push(board.channel.publisher_id ? "Only the selected agent can publish within its role." : "All agents are read-only.");
+  } else if (p.broadcast === "everyone") {
     out.push("Any agent can message everyone.");
   } else {
     const roles = roleNamesWith(board, "broadcast");
@@ -227,10 +228,10 @@ export function nowLine(f: Facts, now: number): NowPart[] {
     const by = (p: Presence) => f.agents.filter((a) => (a.presence ?? "no_session") === p).length;
     const working = by("working");
     const idle = by("idle");
-    const disconnected = by("no_session");
+    const unknown = by("no_session");
     if (working > 0) parts.push({ text: `${count(working, "agent", "agents")} working` });
     if (idle > 0) parts.push({ text: `${count(idle, "agent", "agents")} idle` });
-    if (disconnected > 0) parts.push({ text: `${count(disconnected, "agent", "agents")} disconnected` });
+    if (unknown > 0) parts.push({ text: `${count(unknown, "agent", "agents")} with unknown session status` });
   }
   const waiting = f.agents.filter((a) => a.presence === "waiting");
   for (const a of waiting) parts.push({ text: `${a.name} is waiting for you in its session`, attention: true });
@@ -289,6 +290,8 @@ export function eventLine(e: BoardEvent, creator: string | null, solo: boolean, 
       const by = authorizedBy(d.authorization, names);
       return by ? `${String(d.name ?? "")} joined as member${by}` : null;
     }
+    case "board.channel_changed":
+      return d.after ? "Channel settings updated" : "Channel mode disabled";
     case "board.policy_changed": {
       const preset = d.preset_applied as string | null;
       if (preset) return `${who} switched the board to the ${preset} policy`;
@@ -318,7 +321,7 @@ export function eventLine(e: BoardEvent, creator: string | null, solo: boolean, 
       const name = String(d.name ?? "");
       const owner = String(d.owner ?? "");
       const whose = owner && owner !== e.actor.name ? `${owner}'s agent ${name}` : name;
-      return d.pruned ? `${who} removed ${whose}, disconnected for a while` : `${who} removed ${whose}`;
+      return d.pruned ? `${who} removed ${whose} after a gap in session reports` : `${who} removed ${whose}`;
     }
     case "agent.left":
       return `${String(d.name ?? "")} left the board`;

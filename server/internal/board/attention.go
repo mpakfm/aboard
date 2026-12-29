@@ -193,12 +193,13 @@ const (
 	ReceiptRead = "read"
 )
 
-// Receipt is whether a message has reached one recipient.
+// Receipt records delivery or reading and any visible direct reply by one recipient.
 type Receipt struct {
 	MidturnHint *string
 	QueuedUntil string
 	Member      Member
 	State       string
+	ReplySeq    *int64
 	// Presence is an agent's presence when the receipt was read, never stored with it;
 	// nil for a person.
 	Presence *Presence
@@ -215,8 +216,8 @@ type ReceiptsReading struct {
 }
 
 // Receipts says, for each recipient of the board's message seq still on the board,
-// whether it has reached them, from their read positions now. Only someone on the board
-// who may read the message gets them.
+// whether it has reached them and whether they replied directly. Only someone on the
+// board who may read the message gets them.
 func (s *Service) Receipts(ctx context.Context, p Principal, boardName string, seq int64) (ReceiptsReading, error) {
 	var out ReceiptsReading
 	err := s.st.Read(ctx, func(tx ReadTx) error {
@@ -242,6 +243,13 @@ func (s *Service) Receipts(ctx context.Context, p Principal, boardName string, s
 		if out.ToEveryone || !out.Available {
 			return nil
 		}
+		var replies map[string]int64
+		if !m.Deleted && len(m.Recipients) != 0 {
+			replies, err = tx.DirectReplySeqs(m.ID, me, readsAll(b, me))
+			if err != nil {
+				return err
+			}
+		}
 		members, err := tx.Members(b.ID)
 		if err != nil {
 			return err
@@ -257,6 +265,9 @@ func (s *Service) Receipts(ctx context.Context, p Principal, boardName string, s
 				continue
 			}
 			rc := Receipt{Member: r, State: ReceiptPending}
+			if seq, ok := replies[id]; ok {
+				rc.ReplySeq = &seq
+			}
 			if me.ID == m.SenderID && m.Urgent && r.Kind == "agent" && slices.Contains(m.To, "@"+r.Name) {
 				sender, exists := on[m.SenderID]
 				if exists && sender.Kind == "agent" && sender.HumanID == r.HumanID && sender.ID != r.ID {

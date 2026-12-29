@@ -13,7 +13,7 @@ func (s *Service) addPersonAuthority(tx ReadTx, p Principal, name, handle string
 	if err != nil {
 		return Board{}, Member{}, false, err
 	}
-	if err := requireActive(b); err != nil {
+	if err := requireContentWrite(b, me); err != nil {
 		return Board{}, Member{}, false, err
 	}
 	person, err := caller(tx, p, stamp(s.clk.Now()))

@@ -20,6 +20,9 @@ export type Role = { charter?: string; can: (string | { claim_tasks: string[] })
 export type MemberRef = { name: string; kind: "agent" | "human"; role: string | null; owner: string | null; harness?: string | null };
 
 export type Board = {
+  channel?: { publisher_id?: string };
+  can_set_channel?: boolean;
+  channel_read_only?: boolean;
   id: string;
   name: string;
   /** title is free text people read beside the name; null when the board has none. */
@@ -85,9 +88,10 @@ export function changeLifecycle(board: string, action: "archive" | "restore" | "
   return post<LifecycleResult>(`/v1/boards/${encodeURIComponent(board)}/${action}`, {});
 }
 
-/** Receipt is whether a message has reached one of its recipients; presence is an agent's now, null for a person. */
+/** Receipt records delivery or reading, and a visible direct reply by that recipient. */
 export type Receipt = {
   member: MemberRef; state: "pending" | "received" | "read"; presence: Presence | null;
+  reply_seq?: number;
   /** queued says the recipient reported the message waiting for turn end; its state is unchanged. */
   queued?: { boundary: "turn_end"; expires_at: string };
 };
@@ -115,6 +119,7 @@ export type Me = {
   server_role?: "admin" | "member" | "guest" | null;
 };
 
+/** no_session means current session state has not been confirmed. */
 export type Presence = "working" | "idle" | "waiting" | "no_session";
 
 /** DeliveryMode is when an agent's session is woken; auto is all's earlier name. */
@@ -159,7 +164,7 @@ export type Member = MemberRef & {
 };
 
 /** DeliveryWarning is a reason an agent's session reported that delivery can't reach it (DeliveryWarning in the spec). */
-export type DeliveryWarning = "codex_no_daemon" | "codex_no_daemon_orca";
+export type DeliveryWarning = "codex_no_daemon" | "codex_no_daemon_orca" | "not_waiting";
 
 /** AgentState is the server's word for an agent now (AgentState in the spec). */
 export type AgentState = "working" | "paused" | "late" | "waiting" | "idle" | "disconnected";

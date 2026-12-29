@@ -34,11 +34,10 @@ function shortSession(id: string): string {
 }
 
 /** AgentLocation is the "Where it ran" section of a person's own agent's details. */
-export function AgentLocation({ agent, board }: { agent: Member; board?: string }) {
+export function AgentLocation({ agent }: { agent: Member }) {
   const loc = agent.location;
   const reopen = loc ? reopenCommand(loc) : null;
   const label = "text-meta text-muted";
-  const where = loc?.machine ?? "that machine";
   return (
     <section className="agent-location mt-2 flex flex-col gap-2 border-t border-rule pt-2" aria-label={`Where ${agent.name} ran`}>
       <h4 className="text-meta text-muted">Where it ran</h4>
@@ -68,12 +67,6 @@ export function AgentLocation({ agent, board }: { agent: Member; board?: string 
             <div className="flex flex-col gap-1">
               <CopyButton text={reopen} label="Reopen that conversation" variant="secondary" />
               <p className="text-meta text-muted">Copies a command for your terminal. It goes to the folder and opens the same conversation.</p>
-            </div>
-          )}
-          {board && (
-            <div className="flex flex-col gap-1">
-              <CopyButton text={`aboard resume ${agent.name} --board ${board} --server ${shellQuote(window.location.origin)}`} label={`Pick it up on ${where}`} variant="secondary" />
-              <p className="text-meta text-muted">Copies a command to run in a session open on {where}, the machine that holds {agent.name}&apos;s seat. That session becomes {agent.name}.</p>
             </div>
           )}
         </>

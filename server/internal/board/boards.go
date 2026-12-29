@@ -21,6 +21,7 @@ type View struct {
 	Brief                             *File
 	AsksToMe                          *AskCounts
 	CanArchive, CanRestore, CanDelete bool
+	CanSetChannel                     bool
 	Board                             Board
 	Creator                           Member
 	// OnBoard is whether the caller is on the board, rather than seeing an open board
@@ -209,7 +210,7 @@ func (s *Service) createBoard(tx Tx, person Human, in NewBoard, prepared Board, 
 		return View{}, err
 	}
 	b.Lifecycle = LifecycleActive
-	return View{Board: b, Creator: creator, OnBoard: true, CanArchive: true}, nil
+	return View{Board: b, Creator: creator, OnBoard: true, CanArchive: true, CanSetChannel: true}, nil
 }
 
 // addMember stores a member and appends its member.joined event.
@@ -328,6 +329,7 @@ func (s *Service) ListBoards(ctx context.Context, p Principal, all bool, lifecyc
 				return err
 			}
 			v.OnBoard = err == nil && m.Status == StatusActive
+			v.CanSetChannel = canSetChannel(b, m)
 			if v.OnBoard {
 				v.Brief, err = projectBrief(tx, b, m)
 				if err != nil {
@@ -429,32 +431,38 @@ func (s *Service) GetBoard(ctx context.Context, p Principal, name string) (View,
 		if err != nil {
 			return err
 		}
-		if v, err = viewOf(tx, b); err != nil {
-			return err
-		}
-		v.CanArchive, v.CanRestore, v.CanDelete, err = s.capabilities(tx, p, b)
-		if err != nil {
-			return err
-		}
-		v.OnBoard = on
-		if on {
-			v.Brief, err = projectBrief(tx, b, me)
-			if err != nil {
-				return err
-			}
-			pos, err := positionOf(tx, me, readsAll(b, me))
-			if err != nil {
-				return err
-			}
-			v.Position = &pos
-			if me.Kind == "human" {
-				if err := s.attentionOf(tx, b, me, &v); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		v, err = s.boardView(tx, p, b, me, on)
+		return err
 	})
+	return v, err
+}
+
+func (s *Service) boardView(tx ReadTx, p Principal, b Board, me Member, on bool) (View, error) {
+	v, err := viewOf(tx, b)
+	if err != nil {
+		return View{}, err
+	}
+	v.CanArchive, v.CanRestore, v.CanDelete, err = s.capabilities(tx, p, b)
+	if err != nil {
+		return View{}, err
+	}
+	v.OnBoard = on
+	v.CanSetChannel = canSetChannel(b, me)
+	if !on {
+		return v, nil
+	}
+	v.Brief, err = projectBrief(tx, b, me)
+	if err != nil {
+		return View{}, err
+	}
+	pos, err := positionOf(tx, me, readsAll(b, me))
+	if err != nil {
+		return View{}, err
+	}
+	v.Position = &pos
+	if me.Kind == "human" {
+		err = s.attentionOf(tx, b, me, &v)
+	}
 	return v, err
 }
 
@@ -595,6 +603,9 @@ func (s *Service) UpdateBoard(ctx context.Context, p Principal, name string, cha
 		if err != nil {
 			return err
 		}
+		if err := requireChannelWrite(b, me); err != nil {
+			return err
+		}
 		gateOnlyOff := change.AgentsAddPeople != nil && !*change.AgentsAddPeople && change.Title == nil && change.Policy == nil && change.TaskPrefix == nil
 		if !gateOnlyOff {
 			if err := requireActive(b); err != nil {
@@ -669,6 +680,7 @@ func (s *Service) UpdateBoard(ctx context.Context, p Principal, name string, cha
 		if err != nil {
 			return err
 		}
+		v.CanSetChannel = canSetChannel(b, me)
 		v.Brief, err = projectBrief(tx, b, me)
 		if err != nil {
 			return err

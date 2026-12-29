@@ -30,7 +30,7 @@ func (s *Service) DeleteMessage(ctx context.Context, p Principal, id string) (Re
 		if err != nil {
 			return err
 		}
-		if err := requireActive(b); err != nil {
+		if err := requireContentWrite(b, me); err != nil {
 			return err
 		}
 		if !m.ordinaryAuthor(me) {

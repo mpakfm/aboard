@@ -157,10 +157,16 @@ func recipientsOf(ctx context.Context, c *client, m *api.Message) []recipientNot
 				n.Delivery = &d
 			}
 			n.Outcome = agentOutcome(n.Presence, n.Delivery, delivery.Concerns(text, mem.Name))
-			if n.Outcome == outcomeNow && mem.DeliveryWarning != nil && *mem.DeliveryWarning == api.NotWaiting {
-				// Idle, but nothing waits to wake its session: a resumed one before its first
-				// turn, or one whose waiting hook ended.
-				n.Outcome = outcomeNextTurn
+			if mem.DeliveryWarning != nil && n.Outcome != outcomeNoSession {
+				switch *mem.DeliveryWarning {
+				case api.CodexNoDaemon, api.CodexNoDaemonOrca:
+					n.Outcome = outcomeNotWoken
+				case api.NotWaiting:
+					if n.Outcome == outcomeNow {
+						// No waiting hook can wake the idle session.
+						n.Outcome = outcomeNextTurn
+					}
+				}
 			}
 			if n.Outcome == outcomeTurnEnd {
 				switch hints[mem.Name] {
@@ -214,8 +220,7 @@ func addressedTo(to []api.Target, mem api.Member) bool {
 }
 
 // agentOutcome is when an agent sees a message from another agent: its delivery mode
-// first (off, or humans, never wakes it for an agent's message), then whether a session
-// is open, then, in focused mode, whether the message concerns it (one that doesn't
+// and session status, then, in focused mode, whether the message concerns it (one that doesn't
 // waits for its next turn), then whether a turn runs. An agent whose mode was never
 // reported counts as focused.
 func agentOutcome(presence, mode *string, concerns bool) string {
@@ -226,10 +231,10 @@ func agentOutcome(presence, mode *string, concerns bool) string {
 		}
 	}
 	switch {
-	case m == delivery.ModeOff || m == delivery.ModeHumans:
-		return outcomeNotWoken
 	case presence == nil || *presence == "no_session":
 		return outcomeNoSession
+	case m == delivery.ModeOff || m == delivery.ModeHumans:
+		return outcomeNotWoken
 	case m == delivery.ModeFocused && !concerns:
 		return outcomeNextTurn
 	case *presence == "idle":
@@ -290,12 +295,18 @@ func unreadText(board string, n *unreadNote) string {
 // outcome, or "" when there are none.
 func recipientsText(rs []recipientNote) string {
 	var parts []string
+	var unconfirmed []string
 	for _, o := range outcomeOrder {
 		var names []string
 		for _, r := range rs {
-			if r.Outcome == o {
-				names = append(names, "@"+r.Name)
+			if r.Outcome != o {
+				continue
 			}
+			if r.Delivery == nil && (o == outcomeNow || o == outcomePeerStep || o == outcomeOwnerOnly || o == outcomeTurnEnd || o == outcomeNextTurn) {
+				unconfirmed = append(unconfirmed, "@"+r.Name)
+				continue
+			}
+			names = append(names, "@"+r.Name)
 		}
 		if len(names) == 0 {
 			continue
@@ -323,8 +334,8 @@ func recipientsText(rs []recipientNote) string {
 			parts = append(parts, list+pick(" won't be woken: it sees it when it checks its inbox.",
 				" won't be woken: they see it when they check their inbox."))
 		case outcomeNoSession:
-			parts = append(parts, list+pick(" is disconnected: it sees it in its inbox or when its session reconnects.",
-				" are disconnected: they see it in their inbox or when their sessions reconnect."))
+			parts = append(parts, list+pick(" has unknown session status. The message is in its inbox.",
+				" have unknown session status. The message is in their inboxes."))
 		case outcomeCannotRead:
 			parts = append(parts, list+pick(" can't read it: on this board an agent reads only messages addressed to it, and a mention doesn't change that.",
 				" can't read it: on this board agents read only messages addressed to them, and a mention doesn't change that."))
@@ -333,6 +344,9 @@ func recipientsText(rs []recipientNote) string {
 		case outcomePerson:
 			parts = append(parts, list+pick(" sees it on the board or in their inbox.", " see it on the board or in their inbox."))
 		}
+	}
+	if len(unconfirmed) != 0 {
+		parts = append(parts, "Automatic delivery to "+countedList(unconfirmed)+" is unconfirmed.")
 	}
 	if len(parts) == 0 {
 		return ""

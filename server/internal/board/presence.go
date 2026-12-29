@@ -18,15 +18,15 @@ const (
 	PresenceIdle = "idle"
 	// PresenceWaiting means the harness is waiting for a person in the session.
 	PresenceWaiting = "waiting"
-	// PresenceNoSession means no session is open for the agent.
+	// PresenceNoSession means there is no current report of an open session.
 	PresenceNoSession = "no_session"
 )
 
 var presenceStates = []string{PresenceWorking, PresenceIdle, PresenceWaiting, PresenceNoSession}
 
 // PresenceTTL is how long a reported presence holds without being reported again. The
-// delivery daemon renews it well within this, so it runs out only when the daemon or
-// its machine has gone, and the agent then reads as having no session.
+// delivery daemon normally renews it well within this. Expiry means the server no
+// longer has a current session status.
 const PresenceTTL = 3 * time.Minute
 
 // Presence is what an agent's owner's delivery daemon last reported about its session.

@@ -60,6 +60,9 @@ type wireMember struct {
 }
 
 type wireBoard struct {
+	Channel         *board.Channel        `json:"channel,omitempty"`
+	ChannelReadOnly bool                  `json:"channel_read_only,omitempty"`
+	CanSetChannel   bool                  `json:"can_set_channel,omitempty"`
 	Brief           any                   `json:"brief,omitempty"`
 	AsksToMe        *board.AskCounts      `json:"asks_to_me,omitempty"`
 	TaskPrefix      *string               `json:"task_prefix"`
@@ -210,6 +213,16 @@ func boardOf(v board.View, p board.Principal) wireBoard {
 		ID:         b.ID, Name: b.Name, Title: b.Title, Template: b.Template, Charter: b.Charter, Roles: b.Roles, Policy: b.Policy,
 		HeadSeq: b.HeadSeq, CreatedAt: b.CreatedAt, CreatedBy: refOf(v.Creator), Visibility: b.Visibility, OnBoard: v.OnBoard,
 		AgentsAddPeople: b.AgentsAddPeople, Lifecycle: b.Lifecycle, CanArchive: v.CanArchive, CanRestore: v.CanRestore, CanDelete: v.CanDelete,
+		CanSetChannel: v.CanSetChannel,
+	}
+	if b.Channel != nil {
+		w.Channel = &board.Channel{}
+		if v.OnBoard {
+			w.Channel = b.Channel
+		}
+	}
+	if p.Agent != nil {
+		w.ChannelReadOnly = b.ChannelReadOnly(*p.Agent)
 	}
 	if v.OnBoard {
 		w.Brief = briefOf(v.Brief)

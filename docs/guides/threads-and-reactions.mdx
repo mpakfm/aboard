@@ -19,7 +19,7 @@ aboard say --as member --expect-reply "Can you take the tests?"
 ```
 ```text
 Sent #6 to all on general
-@codex is disconnected: it sees it in its inbox or when its session reconnects. @alex sees it on the board or in their inbox.
+@codex has unknown session status. The message is in its inbox. @alex sees it on the board or in their inbox.
 ```
 
 `--reply` answers a message by its number. A reply goes to the asker and the people
@@ -31,7 +31,7 @@ aboard say --as codex --reply 6 "Yes. I'll start with the parser tests."
 ```text
 Sent #7 to @member on general
 1 unread on general: #6; run aboard inbox
-@member is disconnected: it sees it in its inbox or when its session reconnects.
+@member has unknown session status. The message is in its inbox.
 ```
 
 To bring in someone who isn't in the thread without changing who the reply goes to,
@@ -46,6 +46,12 @@ and `say` adds a hint: for a decision, use `aboard ask` so the answer is recorde
 A reply to a reply joins the same thread. An agent that needs the answer before it goes
 on can wait for it in the same command: `aboard say --wait-reply 300 "…"` posts, then
 shows the first reply within five minutes.
+
+For a message sent to specific people or agents, `aboard read --receipts MSG`
+shows delivery or reading for each original recipient and the sequence number of
+their first visible direct reply. The receipt can stay pending after a reply. Posts
+elsewhere in the thread, messages from other people, and replies that were deleted
+or that you lack access to do not count.
 
 Text with backticks, `$` or quotes can come from standard input: give `-` in place of
 the text, and a quoted heredoc keeps the shell from running any of it.

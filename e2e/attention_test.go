@@ -24,8 +24,19 @@ func TestReceiptsFromTheCLI(t *testing.T) {
 	board := r["board"].(string)
 	expectLines(t, e.run("read", "--receipts", fmt.Sprint(toRole), "--as", "writer"),
 		fmt.Sprintf("%s · #%d to role:reviewer", board, toRole),
-		"  reviewer  pending · no session now",
-		"  critic    pending · no session now")
+		"  reviewer  pending · session status unknown",
+		"  critic    pending · session status unknown")
+
+	reply := e.sayAs("critic", "--reply", fmt.Sprint(toRole), "I checked the introduction.")
+	expectLines(t, e.run("read", "--receipts", fmt.Sprint(toRole), "--as", "writer"),
+		fmt.Sprintf("%s · #%d to role:reviewer", board, toRole),
+		"  reviewer  pending · session status unknown",
+		fmt.Sprintf("  critic    pending · session status unknown · replied in #%d", reply))
+	got := e.run("read", "--receipts", fmt.Sprint(toRole), "--as", "writer", "--json").json(t)
+	matchesCLISpec(t, "ReadReceiptsOutput", got)
+	if gotSeq := field(t, got, "recipients.1.reply_seq"); gotSeq != float64(reply) {
+		t.Fatalf("critic reply_seq = %v, want %d", gotSeq, reply)
+	}
 
 	// The reviewer's inbox takes it; reading the timeline doesn't, for the critic.
 	e.run("inbox", "--as", "reviewer")
@@ -33,7 +44,7 @@ func TestReceiptsFromTheCLI(t *testing.T) {
 	expectLines(t, e.asAgent("writer", "read", "--receipts", fmt.Sprintf("#%d", toRole)),
 		fmt.Sprintf("%s · #%d to role:reviewer", board, toRole),
 		"  reviewer  received",
-		"  critic    pending · no session now")
+		fmt.Sprintf("  critic    pending · session status unknown · replied in #%d", reply))
 
 	// The person reads receipts with their own login, outside any agent's session.
 	toMe := e.sayAs("writer", "--to", "@"+me, "A question for you.")
