@@ -78,6 +78,8 @@ func TestPinCLI(t *testing.T) {
 	for _, ref := range []string{"#" + seq, id} {
 		result := human.run("pin", ref, "--board", board, "--json").json(t)
 		matchesCLISpec(t, "PinOutput", result)
+		// The CLI can add issuer selection metadata to the API receipt.
+		delete(result, "server_selection")
 		if len(result) != 1 || result["ok"] != true {
 			t.Fatal("pin response must be a minimal receipt")
 		}
