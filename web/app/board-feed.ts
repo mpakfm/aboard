@@ -157,6 +157,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
   let audit: ReturnType<typeof boardAudit> | undefined;
   let replies = new ReplyProgress();
   let olderDismissals = false;
+  let personalRevision: number | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let base: Page | null = null;
   let filtered: Page | null = null;
@@ -208,11 +209,28 @@ export function openBoard(name: string, publish: (state: State) => void) {
     extra = swap(extra);
     display();
   }
+  // A dismissal changes no public event. Include its personal revision
+  // whenever a page might add rows that readMine could not yet see.
+  function watchPage() {
+    const version = rowVersion;
+    const revision = personalRevision;
+    return () => version !== rowVersion || revision !== personalRevision;
+  }
+  function noteRevision(revision?: number, changed = false) {
+    if (revision === undefined || (personalRevision !== undefined && revision <= personalRevision)) return;
+    const advancing = changed || personalRevision !== undefined;
+    personalRevision = revision;
+    if (advancing) {
+      olderDismissals = true;
+      if (ready) mine();
+    }
+  }
+
   async function readThread(root: string, signal: AbortSignal) {
     try {
       const afterRows: Message[] = [];
       let after = 0;
-      const at = rowVersion;
+      const stale = watchPage();
       do {
         const page = await get<ReplyPage>(`/v1/messages/${encodeURIComponent(root)}/replies`, { after, limit: 200 }, signal);
         if (signal.aborted) return;
@@ -220,7 +238,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
         afterRows.push(...page.replies);
         after = page.next_after ?? 0;
       } while (after);
-      if (at !== rowVersion) { void readThread(root, signal); return; }
+      if (stale()) { void readThread(root, signal); return; }
       extra = merge(extra, afterRows);
       if (!afterRows.some((m) => m.id === root)) set({ rootless: new Set([...state.rootless, root]) });
     } catch (e) {
@@ -272,6 +290,8 @@ export function openBoard(name: string, publish: (state: State) => void) {
     projected = target = acked = 0;
     audit = undefined;
     replies = new ReplyProgress();
+    personalRevision = undefined;
+    olderDismissals = false;
     dismissed = new Set();
     filter = null;
     set({
@@ -308,6 +328,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
     return true;
   }
   function observe(board: Board, gen: number) {
+    noteRevision(board.reply_revision);
     const stale = replies.stale(board.reply_revision);
     set({ board: replies.board(progress.board(board, gen)), error: null });
     index.apply();
@@ -343,10 +364,11 @@ export function openBoard(name: string, publish: (state: State) => void) {
 
   async function readMine(signal: AbortSignal) {
     const refreshOlder = olderDismissals;
-    olderDismissals = false;
+    const revision = personalRevision;
     const query = { to_me: true, newest: true, limit: PAGE };
     const page = await get<MessagePage>(`${path}/messages`, query, signal);
     if (signal.aborted) return;
+    if (revision !== personalRevision) { mine(); return; }
     set({ toMe: new Set(page.messages.map((m) => m.id)) });
     noteDismissals(page.messages);
     if (!refreshOlder) return;
@@ -356,9 +378,11 @@ export function openBoard(name: string, publish: (state: State) => void) {
       if (m.seq >= before || m.reply_dismissed !== false || dismissed.has(m.id)) continue;
       const older = await get<MessagePage>(`${path}/messages`, { ...query, before: m.seq + 1 }, signal);
       if (signal.aborted) return;
+      if (revision !== personalRevision) { mine(); return; }
       noteDismissals(older.messages);
       before = older.prev_before;
     }
+    olderDismissals = false;
   }
   function noteDismissals(rows: Message[]) {
     const size = dismissed.size;
@@ -369,10 +393,10 @@ export function openBoard(name: string, publish: (state: State) => void) {
   async function readAfter(page: Page, signal: AbortSignal, f: Filter | null) {
     for (;;) {
       const after = page.newest;
-      const at = rowVersion;
+      const stale = watchPage();
       const result = await get<MessagePage>(`${path}/messages`, { ...(f && filterQuery(f)), after, limit: PAGE }, signal);
       if (signal.aborted || (f && f !== filter)) return;
-      if (at !== rowVersion && result.messages.length > 0) continue;
+      if (stale() && result.messages.length > 0) continue;
       const last = result.messages.at(-1);
       if (!last || last.seq <= after) return;
       page.newest = last.seq;
@@ -386,10 +410,10 @@ export function openBoard(name: string, publish: (state: State) => void) {
     const f = filter;
     if (!f) return;
     if (filtered) { await readAfter(filtered, signal, f); return; }
-    const at = rowVersion;
+    const stale = watchPage();
     const page = await get<MessagePage>(`${path}/messages`, { ...filterQuery(f), newest: true, limit: PAGE }, signal);
     if (signal.aborted || filter !== f) return;
-    if (at !== rowVersion) { matches(); return; }
+    if (stale()) { matches(); return; }
     filtered = pageOf(page);
     display();
   }
@@ -402,12 +426,12 @@ export function openBoard(name: string, publish: (state: State) => void) {
     paging.add(page);
     try {
       for (;;) {
-        const at = rowVersion;
+        const stale = watchPage();
         const older = await get<MessagePage>(`${path}/messages`, {
           ...(f && filterQuery(f)), before: page.prevBefore, newest: true, limit: PAGE,
         }, signal);
         if (signal.aborted || f !== filter) return;
-        if (at !== rowVersion) continue;
+        if (stale()) continue;
         page.messages = merge(page.messages, older.messages);
         page.prevBefore = older.prev_before;
         display();
@@ -421,13 +445,13 @@ export function openBoard(name: string, publish: (state: State) => void) {
     if (!ready || !id || !Number.isSafeInteger(seq) || seq < 1 || (boardId !== undefined && boardId !== state.board?.id)) throw unavailable();
     const signal = active.signal;
     for (;;) {
-      const at = rowVersion;
+      const stale = watchPage();
       let page: MessagePage;
       try {
         page = await get<MessagePage>(`${path}/messages`, { after: seq - 1, before: seq + 1, limit: 1 }, signal);
       } catch (e) { if (!signal.aborted) denied(e); throw e; }
       signal.throwIfAborted();
-      if (at !== rowVersion) continue;
+      if (stale()) continue;
       const m = page.messages.find((x) => x.id === id && x.seq === seq);
       if (!m || !base || m.deleted || (m.board && m.board !== name)) throw unavailable();
       base.messages = merge(base.messages, [m]);
@@ -521,6 +545,7 @@ export function openBoard(name: string, publish: (state: State) => void) {
       const gen = progress.next();
       const first = await get<Board>(path, {}, signal);
       if (signal.aborted || !checkBoard(first)) return;
+      noteRevision(first.reply_revision);
       projected = first.head_seq;
       const [page, who] = await Promise.all([
         get<MessagePage>(`${path}/messages`, { newest: true, limit: PAGE }, signal),
@@ -561,7 +586,9 @@ export function openBoard(name: string, publish: (state: State) => void) {
     snapshot: (boards) => {
       const here = boards.find((b) => b.name === name);
       if (state.board) {
-        if (here) checkBoard(here);
+        if (here) {
+          if (checkBoard(here)) noteRevision(here.reply_revision);
+        }
         else discard(true);
       }
     },
@@ -593,12 +620,12 @@ export function openBoard(name: string, publish: (state: State) => void) {
       const apply = index.unread(u);
       if (u.board !== name || (u.board_id && state.board && u.board_id !== state.board.id)) return;
       const changed = replies.unread(u.reply_revision);
+      noteRevision(u.reply_revision, changed);
       if (state.board) {
         const b = apply(state.board);
         set({ board: changed ? { ...b, needs_reply: undefined } : b });
       }
-      if (changed) olderDismissals = true;
-      if (changed && ready) { mine(); metadata(); }
+      if (changed && ready) metadata();
       activity();
     },
     read: (r) => { if (r.board === name) activity(); },

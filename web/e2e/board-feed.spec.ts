@@ -325,3 +325,66 @@ for (const held of [140, 160]) {
     }
   });
 }
+
+test("a dismissal during an older page, thread or jump invalidates the response", async () => {
+  for (const kind of ["earlier", "thread", "jump", "snapshot"] as const) {
+    const wire = fixture();
+    try {
+      for (let i = 0; i < 55; i++) wire.post();
+      wire.rows[0].reply_dismissed = false;
+      if (kind === "thread") wire.rows[54].thread_root = "m0";
+      const original = globalThis.fetch;
+      let release!: () => void;
+      let reads = 0;
+      globalThis.fetch = async (input, init) => {
+        const path = String(input);
+        const selected = kind === "thread" ? path.includes("/m0/replies") :
+          kind === "earlier" ? path.includes("/messages?before=6&") : path.includes("/messages?after=0&before=2&");
+        if (!selected) return original(input, init);
+        const response = kind === "thread" ? Response.json({ root: wire.rows[0], replies: [], next_after: null }) :
+          await original(input, init);
+        if (++reads !== 1) return response;
+        return new Promise((resolve) => { release = () => resolve(response); });
+      };
+      await flush();
+      const request = kind === "thread" ? undefined : kind === "earlier" ? wire.reader.loadEarlier() : wire.reader.loadMessage("m0", 1);
+      await flush();
+      expect(reads, kind).toBe(1);
+      wire.rows[0].reply_dismissed = true;
+      wire.board.reply_revision = 1;
+      if (kind === "snapshot") wire.reader.refresh();
+      else wire.send("unread", { board: "room", board_id: "board", read_up_to: 0, unread: 2, reply_revision: 1 });
+      await flush();
+      release();
+      await request;
+      await flush();
+      expect.soft(wire.state.known.find((m) => m.id === "m0")?.reply_dismissed, kind).toBe(true);
+      expect.soft(reads, kind).toBe(2);
+    } finally { wire.stop(); }
+  }
+});
+
+test("after a failed dismissal refresh the next pass still checks older reminders", async () => {
+  const wire = fixture();
+  try {
+    for (let i = 0; i < 55; i++) wire.post();
+    wire.rows[0].reply_dismissed = false;
+    await flush();
+    await wire.reader.loadEarlier();
+    const original = globalThis.fetch;
+    let attempts = 0;
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input), "https://example.test");
+      if (url.searchParams.has("to_me") && url.searchParams.has("before") && ++attempts === 1) throw new TypeError("disconnected");
+      return original(input, init);
+    };
+    wire.rows[0].reply_dismissed = true;
+    wire.board.reply_revision = 1;
+    wire.send("unread", { board: "room", board_id: "board", read_up_to: 0, unread: 2, reply_revision: 1 });
+    await flush();
+    wire.reader.refresh();
+    await flush();
+    expect(attempts).toBe(2);
+    expect(wire.state.known[0].reply_dismissed).toBe(true);
+  } finally { wire.stop(); }
+});
