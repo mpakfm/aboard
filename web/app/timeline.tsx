@@ -13,6 +13,7 @@ import { Attachments, FileLinks } from "./attachments";
 import { Markdown } from "./markdown";
 
 import { ArrowDown, ArrowRight, ChevronRight, CircleQuestionMark, MessageSquare, Reply, Zap } from "lucide-react";
+import { PinButton } from "./pins";
 import { DeleteButton } from "./delete-message";
 import { SenderMark } from "./agent-mark";
 import { Fragment, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -544,6 +545,7 @@ function MessageEntry({
     <span className="flex shrink-0 items-center gap-0.5 self-center">
       {onReact && <ReactButton m={m} onReact={onReact} label={self ? "your message" : m.from.name} />}
       {replyButton}
+      <PinButton message={m} />
       {self && <DeleteButton message={m} />}
     </span>
   );

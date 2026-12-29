@@ -1,5 +1,6 @@
 "use client";
 
+import { BoardPins, PinsButton } from "./pins";
 import { MessageSearch } from "./discovery";
 import { useChatAttention } from "./tab-attention";
 import { problemText } from "./record";
@@ -55,7 +56,7 @@ export default function BoardView({ name, onSignOut }: { name: string; onSignOut
   const [filter, setFilter] = useState<Filter>({});
   const s = useBoard(name, filter);
   useEffect(() => { if (s.membership) setFilter({}); }, [s.membership]);
-  return <Room key={s.membership} name={name} onSignOut={onSignOut} s={s} filter={filter} setFilter={setFilter} />;
+  return <BoardPins board={s.board} epoch={s.accessEpoch} key={s.membership}><Room name={name} onSignOut={onSignOut} s={s} filter={filter} setFilter={setFilter} /></BoardPins>;
 }
 
 function Room({ name, onSignOut, s, filter, setFilter }: {
@@ -742,7 +743,8 @@ function Room({ name, onSignOut, s, filter, setFilter }: {
             {views.length > 1 && <div role="tablist" aria-label="Board views" className="board-views inline-flex max-w-full gap-0.5 overflow-x-auto rounded-box border border-rule bg-surface p-1">
               {views.map((v, i) => <button key={v} type="button" role="tab" id={`tab-${v}`} aria-selected={shownView === v} tabIndex={shownView === v ? 0 : -1} onKeyDown={(e) => { if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return; e.preventDefault(); const next = e.key === "Home" ? views[0] : e.key === "End" ? views[views.length - 1] : views[(i + (e.key === "ArrowRight" ? 1 : views.length - 1)) % views.length]; setView(next); document.getElementById(`tab-${next}`)?.focus(); }} aria-controls={`view-${v}`} onClick={() => setView(v)} className={cn("min-h-9 shrink-0 rounded-control px-3 transition-colors duration-[140ms] ease-out pointer-coarse:min-h-11", shownView === v ? "bg-selected font-bold text-ink" : "text-muted hover:bg-hover hover:text-ink", v === "files" && "animate-appear")}>{v === "conversation" ? "Conversation" : v === "tasks" ? <>Tasks <span className="font-normal text-muted tabular-nums">{tasks.length}</span></> : <>Files <span className="font-normal text-muted tabular-nums">{files.length}</span></>}</button>)}
             </div>}
-            {s.board?.on_board && <MessageSearch board={s.board} boards={s.boards} />}
+            {s.board?.on_board && <MessageSearch key={s.accessEpoch} board={s.board} boards={s.boards} />}
+            <PinsButton />
             </div>
             {taskState.list?.more && shownView === "tasks" && <p className={`${column} py-2 text-meta text-muted`}>Showing the first {tasks.length} tasks.</p>}
             {taskState.error !== null && <div className={column}><Problem error={taskState.error} /></div>}

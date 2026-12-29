@@ -290,6 +290,10 @@ export function eventLine(e: BoardEvent, creator: string | null, solo: boolean, 
       const by = authorizedBy(d.authorization, names);
       return by ? `${String(d.name ?? "")} joined as member${by}` : null;
     }
+    case "message.pinned":
+      return "Message pinned";
+    case "message.unpinned":
+      return "Message unpinned";
     case "board.channel_changed":
       return d.after ? "Channel settings updated" : "Channel mode disabled";
     case "board.policy_changed": {

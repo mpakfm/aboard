@@ -56,6 +56,9 @@ test('search, channel, receipt and reconnect labels match the interface language
   const bundle = (lang) => fs.readFileSync(path.join(__dirname, '../sound', lang + '.js'), 'utf8');
   const ru = bundle('ru'), en = bundle('en');
   for (const [source, translated] of [
+    ['Pinned messages', 'Закреплённые сообщения'],
+    ['Pin message', 'Закрепить сообщение'],
+    ['Unpin message', 'Открепить сообщение'],
     ['Search messages', 'Поиск сообщений'],
     ['All my boards', 'Все мои комнаты'],
     ['Channel settings', 'Настройки канала'],

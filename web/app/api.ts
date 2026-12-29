@@ -20,6 +20,8 @@ export type Role = { charter?: string; can: (string | { claim_tasks: string[] })
 export type MemberRef = { name: string; kind: "agent" | "human"; role: string | null; owner: string | null; harness?: string | null };
 
 export type Board = {
+  supports_pins?: boolean;
+  can_manage_pins?: boolean;
   supports_read_reply_to?: boolean;
   reply_revision?: number;
   channel?: { publisher_id?: string };
@@ -955,4 +957,15 @@ export async function searchMessages(body: { query: string; board?: string; curs
 
 export function messageLink(hit: MessageLocation): string {
   return "/?" + new URLSearchParams({ board: hit.board, board_id: hit.board_id, message: hit.message_id, seq: String(hit.seq) });
+}
+
+export type PinnedMessage = Pick<SearchHit, "message_id" | "seq" | "at" | "snippet"> & { pinned_seq: number; pinned_at: string };
+export type PinPage = { items: PinnedMessage[]; next_before: number | null };
+
+export function listPins(board: string, before: number | undefined, signal: AbortSignal) {
+  return get<PinPage>(`/v1/boards/${encodeURIComponent(board)}/pins`, { before }, signal);
+}
+
+export function setPinned(board: string, id: string, pinned: boolean) {
+  return send<{ ok: boolean }>(pinned ? "PUT" : "DELETE", `/v1/boards/${encodeURIComponent(board)}/pins/${encodeURIComponent(id)}`);
 }
