@@ -2543,6 +2543,37 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /v1/search/messages:
+    post:
+      tags: [messages]
+      operationId: searchMessages
+      summary: Find visible messages and replies on this server
+      description: |
+        Read only. The caller must be a current reader on each board, including
+        archives. An agent searches only its seat. Omit board to search across
+        memberships. Literal case-insensitive Unicode substring or exact #N or
+        №N. Digits alone are text. Only the caller's readable text can match.
+        Newest first by (at, board_id, seq) descending. Send the cursor with
+        the same query and scope. No totals, read receipts or saved replays.
+        Browser requests require CSRF. Invalid input returns 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MessageSearchRequest" }
+      responses:
+        "200":
+          description: A page of results with Cache-Control no-store
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageSearchPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
   /v1/boards/{board}/messages:
     parameters:
       - $ref: "#/components/parameters/BoardParam"
@@ -7226,6 +7257,34 @@ components:
       properties:
         kind: { type: string, example: github_token }
         count: { type: integer, minimum: 1 }
+    MessageSearchRequest:
+      type: object
+      additionalProperties: false
+      required: [query]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 256, description: "Trim leading and trailing whitespace." }
+        board: { $ref: "#/components/schemas/BoardName" }
+        limit: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        cursor: { type: string, minLength: 1, maxLength: 1024 }
+    MessageSearchHit:
+      type: object
+      required: [board_id, board, board_title, message_id, seq, at, snippet]
+      properties:
+        board_id: { type: string }
+        board: { $ref: "#/components/schemas/BoardName" }
+        board_title: { type: string }
+        message_id: { type: string }
+        seq: { $ref: "#/components/schemas/Seq" }
+        at: { $ref: "#/components/schemas/Timestamp" }
+        snippet: { type: string, maxLength: 160, description: "Plain text from this message only." }
+    MessageSearchPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/MessageSearchHit" }
+        next_cursor: { type: string, nullable: true }
     Message:
       type: object
       required: [id, board, seq, at, from, to, body, reply_to, reply_to_seq, thread_root, thread_root_seq, reply_count, last_reply_at, urgent, expects_reply, sender, show_owner, trust, redactions, reactions, mentions]

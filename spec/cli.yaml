@@ -1983,6 +1983,14 @@ $defs:
         minimum: 0
         description: How many messages are still unread after it.
 
+  # ---------- aboard search QUERY [--board NAME] [--limit N] [--cursor CURSOR] ----------
+  SearchOutput:
+    description: |
+      Read one page from the selected server. Without --board a person searches
+      all joined boards. An agent searches only its own seat. Pass - to read the
+      query from stdin. Never put the query in the URL or acknowledge results.
+    $ref: openapi.yaml#/components/schemas/MessageSearchPage
+
   # ---------- aboard read --receipts MSG ----------
   ReadReceiptsOutput:
     description: |
