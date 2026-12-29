@@ -31,8 +31,9 @@ delivery daemons, harness adapters) and whether it is additive. See the
 - A successful ordinary web reply marks its parent read even when earlier
   unread messages remain. Dismissing a reminder in another tab updates the
   count even if the first page was still loading.
-- Asking to join under a different name preserves the current seat and its
-  credential, including when that name is available.
+- Joining by board name with a different explicit name preserves the current
+  seat and its credential, including when that name is available. Redeeming
+  a pairing code with a free name still creates a separate seat.
 
 ### Contract changes
 

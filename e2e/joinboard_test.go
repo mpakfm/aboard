@@ -49,11 +49,16 @@ func TestJoinRejectsCurrentAndRetiredNamesWithoutChangingTheBoundSeat(t *testing
 			{"Reviewer", "invalid_request", false},
 			{"free-new-name", "name_taken", false},
 		} {
+			if variant[0] == line && tc.name == "free-new-name" {
+				// A person's one-use pairing code creates a new seat. Exercise
+				// that success only after checking every refusal below.
+				continue
+			}
 			args := append([]string{"join"}, variant...)
 			args = append(args, "--name", tc.name, "--json")
 			r := target.runExit(args...)
 			if r.code != 1 || errorCode(t, r.json(t)) != tc.code {
-				t.Fatalf("join --name %s returned exit %d, want error %s\n%s", tc.name, r.code, tc.code, r)
+				t.Fatalf("join --name %s returned exit %d, want error %s", tc.name, r.code, tc.code)
 			}
 			if got := strings.Contains(r.stdout+r.stderr, "Reconnect agent"); got != tc.own {
 				t.Errorf("join --name %s: reconnect hint = %t, want %t", tc.name, got, tc.own)
@@ -63,11 +68,25 @@ func TestJoinRejectsCurrentAndRetiredNamesWithoutChangingTheBoundSeat(t *testing
 	if got := target.run("status", "--json").json(t)["agent"]; got != "assistant" {
 		t.Fatalf("refusal changed the target session's agent to %v", got)
 	}
-	for _, c := range creds {
-		if status, _ := tm.call("GET", "/v1/me", c["token"].(string), nil); status != 200 {
-			t.Fatalf("refusal revoked a seat token: got HTTP %d", status)
+	checkTokens := func() {
+		t.Helper()
+		for _, c := range creds {
+			if status, _ := tm.call("GET", "/v1/me", c["token"].(string), nil); status != 200 {
+				t.Fatalf("an existing seat lost its token: got HTTP %d", status)
+			}
 		}
 	}
+	checkTokens()
+	// The conflicting names did not consume the code. Unlike a delegated
+	// board-name join, redeeming it creates and binds a separate seat.
+	created := target.run("join", line, "--name", "free-new-name", "--json").json(t)
+	if field(t, created, "agent.name") != "free-new-name" || field(t, created, "previous_agent.name") != "assistant" {
+		t.Fatal("the pairing code did not create and bind a separate seat")
+	}
+	if len(credentialsOf(t, maya)) != len(creds)+1 {
+		t.Fatal("the pairing code must add one credential")
+	}
+	checkTokens()
 }
 
 // A session joins a board its person can see by name, with no code: the daemon asks
