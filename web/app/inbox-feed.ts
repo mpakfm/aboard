@@ -1,4 +1,4 @@
-import { type AskList, type Board, type Me, type Member, type Message, type RepliesWaiting, follow, get, listTasks, repliesWaiting } from "./api";
+import { type AskList, type Board, type Me, type Member, type Message, type RepliesWaiting, type TaskList, follow, get, repliesWaiting, session } from "./api";
 import { type BoardFacts, orderedAsks } from "./asks";
 import { boardIndex } from "./board-index";
 import { ReadProgress } from "./read-progress";
@@ -25,6 +25,14 @@ export function watchInbox({
 }: InboxObserver) {
   let live = true;
   let generation = 0;
+  let personId = session()?.person.id;
+  let verified = false;
+  let listed = false;
+  let pendingBoards: Board[] | undefined;
+  let pendingAsks: AskList | undefined;
+  let pendingReplies: RepliesWaiting | undefined;
+  let pendingOnboarding = false;
+  let access = new AbortController();
   const failures = new Map<string, unknown>();
   const problem = (section: string, e?: unknown) => {
     if (!live) return;
@@ -58,7 +66,7 @@ export function watchInbox({
   const detailsFailed = new Set<string>();
   const detailsLoaded = new Map<string, string>();
   const readDetails = () => {
-    if (!live) return;
+    if (!live || !verified || !listed) return;
     for (const name of detailsPending) {
       if (detailsRunning.size >= 3) break;
       if (detailsRunning.has(name)) continue;
@@ -67,7 +75,11 @@ export function watchInbox({
       if (!board?.on_board || board.lifecycle === "archived") continue;
       detailsRunning.add(name);
       const epoch = generation;
-      void Promise.all([get<{ members: Member[] }>(`/v1/boards/${encodeURIComponent(name)}/members`), listTasks(name)]).then(([members, tasks]) => {
+      const path = `/v1/boards/${encodeURIComponent(name)}`;
+      void Promise.all([
+        get<{ members: Member[] }>(`${path}/members`, {}, access.signal),
+        get<TaskList>(`${path}/tasks`, { state: "all", limit: 200 }, access.signal),
+      ]).then(([members, tasks]) => {
         if (!live || generation !== epoch || currentBoards.get(name)?.id !== board.id) return;
         detailsFailed.delete(name);
         detailsLoaded.set(name, board.id);
@@ -81,20 +93,48 @@ export function watchInbox({
         detailsFailed.add(name);
         setFacts((previous) => previous.filter((f) => f.board.id !== board.id));
       }).finally(() => {
+        if (!live || generation !== epoch) return;
         detailsRunning.delete(name);
-        if (!live) return;
         setUnavailable(detailsFailed.size);
         readDetails();
       });
     }
   };
   const refreshDetails = (name: string) => { detailsPending.add(name); readDetails(); };
+  // A list can be empty, or still in flight. Only the former rules out
+  // every row. Aggregate reads may describe membership before a revocation.
+  const allowed = (m: Message) => !!m.board && currentBoards.has(m.board);
+  const publish = () => {
+    if (!verified || !listed) return;
+    if (pendingBoards) {
+      setBoards(pendingBoards);
+      pendingBoards = undefined;
+      setFacts((previous) => previous.filter((f) => currentBoards.get(f.board.name)?.id === f.board.id));
+      for (const name of detailsFailed) if (!currentBoards.has(name)) detailsFailed.delete(name);
+      setUnavailable(detailsFailed.size);
+      for (const [name, board] of currentBoards) if (detailsLoaded.get(name) !== board.id) detailsPending.add(name);
+      readDetails();
+    }
+    if (pendingAsks) {
+      const questions = pendingAsks.asks.filter(allowed);
+      setAsks(orderedAsks(questions));
+      setMore(questions.length === pendingAsks.asks.length && pendingAsks.more);
+      pendingAsks = undefined;
+    }
+    if (pendingReplies) {
+      const messages = pendingReplies.messages.filter(allowed);
+      setReplies(messages.length === pendingReplies.messages.length ? pendingReplies : { messages, count: messages.length, more: false });
+      setReplied([]); setRepliesFailed(false);
+      pendingReplies = undefined;
+    }
+    if (pendingOnboarding) { pendingOnboarding = false; refreshOnboarding(); }
+  };
   const loadAsks = coalesce(async (current) => {
     try {
       const questions = await get<AskList>("/v1/asks", { to_me: true, state: "open", limit: 200 });
       if (!current()) return;
-      setAsks(orderedAsks(questions.asks));
-      setMore(questions.more);
+      pendingAsks = questions;
+      publish();
       problem("asks");
     } catch (e) { if (current()) problem("asks", e); }
   });
@@ -102,14 +142,27 @@ export function watchInbox({
     try {
       const waitingReplies = await repliesWaiting(50);
       if (!current()) return;
-      setReplies(waitingReplies); setReplied([]); setRepliesFailed(false);
+      pendingReplies = waitingReplies;
+      publish();
     } catch { if (current()) setRepliesFailed(true); }
   });
   const loadPerson = coalesce(async (current) => {
     try {
       const person = await get<Me>("/v1/me");
       if (!current()) return;
+      if (!person.id || (personId && person.id !== personId)) {
+        clearAccess();
+        setMe("");
+        live = false;
+        index.stop();
+        stop();
+        window.location.reload();
+        return;
+      }
+      personId = person.id;
+      verified = true;
       setMe(person.name);
+      publish();
       problem("person");
     } catch (e) { if (current()) problem("person", e); }
   });
@@ -117,19 +170,29 @@ export function watchInbox({
   // Discard the previous bodies before any of the new reads can fail or stall.
   const clearAccess = () => {
     generation++;
+    access.abort();
+    access = new AbortController();
+    verified = listed = false;
+    pendingAsks = pendingReplies = pendingBoards = undefined;
+    pendingOnboarding = false;
+    detailsRunning.clear();
     detailsLoaded.clear();
     detailsFailed.clear();
     detailsPending.clear();
     currentBoards.clear();
+    setBoards([]);
     setFacts([]);
     setUnavailable(0);
     clearMessages();
   };
-  const reread = () => { loadAsks(); loadReplies(); loadPerson(); refreshOnboarding(); };
+  const reread = () => { pendingOnboarding = true; loadAsks(); loadReplies(); loadPerson(); };
   const index = boardIndex({
     progress: new ReadProgress(),
-    rows: setBoards,
     mismatch: () => { clearAccess(); reread(); },
+    rows: (rows) => {
+      if (verified && listed) setBoards(rows);
+      else if (pendingBoards) pendingBoards = rows;
+    },
     error: (e) => problem("boards", e ?? undefined),
     replies: loadReplies,
     snapshot: (rows) => {
@@ -139,14 +202,16 @@ export function watchInbox({
         reread();
       }
       currentBoards = next;
-      setFacts((previous) => previous.filter((f) => currentBoards.get(f.board.name)?.id === f.board.id));
-      for (const name of detailsFailed) if (!currentBoards.has(name)) detailsFailed.delete(name);
-      setUnavailable(detailsFailed.size);
-      for (const [name, board] of currentBoards) if (detailsLoaded.get(name) !== board.id) detailsPending.add(name);
-      readDetails();
+      listed = true;
+      pendingBoards = rows;
+      publish();
     },
   });
-  const load = () => { loadAsks(); loadReplies(); index.refresh(); loadPerson(); };
+  const load = () => {
+    if (!live) return;
+    verified = listed = false;
+    loadAsks(); loadReplies(); index.refresh(); loadPerson();
+  };
   const reset = (id?: string) => {
     clearAccess();
     index.invalidate(id);
@@ -162,14 +227,15 @@ export function watchInbox({
       if (board && id && board.id !== id) { reset(board.id); return; }
       index.head(name, seq, id);
       if (board && id && board.head_seq >= seq) return;
-      loadAsks(); loadReplies(); refreshDetails(name); refreshOnboarding();
+      loadAsks(); loadReplies(); refreshDetails(name);
+      pendingOnboarding = true; publish();
     },
     presence: (p) => refreshDetails(p.board),
     unavailable: reset,
-    error: (e) => { clearAccess(); setBoards([]); index.stop(); problem("stream", e); },
+    error: (e) => { clearAccess(); index.stop(); problem("stream", e); },
   });
   return {
     refresh: load,
-    stop() { live = false; stop(); index.stop(); },
+    stop() { live = false; access.abort(); stop(); index.stop(); },
   };
 }

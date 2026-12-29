@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { signOut, start } from "../app/api";
 import { watchInbox } from "../app/inbox-feed";
 
 const flush = () => new Promise<void>((done) => setImmediate(done));
@@ -20,7 +21,7 @@ function fixture() {
       case "/v1/stream":
         streams++;
         return new Response(new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } }));
-      case "/v1/me": return Response.json({ name: "alex" });
+      case "/v1/me": return Response.json({ id: "p1", name: "alex" });
       case "/v1/boards": return Response.json({ boards: rooms });
       case "/v1/boards/private/members": return Response.json({ members: [] });
       case "/v1/boards/private/tasks": return Response.json({ tasks: [] });
@@ -82,3 +83,137 @@ for (const reconnect of [true, false]) {
     } finally { f.close(); }
   });
 }
+
+// Hold individual reads and record every publication, including transient ones.
+function accessFixture() {
+  const fetch = globalThis.fetch;
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let reloads = 0;
+  Object.defineProperty(globalThis, "window", {
+    configurable: true, value: { location: { hash: "", search: "", reload: () => { reloads++; } } },
+  });
+  const held = new Map<string, ((data: unknown) => void)[]>();
+  const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+  const names: string[] = [];
+  const published: string[] = [];
+  const details: (AbortSignal | null | undefined)[] = [];
+  let reader: ReturnType<typeof watchInbox>;
+  globalThis.fetch = async (input, init) => {
+    const path = new URL(String(input), "https://example.test").pathname;
+    if (path === "/v1/me/browser-session") return Response.json({ person: { id: "p1" } });
+    if (path === "/v1/stream") return new Response(new ReadableStream<Uint8Array>({ start(controller) { streams.push(controller); } }));
+    if (path.endsWith("/members") || path.endsWith("/tasks")) details.push(init?.signal);
+    if (!held.has(path)) held.set(path, []);
+    return new Promise<Response>((resolve) => held.get(path)!.push((data) => resolve(Response.json(data))));
+  };
+  const nothing = () => {};
+  const answer = (path: string, value: unknown) => held.get(path)!.shift()!(value);
+  return {
+    published, names, details, get reloads() { return reloads; },
+    async open() {
+      await start();
+      reader = watchInbox({
+        setBoards: (rows) => { published.push(...rows.map((b) => b.name)); },
+        setAsks: (rows) => { published.push(...rows.map((m) => m.body)); },
+        setReplies: (rows) => { published.push(...rows.messages.map((m) => m.body)); },
+        setMe: (name) => { names.push(name); },
+        setMore: nothing, setReplied: nothing, setRepliesFailed: nothing,
+        setFacts: nothing, setUnavailable: nothing, setError: nothing,
+        clearMessages: nothing, refreshOnboarding: nothing,
+      });
+      await flush();
+    },
+    me(id = "p1") { answer("/v1/me", { id, name: "alex" }); },
+    boards(boards: (typeof room)[]) { answer("/v1/boards", { boards }); },
+    messages() {
+      answer("/v1/asks", { asks: [ask], more: false });
+      answer("/v1/me/replies-waiting", { messages: [reply], count: 1, more: false });
+    },
+    async reconnect() {
+      streams[0].close();
+      await expect.poll(() => streams.length).toBe(2);
+      await flush();
+    },
+    refresh() { reader.refresh(); },
+    async close() {
+      reader?.stop();
+      streams.at(-1)?.close();
+      await signOut();
+      globalThis.fetch = fetch;
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    },
+  };
+}
+
+for (const listFirst of [true, false]) {
+  test(`first empty membership list excludes revoked Inbox rows when ${listFirst ? "the list arrives" : "messages arrive"} first`, async () => {
+    const f = accessFixture();
+    try {
+      await f.open();
+      f.me();
+      if (listFirst) f.boards([]); else f.messages();
+      await flush();
+      expect(f.published).toEqual([]);
+      if (listFirst) f.messages(); else f.boards([]);
+      await flush();
+      expect(f.published).toEqual([]);
+      f.refresh();
+      f.me(); f.messages(); f.boards([room]);
+      await flush();
+      expect(f.published).toEqual(expect.arrayContaining([room.name, ask.body, reply.body]));
+    } finally { await f.close(); }
+  });
+}
+
+test("initial Inbox reads also require the same person as the page session", async () => {
+  const f = accessFixture();
+  try {
+    await f.open();
+    f.boards([room]); f.messages();
+    await flush();
+    f.me("p2");
+    await flush();
+    expect(f.published).toEqual([]);
+    expect(f.names).toEqual([""]);
+    expect(f.reloads).toBe(1);
+  } finally { await f.close(); }
+});
+
+test("reconnecting checks the permanent account id before publishing any Inbox section", async () => {
+  const f = accessFixture();
+  try {
+    await f.open();
+    f.me(); f.boards([room]); f.messages();
+    await flush();
+    expect(f.published).toContain(ask.body);
+    f.published.length = 0;
+    await f.reconnect();
+    f.boards([room]); f.messages();
+    await flush();
+    expect(f.published).toEqual([]);
+    f.me("p2");
+    await flush();
+    expect(f.published).toEqual([]);
+    expect(f.names.at(-1)).toBe("");
+    expect(f.reloads).toBe(1);
+  } finally { await f.close(); }
+});
+
+test("reconnecting releases all three Inbox detail slots while former reads hang", async () => {
+  const f = accessFixture();
+  try {
+    const rooms = [room, { ...room, id: "2", name: "b" }, { ...room, id: "3", name: "c" }];
+    await f.open();
+    f.me(); f.boards(rooms); f.messages();
+    await flush();
+    expect(f.details).toHaveLength(6);
+    await f.reconnect();
+    f.me(); f.boards(rooms); f.messages();
+    await flush();
+    expect(f.details).toHaveLength(12);
+    expect(f.details.slice(0, 6).every((signal) => signal?.aborted)).toBe(true);
+    expect(f.details.slice(6).every((signal) => signal && !signal.aborted)).toBe(true);
+    expect(f.reloads).toBe(0);
+  } finally { await f.close(); }
+});
