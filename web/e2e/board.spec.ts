@@ -2097,11 +2097,13 @@ test("a board gone from a fresh list leaves the board view, and the others keep 
   await expect(keepLink.locator(".unread-count")).toHaveCount(0);
   await api(ownerKey(), "POST", `/v1/boards/${gone.name}/archive`, {});
   await api(ownerKey(), "POST", `/v1/boards/${gone.name}/delete`, {});
-  // The board view reads lists one at a time: the old one first, then a fresh one
-  // without the deleted board.
+  // Keep the first snapshot pending until the deletion hint has invalidated
+  // it. Otherwise the archive alone can legitimately start a second read
+  // before the deletion arrives and requires a third.
+  await expect(goneLink).toHaveCount(0);
+  await expect.poll(lists.count).toBe(2);
   await lists.release(0);
   await expect(keepLink.locator(".unread-count")).toHaveCount(0);
-  await expect.poll(lists.count).toBe(2);
   await lists.release(1);
   await expect(goneLink).toHaveCount(0);
   await expect(keepLink.locator(".unread-count")).toHaveCount(0);
@@ -3060,6 +3062,7 @@ test("agent reconnect guidance stays with the owner and never changes the seat",
   const show = async (agent: string) => {
     const row = panels.locator(`[data-agent="${agent}"]`);
     await row.locator(".agent-row").click();
+    await expect(row.locator(".agent-row")).toHaveAttribute("aria-expanded", "true");
     return row.getByRole("button", { name: label, exact: true });
   };
 

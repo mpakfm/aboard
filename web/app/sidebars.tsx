@@ -537,9 +537,12 @@ function AgentItem({
   useEffect(() => {
     if (!open) return;
     const layer = (el: Element | null) => !!el?.closest('[role="menu"], [role="alertdialog"], [data-radix-popper-content-wrapper]');
-    const away = (e: PointerEvent) => {
+    const away = (e: MouseEvent) => {
       const target = e.target as Element;
       if (item.current?.contains(target) || layer(target)) return;
+      // Collapsing a card moves the next row. Let that row receive its
+      // click at the original position before closing this card.
+      if (e.type === "pointerdown" && target.closest(".agent-row")) return;
       setOpen(false);
     };
     // A menu that closed on this Escape has already handled it (and marked it), so one
@@ -550,9 +553,11 @@ function AgentItem({
       trigger.current?.focus();
     };
     document.addEventListener("pointerdown", away);
+    document.addEventListener("click", away);
     document.addEventListener("keydown", esc);
     return () => {
       document.removeEventListener("pointerdown", away);
+      document.removeEventListener("click", away);
       document.removeEventListener("keydown", esc);
     };
   }, [open]);
