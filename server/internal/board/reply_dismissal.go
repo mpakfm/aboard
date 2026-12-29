@@ -6,7 +6,7 @@ import (
 )
 
 func (m Message) hasReplyReminder(me Member) bool {
-	return me.Kind == "human" && m.ExpectsReply && m.Ask == nil && m.Private == nil &&
+	return me.Kind == "human" && m.ExpectsReply && m.Ask == nil && m.Answer == nil && m.Private == nil &&
 		!m.Deleted && m.SenderID != me.ID && slices.Contains(m.Recipients, me.ID)
 }
 

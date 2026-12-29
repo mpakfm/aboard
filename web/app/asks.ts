@@ -38,10 +38,15 @@ export function orderedAsks(asks: Message[]): Message[] {
   return [...asks].filter((m) => m.ask?.state === "open").sort((a, b) => Number(b.ask!.blocking) - Number(a.ask!.blocking) || newerFirst(a.at, b.at) || (a.board === b.board ? b.seq - a.seq : b.id.localeCompare(a.id)));
 }
 
-// expects_reply records what the author asked for at posting time. A withdrawal
-// or a decision changes the ask state even without a loaded reply by the reader.
+// An open ask keeps its own prompt. Its decisions and private follow-ups
+// never create ordinary reminders, even if the author set expects_reply.
 export function asksForReply(m: Message): boolean {
-  return m.expects_reply && !m.reply_dismissed && (!m.ask || m.ask.state === "open");
+  if (!m.expects_reply || m.reply_dismissed || m.deleted || m.answer) return false;
+  return m.ask ? m.ask.state === "open" : !m.private_ask;
+}
+
+export function canDismissReply(m: Message): boolean {
+  return m.reply_dismissed === false && !m.ask && asksForReply(m);
 }
 
 export function askCount(board: Board): number {

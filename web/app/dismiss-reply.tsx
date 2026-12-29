@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { type Message, dismissReply, repliesChanged } from "./api";
+import { canDismissReply } from "./asks";
 
 // The server offers this action only on ordinary requests to the signed-in
 // person. An older server or a structured ask never offers it.
@@ -12,7 +13,7 @@ export function DismissReply({ message, disabled, onDismiss }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (message.reply_dismissed !== false) return null;
+  if (!canDismissReply(message)) return null;
 
   async function dismiss() {
     setBusy(true);

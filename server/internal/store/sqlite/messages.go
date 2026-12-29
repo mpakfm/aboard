@@ -229,15 +229,23 @@ func (t *tx) CountUnread(reader board.Member, addressedOnly, mentions bool) (int
 	return n, err
 }
 
+// A private ask makes the whole thread private, including ordinary-looking
+// follow-ups. A missing target must not turn it into a public thread.
+const privateAskRoots = `FROM messages p LEFT JOIN members person ON person.id = json_extract(p.ask_json, '$.to')
+	WHERE p.ask_json <> 'null' AND person.kind IS NOT 'agent' AND p.id = `
+
+// Only ordinary requests to the original recipient can be reminders.
+// An answer may carry expects_reply too, but remains a structured decision.
+const replyReminder = `m.board_id = ? AND m.expects_reply AND m.ask_json = 'null' AND m.answer_json = 'null'
+	AND NOT EXISTS (SELECT 1 ` + privateAskRoots + `m.thread_root)
+	AND NOT EXISTS (SELECT 1 FROM reply_dismissals d WHERE d.member_id = ? AND d.message_id = m.id)
+	AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)`
+
 func needsReplyCountQuery(reader board.Member) (sqlText string, params []any) {
-	visible, args := visibleTo(reader, true)
 	query := `SELECT COUNT(*) FROM messages m
-		WHERE m.board_id = ? AND m.expects_reply AND m.ask_json = 'null' AND m.sender_id <> ?
-		AND NOT EXISTS (SELECT 1 FROM reply_dismissals d WHERE d.member_id = ? AND d.message_id = m.id)
-		AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)
-		AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = m.id AND r.sender_id = ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=r.id))
-		AND ` + visible
-	return query, append([]any{reader.BoardID, reader.ID, reader.ID, reader.ID, reader.ID}, args...)
+		WHERE ` + replyReminder + ` AND m.sender_id <> ?
+		AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = m.id AND r.sender_id = ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=r.id))`
+	return query, []any{reader.BoardID, reader.ID, reader.ID, reader.ID, reader.ID}
 }
 
 // CountNeedsReply uses recorded recipient ids so a reused name cannot inherit questions.
@@ -251,20 +259,15 @@ func (t *tx) CountNeedsReply(reader board.Member) (int64, error) {
 // RepliesWaiting keeps the newest recorded request per sender and thread that the
 // addressed person has not answered, irrespective of their read position.
 func (t *tx) RepliesWaiting(reader board.Member, limit int) ([]board.Message, int64, error) {
-	where := `m.board_id = ? AND m.expects_reply AND m.ask_json = 'null'
-		AND NOT EXISTS (SELECT 1 FROM reply_dismissals d WHERE d.member_id = ? AND d.message_id = m.id)
-		AND EXISTS (SELECT 1 FROM json_each(m.recipients_json) WHERE value = ?)
+	where := replyReminder + `
 		AND NOT EXISTS (SELECT 1 FROM messages r
 			WHERE r.thread_root = COALESCE(m.thread_root, m.id) AND r.seq > m.seq AND r.sender_id = ? AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=r.id))
 		AND NOT EXISTS (SELECT 1 FROM messages newer
 			WHERE newer.board_id = m.board_id AND newer.sender_id = m.sender_id
-			AND newer.expects_reply AND newer.ask_json = 'null' AND newer.seq > m.seq
+			AND newer.expects_reply AND newer.ask_json = 'null' AND newer.answer_json = 'null' AND newer.seq > m.seq
 			AND COALESCE(newer.thread_root, newer.id) = COALESCE(m.thread_root, m.id)
 			AND EXISTS (SELECT 1 FROM json_each(newer.recipients_json) WHERE value = ?))`
 	args := []any{reader.BoardID, reader.ID, reader.ID, reader.ID, reader.ID}
-	visible, params := visibleTo(reader, true)
-	where += " AND " + visible
-	args = append(args, params...)
 	var count int64
 	if err := t.tx.QueryRowContext(t.ctx, "SELECT COUNT(*) FROM messages m WHERE "+where, args...).Scan(&count); err != nil {
 		return nil, 0, err
@@ -325,9 +328,7 @@ func privateVisibility(alias string, reader board.Member, fallback string, args 
 	}
 	// The target id lives on the root even when this row is a reply to a reply.
 	cond := `COALESCE((SELECT CASE WHEN person.id = ? OR (` + eligible + `)` + status + ` THEN 1 ELSE 0 END
-    FROM messages p LEFT JOIN members person ON person.id = json_extract(p.ask_json, '$.to')
-    WHERE p.id = COALESCE(` + alias + `.thread_root, ` + alias + `.id)
-    AND p.ask_json <> 'null' AND person.kind IS NOT 'agent'), (` + fallback + `))`
+    ` + privateAskRoots + `COALESCE(` + alias + `.thread_root, ` + alias + `.id)), (` + fallback + `))`
 	return cond, append(params, args...)
 }
 

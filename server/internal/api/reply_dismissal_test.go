@@ -192,3 +192,75 @@ func TestReplyRevisionIsPersonalOnListBoardAndFirstStreamEvent(t *testing.T) {
 		t.Fatal("an open board card retained personal fields after removal")
 	}
 }
+
+func TestDismissReplyExcludesStructuredDecisions(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	ctx := t.Context()
+	name, _, reviewer := s.pair("starter")
+	q, err := s.client(s.owner).PostMessageWithResponse(ctx, name, nil, api.PostMessageRequest{
+		Body: "Approve?", To: &[]api.Target{"@reviewer"}, Ask: &api.AskRequest{Options: &[]string{"Yes", "No"}},
+	})
+	mustStatus(t, q, err, 201)
+	decision := func(body string) api.Message {
+		t.Helper()
+		r, err := s.client(reviewer).PostMessageWithResponse(ctx, name, nil, api.PostMessageRequest{
+			Body: body, ReplyTo: &q.JSON201.Id, To: &[]api.Target{"@alex"},
+			Answer: &api.AnswerRequest{Option: ptr(1)}, ExpectsReply: ptrTrue(),
+		})
+		mustStatus(t, r, err, 201)
+		m := s.timeline(s.owner, name)[body]
+		if m.Id != r.JSON201.Id || m.Answer == nil || !m.ExpectsReply {
+			t.Fatal("the recorded decision or its original flag was lost")
+		}
+		if m.ReplyDismissed != nil {
+			t.Error("a decision offered personal dismissal")
+		}
+		return m
+	}
+	first := decision("Approved")
+	if n := s.needsReply(s.owner, name); n == nil || *n != 0 {
+		t.Error("the board counted a decision as a reminder")
+	}
+	if got := s.waitingReplies(s.owner, nil); got.Count != 0 || len(got.Messages) != 0 {
+		t.Error("a decision entered the inbox")
+	}
+
+	// A later decision by the same seat must not replace a real request
+	// in the same thread.
+	request := s.expectReply(reviewer, name, "Could you check?", &first.Id)
+	decision("Still approved")
+	if n := s.needsReply(s.owner, name); n == nil || *n != 1 {
+		t.Error("the board should count only the ordinary request")
+	}
+	if got := s.waitingReplies(s.owner, nil); got.Count != 1 || len(got.Messages) != 1 || got.Messages[0].Id != request.Id {
+		t.Error("the ordinary request was superseded by a decision")
+	}
+	s.want(s.call("PUT", "/v1/messages/"+first.Id+"/reply-dismissal", s.owner, nil, "decision"), 404, "message_not_found")
+	b, err := s.client(s.owner).GetBoardWithResponse(ctx, name)
+	mustStatus(t, b, err, 200)
+	if b.JSON200.ReplyRevision == nil || *b.JSON200.ReplyRevision != 0 {
+		t.Fatal("a rejected dismissal changed the reminder revision")
+	}
+}
+
+func TestDismissReplyExcludesPrivateAskFollowups(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t)
+	ctx := t.Context()
+	name, writer, _ := s.pair("starter")
+	q, err := s.client(writer).PostMessageWithResponse(ctx, name, nil, api.PostMessageRequest{
+		Body: "Proceed?", Ask: &api.AskRequest{},
+	})
+	mustStatus(t, q, err, 201)
+	a, err := s.client(s.owner).PostMessageWithResponse(ctx, name, nil, api.PostMessageRequest{Body: "Yes", ReplyTo: &q.JSON201.Id})
+	mustStatus(t, a, err, 201)
+	nested := s.expectReply(writer, name, "Noted", &a.JSON201.Id)
+	s.want(s.call("PUT", "/v1/messages/"+nested.Id+"/reply-dismissal", s.owner, nil, ""), 404, "message_not_found")
+	if n := s.needsReply(s.owner, name); n == nil || *n != 0 {
+		t.Error("the board counted a private follow-up as a reminder")
+	}
+	if got := s.waitingReplies(s.owner, nil); got.Count != 0 || len(got.Messages) != 0 {
+		t.Error("a private follow-up entered ordinary reminders")
+	}
+}
