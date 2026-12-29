@@ -5403,6 +5403,9 @@ components:
                 - admin_required
                 - agent_token_required
                 - invalid_request
+                - invalid_search
+                - invalid_search_cursor
+                - search_timeout
                 - board_not_found
                 - board_name_taken
                 - board_archived
