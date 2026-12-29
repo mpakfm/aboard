@@ -7,93 +7,30 @@ import { useChatAttention } from "./tab-attention";
 // in a terminal appears here without a reload.
 
 import { ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { type Board, type Member, addedBy, follow, get, isArchived } from "./api";
+import { type Board, addedBy, isArchived } from "./api";
 import { ArchivedGroup } from "./sidebars";
 import { Account } from "./account";
 import { Header, Problem, VisibilityLabel } from "./chrome";
-import { ReadProgress } from "./read-progress";
+import { type Facts, watchBoardList } from "./board-index";
 import { boardLabel, count, exactTime, policyName, relativeTime } from "./words";
-
-/** Facts are what the list says about one board's members, read from the public API. */
-type Facts = { agents: number; working: number; people: number };
-
-async function factsOf(b: Board): Promise<Facts> {
-  const { members } = await get<{ members: Member[] }>(`/v1/boards/${encodeURIComponent(b.name)}/members`);
-  const agents = members.filter((m) => m.kind === "agent");
-  return {
-    agents: agents.length,
-    working: agents.filter((a) => a.presence === "working").length,
-    people: members.filter((m) => m.kind === "human").length,
-  };
-}
 
 export default function BoardList({ onSignOut }: { onSignOut: () => void }) {
   const [boards, setBoards] = useState<Board[] | null>(null);
   const inboxCount = useChatAttention(boards);
-  const [facts, setFacts] = useState<Record<string, Facts>>({});
+  const [facts, setFacts] = useState<Record<string, Facts | undefined>>({});
   const [error, setError] = useState<unknown>(null);
   const [now, setNow] = useState(() => Date.now());
-  const listed = useRef<Board[]>([]);
-
   useEffect(() => {
-    let live = true;
-    const loadFacts = (b: Board) =>
-      factsOf(b).then(
-        (f) => live && setFacts((all) => ({ ...all, [b.name]: f })),
-        () => {}, // the row shows without facts
-      );
-    // progress keeps each board's newest read position and unread count, so a list
-    // read earlier never undoes a newer stream update or a newer list.
-    const progress = new ReadProgress();
-    const load = () => {
-      const gen = progress.next();
-      return get<{ boards: Board[] }>("/v1/boards", { lifecycle: "all" }).then(
-        (r) => {
-          if (!live) return;
-          const fresh = progress.list(r.boards, gen);
-          if (!fresh) return;
-          listed.current = fresh;
-          setBoards(fresh);
-          setNow(Date.now());
-          for (const b of r.boards) void loadFacts(b);
-        },
-        (e) => live && setError(e),
-      );
-    };
-    void load();
-    const known = new Map<string, number>();
-    const stop = follow({
-      head: (b, seq) => {
-        if (known.get(b) !== seq) {
-          known.set(b, seq);
-          void load();
-        }
-      },
-      presence: (p) => {
-        const b = listed.current.find((x) => x.name === p.board);
-        if (b) void loadFacts(b);
-      },
-      // A board may have gone: read the list again rather than trust the hint.
-      unavailable: () => void load(),
-      repliesChanged: () => void load(),
-      unread: (u) => {
-        if (!live) return;
-        const set = progress.unread(u);
-        setBoards((bs) => bs?.map(set) ?? bs);
-      },
-      error: (e) => live && setError(e),
-    });
+    const stop = watchBoardList((rows) => { setBoards(rows); setNow(Date.now()); }, (id, value) => {
+      setFacts((all) => ({ ...all, [id]: value }));
+    }, setError);
     const tick = setInterval(() => setNow(Date.now()), 30_000);
-    return () => {
-      live = false;
-      stop();
-      clearInterval(tick);
-    };
+    return () => { stop(); clearInterval(tick); };
   }, []);
 
-  const showPeople = Object.values(facts).some((f) => f.people > 1);
+  const showPeople = Object.values(facts).some((f) => (f?.people ?? 0) > 1);
   const active = boards?.filter((b) => !isArchived(b)) ?? null;
   const archived = boards?.filter((b) => isArchived(b)) ?? [];
 
@@ -140,7 +77,7 @@ export default function BoardList({ onSignOut }: { onSignOut: () => void }) {
             </thead>
             <tbody className="max-md:block">
               {active.map((b) => (
-                <BoardRow key={b.id} board={b} facts={facts[b.name]} showPeople={showPeople} now={now} />
+                <BoardRow key={b.id} board={b} facts={facts[b.id]} showPeople={showPeople} now={now} />
               ))}
             </tbody>
           </table>
@@ -151,7 +88,7 @@ export default function BoardList({ onSignOut }: { onSignOut: () => void }) {
               <table className="boards w-full border-collapse text-left max-md:block">
                 <tbody className="max-md:block">
                   {archived.map((b) => (
-                    <BoardRow key={b.id} board={b} facts={facts[b.name]} showPeople={showPeople} now={now} />
+                    <BoardRow key={b.id} board={b} facts={facts[b.id]} showPeople={showPeople} now={now} />
                   ))}
                 </tbody>
               </table>

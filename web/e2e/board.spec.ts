@@ -2114,24 +2114,19 @@ test("a board gone from a fresh list leaves the board list, and an older list ca
   await api(ownerKey(), "POST", `/v1/boards/${keep.name}/ack`, { up_to: keep.seq });
   await expect(keepRow.locator(".unread")).toHaveCount(0);
   await api(ownerKey(), "POST", `/v1/boards/${gone.name}/archive`, {});
-  await expect.poll(lists.count).toBe(2);
+  // Archive is queued behind the pending list. Deletion invalidates it,
+  // so only one more list is needed, even if the old response arrives last.
   await api(ownerKey(), "POST", `/v1/boards/${gone.name}/delete`, {});
-  await expect.poll(lists.count).toBe(3);
-  // The newest list, read after the delete, arrives first; the older two after it.
-  await lists.release(2);
+  await expect.poll(lists.count).toBe(2);
+  await lists.release(1);
   await expect(goneRow).toHaveCount(0);
-  // Earlier tests may have left archived boards; the deleted one must not join them.
   const archivedNow = await archivedInList(page);
-  for (const older of [0, 1]) {
-    const shown = page.waitForResponse((r) => new URL(r.url()).pathname === "/v1/boards");
-    await lists.release(older);
-    await (await shown).finished();
-    await frames(page);
-    await expect(goneRow).toHaveCount(0);
-    expect(await archivedInList(page)).toBe(archivedNow);
-    await expect(keepRow).toBeVisible();
-    await expect(keepRow.locator(".unread")).toHaveCount(0);
-  }
+  await lists.release(0);
+  await frames(page);
+  await expect(goneRow).toHaveCount(0);
+  expect(await archivedInList(page)).toBe(archivedNow);
+  await expect(keepRow).toBeVisible();
+  await expect(keepRow.locator(".unread")).toHaveCount(0);
 });
 
 // holdEvents keeps the page's event stream connections waiting, like holdStream, and

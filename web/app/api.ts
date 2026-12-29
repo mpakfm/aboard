@@ -566,13 +566,13 @@ export async function signOut(): Promise<void> {
   current = null;
 }
 
-export async function get<T>(path: string, query: Record<string, string | number | boolean | undefined> = {}): Promise<T> {
+export async function get<T>(path: string, query: Record<string, string | number | boolean | undefined> = {}, signal?: AbortSignal): Promise<T> {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) {
     if (v !== undefined && v !== "" && v !== false) params.set(k, String(v));
   }
   const qs = params.toString();
-  const resp = await fetch(qs ? `${path}?${qs}` : path, { credentials: "same-origin" });
+  const resp = await fetch(qs ? `${path}?${qs}` : path, { credentials: "same-origin", signal });
   if (resp.ok) return (await resp.json()) as T;
   throw await failure(resp);
 }
@@ -658,6 +658,8 @@ export function react(message: string, name: ReactionName, add: boolean): Promis
 const silentLimit = 60_000;
 
 export type PresenceEvent = {
+  board_id?: string;
+  member_id?: string;
   board: string;
   agent: string;
   presence: Presence;
@@ -673,7 +675,7 @@ export type PresenceEvent = {
 
 export type StreamHandlers = {
   /** head runs each time a board's head moves, and for every board when the stream (re)opens. */
-  head: (board: string, seq: number) => void;
+  head: (board: string, seq: number, boardId?: string) => void;
   /** presence runs each time an agent's presence changes. */
   presence?: (p: PresenceEvent) => void;
   /** unread runs with the person's read position and unread count on a board, for each board when the stream opens and on every change. */
@@ -684,11 +686,11 @@ export type StreamHandlers = {
   read?: (r: ReadEvent) => void;
   /**
    * unavailable runs when a board this stream showed may no longer be open to the person,
-   * with only its id. It is a hint to read the board again, never proof it is gone.
+   * with its id and sometimes a member id. Read the board again before showing it.
    */
-  unavailable?: (boardId: string) => void;
+  unavailable?: (boardId: string, memberId?: string) => void;
   /** open runs each time the stream connects, so a reader can reread what it may have missed. */
-  open?: () => void;
+  open?: (reconnected: boolean) => void;
   /** error gets a refused session; following then ends. */
   error: (e: ApiError) => void;
 };
@@ -700,6 +702,7 @@ export type StreamHandlers = {
  */
 export function follow(on: StreamHandlers): () => void {
   const revisions = new Map<string, number>();
+  let opened = false;
   const stopped = new AbortController();
   (async () => {
     for (let wait = 1000; !stopped.signal.aborted; wait = Math.min(wait * 2, 30_000)) {
@@ -711,20 +714,23 @@ export function follow(on: StreamHandlers): () => void {
         // Firefox can leave a second tab waiting for the first, never-ending
         // response to finish before it starts a request for the same URL.
         const resp = await fetch("/v1/stream", { cache: "no-store", credentials: "same-origin", signal: conn.signal });
+        conn.signal.throwIfAborted();
         if (resp.status === 401 || resp.status === 403) {
           on.error(await failure(resp));
           return;
         }
         if (resp.ok && resp.body) {
           wait = 500; // connected: the next retry starts short again
-          on.open?.();
+          on.open?.(opened);
+          opened = true;
           await readEvents(resp.body, () => {
             clearTimeout(silence);
             silence = setTimeout(stop, silentLimit);
           }, (event, data) => {
+            if (conn.signal.aborted) return;
             if (event === "head") {
-              const head = JSON.parse(data) as { board: string; seq: number };
-              on.head(head.board, head.seq);
+              const head = JSON.parse(data) as { board: string; board_id?: string; seq: number };
+              on.head(head.board, head.seq, head.board_id);
             } else if (event === "presence") {
               on.presence?.(JSON.parse(data) as PresenceEvent);
             } else if (event === "unread") {
@@ -738,8 +744,8 @@ export function follow(on: StreamHandlers): () => void {
             } else if (event === "read") {
               on.read?.(JSON.parse(data) as ReadEvent);
             } else if (event === "board_unavailable") {
-              const hint = JSON.parse(data) as { board_id?: string };
-              if (hint.board_id) on.unavailable?.(hint.board_id);
+              const hint = JSON.parse(data) as { board_id?: string; member_id?: string };
+              if (hint.board_id) on.unavailable?.(hint.board_id, hint.member_id);
             }
           });
         }
